@@ -1,0 +1,201 @@
+import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  LayoutDashboard, ShoppingCart, Users, Droplets, ClipboardList,
+  LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History,
+  Warehouse, Archive, Boxes,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAuth } from "@/lib/auth-context";
+import { useTheme } from "@/lib/theme";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { Button } from "@/components/ui/button";
+import { RoutesLogo } from "@/components/brand/Logo";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import appleGuyLogo from "@/assets/just-the-apple-guy.png";
+
+
+type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
+
+const NAV: NavItem[] = [
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
+  { to: "/drying", label: "Drying & Polishing", icon: Droplets },
+  { to: "/history", label: "Collection History", icon: ClipboardList },
+  { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
+  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
+  { to: "/warehousing", label: "Warehousing", icon: Warehouse },
+  { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
+  { to: "/warehouse-history", label: "Warehouse History", icon: Archive },
+  { to: "/payments", label: "Payments", icon: Wallet },
+  { to: "/farmers", label: "Farmers", icon: Users },
+];
+
+export function AppShell() {
+  const { signOut } = useAuth();
+  const { theme, toggle: toggleTheme } = useTheme();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const isMobile = useIsMobile();
+
+  useEffect(() => {
+    if (mobileOpen) document.body.style.overflow = "hidden";
+    else document.body.style.overflow = "";
+    return () => { document.body.style.overflow = ""; };
+  }, [mobileOpen]);
+
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate({ to: "/auth", replace: true });
+  };
+
+  // Sidebar is compact by default (76px) and expands to 260px on hover
+  const expanded = hovered;
+
+  return (
+    <TooltipProvider delayDuration={150}>
+      <div className="relative flex min-h-screen w-full bg-background text-foreground">
+        {/* mobile scrim */}
+        {mobileOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+            onClick={() => setMobileOpen(false)}
+          />
+        )}
+
+        {/* Sidebar */}
+        <aside
+          onMouseEnter={() => !isMobile && setHovered(true)}
+          onMouseLeave={() => !isMobile && setHovered(false)}
+
+          className={cn(
+            "fixed inset-y-0 left-0 z-40 flex flex-col shrink-0",
+            "transition-[width] duration-300 ease-out",
+            "w-[260px] lg:static",
+            expanded ? "lg:w-[260px]" : "lg:w-[76px]",
+            mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
+            "bg-sidebar border-r border-sidebar-border",
+          )}
+        >
+          {/* Header */}
+          <div className={cn(
+            "flex items-center gap-3 px-4 h-16 border-b border-sidebar-border overflow-hidden",
+            !expanded && "lg:justify-center lg:px-2",
+          )}>
+            <div className="size-10 rounded-xl bg-card grid place-items-center shrink-0 p-1 border border-border">
+              <RoutesLogo size={32} />
+            </div>
+            <div className={cn(
+              "flex flex-col leading-tight min-w-0 transition-opacity duration-200",
+              !expanded && "lg:opacity-0 lg:pointer-events-none",
+            )}>
+              <span
+                className="font-semibold tracking-wide text-sidebar-foreground truncate text-sm"
+                style={{ letterSpacing: "0.06em" }}
+              >
+                Routes  Agro  Food  &  Spices
+              </span>
+              <span className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground mt-0.5">
+                Operations
+              </span>
+            </div>
+            <button
+              className="lg:hidden ml-auto inline-flex size-8 items-center justify-center rounded-lg border border-border bg-card hover:bg-muted"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close menu"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+
+          {/* Nav */}
+          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto overflow-x-hidden">
+            {NAV.map((item) => {
+              const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
+              const Icon = item.icon;
+              const link = (
+                <Link
+                  key={item.to}
+                  to={item.to as string}
+                  onClick={() => setMobileOpen(false)}
+                  className={cn(
+                    "group relative flex items-center rounded-lg text-sm font-medium transition-colors duration-200",
+                    "h-10 px-3 gap-3",
+                    active
+                      ? "bg-primary/10 text-primary"
+                      : "text-sidebar-foreground/75 hover:bg-muted hover:text-sidebar-foreground",
+                    !expanded && "lg:justify-center lg:px-0 lg:gap-0",
+                  )}
+                >
+                  {active && (
+                    <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />
+                  )}
+                  <Icon className="size-[18px] shrink-0" />
+                  <span className={cn(
+                    "truncate transition-opacity duration-200",
+                    !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
+                  )}>{item.label}</span>
+                </Link>
+              );
+              return !expanded && !isMobile ? (
+                <Tooltip key={item.to}>
+                  <TooltipTrigger asChild>{link}</TooltipTrigger>
+                  <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
+                </Tooltip>
+              ) : link;
+
+            })}
+          </nav>
+        </aside>
+
+        {/* Main */}
+        <main className="flex-1 flex flex-col min-w-0">
+          <header className="h-14 sticky top-0 z-30 flex items-center justify-between px-4 md:px-6 gap-3 border-b border-border bg-card">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                className="lg:hidden inline-flex size-9 items-center justify-center rounded-lg border border-border bg-card hover:bg-muted shrink-0"
+                onClick={() => setMobileOpen((o) => !o)}
+                aria-label="Toggle menu"
+              >
+                {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+              </button>
+              <div className="text-xs text-muted-foreground uppercase tracking-widest truncate">
+                Routes Operations
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="icon" variant="ghost" onClick={toggleTheme} aria-label="Toggle theme">
+                {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+              </Button>
+              <Button onClick={handleSignOut} size="sm" variant="outline">
+                <LogOut className="size-4 mr-1.5" />
+                <span className="hidden sm:inline">Sign out</span>
+              </Button>
+            </div>
+          </header>
+
+          <div className="flex-1 min-w-0 p-4 md:p-8">
+            <Outlet />
+          </div>
+
+          <footer className="border-t border-border bg-card/50 px-4 md:px-6 py-4">
+            <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">
+              <span>Developed by</span>
+              <span className="font-medium text-foreground">Preejith Mohan</span>
+              <span className="opacity-50">|</span>
+              <img
+               src={appleGuyLogo}
+               alt="Just The Apple Guy"
+               className="h-6 w-auto object-contain"
+               loading="lazy"
+               />             
+            </div>
+          </footer>
+        </main>
+      </div>
+    </TooltipProvider>
+  );
+}
