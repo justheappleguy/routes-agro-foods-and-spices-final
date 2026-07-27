@@ -1,22 +1,18 @@
-# Welcome to your Lovable project
+# Routes Operations BYO
 
-This project was built with [Lovable](https://lovable.dev).
+A blank React + Vite application built with TanStack Start.
 
-## Build with Lovable
+## Bring your own Supabase
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+This project does not use Lovable Cloud. To connect your own Supabase project:
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+1. Copy `.env.example` to `.env`.
+2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from your Supabase project settings.
+3. Use the Supabase client exported from `src/lib/supabase.ts` in your components and server functions.
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
 npm i
 npm run dev
 ```
@@ -24,6 +20,7 @@ npm run dev
 ## Built with
 
 - TanStack Start
-- TypeScript
 - React
+- TypeScript
 - Tailwind CSS
+- Vite
