@@ -1,0 +1,741 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth-context";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Search, Save, MessageCircle, Check, Plus, Pencil, Trash2, Users, ArrowLeft, Sparkles, Eye } from "lucide-react";
+import { StatusBadge, computeCollectionStatus } from "@/lib/order-status";
+import { ConfirmSave } from "@/components/ui/confirm-save";
+import { toast } from "sonner";
+import { inr, kg, fmtDate } from "@/lib/format";
+import { timeAgo } from "@/lib/time-ago";
+import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/_authenticated/purchase")({
+  component: PurchaseEntryPage,
+});
+
+type Farmer = {
+  id: string;
+  name: string;
+  mobile: string;
+  whatsapp: string | null;
+  district: string | null;
+};
+
+const num = (v: string | number | undefined) => {
+  const n = Number(v ?? 0);
+  return isNaN(n) ? 0 : n;
+};
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+const emptyForm = {
+  purchase_date: todayIso(),
+  bags: "",
+  raw_qty_kg: "",
+  rate: "",
+  used_transportation: "no",
+  payment_status: "pending" as PaymentStatus,
+  amount_paid: "",
+  additional_charges: "",
+  additional_comments: "",
+  remarks: "",
+};
+
+function PurchaseEntryPage() {
+  const qc = useQueryClient();
+  const { user, canWrite } = useAuth();
+
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<"farmer" | "details">("farmer");
+  const [farmer, setFarmer] = useState<Farmer | null>(null);
+  const [farmerSearch, setFarmerSearch] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({ ...emptyForm });
+  const [viewing, setViewing] = useState<any | null>(null);
+
+  const { data: farmers = [], isLoading: farmersLoading } = useQuery({
+    queryKey: ["farmers", "all"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("farmers")
+        .select("id,name,mobile,whatsapp,district").order("name");
+      if (error) throw error;
+      return data as Farmer[];
+    },
+  });
+
+  const filteredFarmers = useMemo(() => {
+    const s = farmerSearch.trim().toLowerCase();
+    if (!s) return farmers;
+    return farmers.filter((f) =>
+      f.name.toLowerCase().includes(s) ||
+      f.mobile.includes(s) ||
+      (f.whatsapp ?? "").toLowerCase().includes(s) ||
+      (f.district ?? "").toLowerCase().includes(s),
+    );
+  }, [farmers, farmerSearch]);
+
+  const calc = useMemo(() => {
+    const qty = num(form.raw_qty_kg);
+    const rate = num(form.rate);
+    const subtotal = qty * rate;
+    const extras = num(form.additional_charges);
+    const total = subtotal + extras;
+    let paid = 0;
+    if (form.payment_status === "paid") paid = total;
+    else if (form.payment_status === "partial") paid = Math.min(num(form.amount_paid), total);
+    const pending = Math.max(0, total - paid);
+    return { subtotal, extras, total, paid, pending };
+  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges]);
+
+  useEffect(() => {
+    if (form.payment_status === "paid") {
+      const t = num(form.raw_qty_kg) * num(form.rate);
+      setForm((s) => ({ ...s, amount_paid: t ? t.toFixed(2) : "" }));
+    } else if (form.payment_status === "pending") {
+      setForm((s) => ({ ...s, amount_paid: "" }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.payment_status]);
+
+  const { data: recentEntries = [], isLoading: recentLoading } = useQuery({
+    queryKey: ["purchases", "recent"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("purchases")
+        .select("id,order_no,receipt_no,purchase_date,bags,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,updated_at,farmer:farmers(id,name,mobile,whatsapp,district)")
+        .order("created_at", { ascending: false }).limit(15);
+      if (error) throw error;
+      return data as any[];
+    },
+  });
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!farmer) throw new Error("Select a farmer first");
+      const qty = num(form.raw_qty_kg);
+      if (!qty) throw new Error("Enter Raw Quantity");
+      if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) {
+        throw new Error("Please enter remarks for the additional charges.");
+      }
+      if (form.payment_status === "partial") {
+        const paid = num(form.amount_paid);
+        if (!paid || paid <= 0) throw new Error("Enter Amount Paid for partial payment");
+        if (paid > calc.total) throw new Error("Amount Paid cannot exceed total amount");
+      }
+      const payload: any = {
+        purchase_date: form.purchase_date,
+        farmer_id: farmer.id,
+        product_id: null,
+        bags: form.bags ? Number(form.bags) : null,
+        gross_weight: qty,
+        net_weight: qty,
+        rate: num(form.rate),
+        gross_amount: calc.total,
+        final_amount: calc.total,
+        used_transportation: form.used_transportation === "yes",
+        payment_status: form.payment_status,
+        amount_paid: calc.paid,
+        pending_amount: calc.pending,
+        additional_charges: calc.extras,
+        additional_comments: form.additional_comments || null,
+        remarks: form.remarks || null,
+        raw_qty_kg: qty,
+      };
+      if (editingId) {
+        const { data, error } = await supabase.from("purchases").update(payload).eq("id", editingId).select("id").single();
+        if (error) throw error;
+        return data.id as string;
+      }
+      payload.staff_id = user?.id;
+      payload.collection_status = "in_process";
+      const { data, error } = await supabase.from("purchases").insert(payload).select("id").single();
+      if (error) throw error;
+      return data.id as string;
+    },
+    onSuccess: () => {
+      toast.success(editingId ? "Collection updated" : "Collection saved");
+      qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["receivables"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      closeAndReset();
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const del = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("purchases").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Entry deleted");
+      qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["receivables"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const sendWhatsApp = (f: Farmer | null = farmer, data = form, computed = calc, extra?: { order_no?: string | null; drying_ratio?: string | number | null }) => {
+    if (!f) { toast.error("Select a farmer"); return; }
+    const phone = f.whatsapp || f.mobile;
+    if (!phone) { toast.error("Farmer has no WhatsApp number"); return; }
+    openWhatsApp(phone, collectionMessage({
+      order_no: extra?.order_no ?? null,
+      farmer_name: f.name,
+      mobile: phone,
+      product: "Cardamom",
+      bags: data.bags || null,
+      raw_qty_kg: num(data.raw_qty_kg).toFixed(2),
+      rate: num(data.rate).toFixed(2),
+      net_amount: computed.total.toFixed(2),
+      date: fmtDate(data.purchase_date),
+      used_transportation: data.used_transportation === "yes",
+      drying_ratio: extra?.drying_ratio ?? null,
+      additional_charges: num(data.additional_charges) > 0 ? num(data.additional_charges).toFixed(2) : null,
+      remarks: data.additional_comments || data.remarks || null,
+    }));
+  };
+
+  const saveAndSend = async () => {
+    try {
+      const f = farmer, d = form, c = calc;
+      await save.mutateAsync();
+      sendWhatsApp(f, d, c);
+    } catch { /* toast handled */ }
+  };
+
+  const closeAndReset = () => {
+    setOpen(false);
+    setStep("farmer");
+    setFarmer(null);
+    setFarmerSearch("");
+    setEditingId(null);
+    setForm({ ...emptyForm });
+  };
+
+  const openNew = () => {
+    setEditingId(null);
+    setFarmer(null);
+    setFarmerSearch("");
+    setForm({ ...emptyForm, purchase_date: new Date().toISOString().slice(0, 10) });
+    setStep("farmer");
+    setOpen(true);
+  };
+
+  const loadEntry = (r: any) => {
+    setEditingId(r.id);
+    setFarmer(r.farmer ? {
+      id: r.farmer.id, name: r.farmer.name, mobile: r.farmer.mobile,
+      whatsapp: r.farmer.whatsapp, district: r.farmer.district,
+    } : null);
+    setForm({
+      purchase_date: r.purchase_date,
+      bags: r.bags?.toString() ?? "",
+      raw_qty_kg: r.raw_qty_kg?.toString() ?? "",
+      rate: r.rate?.toString() ?? "",
+      used_transportation: r.used_transportation ? "yes" : "no",
+      payment_status: (r.payment_status ?? "pending") as PaymentStatus,
+      amount_paid: r.amount_paid?.toString() ?? "",
+      additional_charges: r.additional_charges?.toString() ?? "",
+      additional_comments: r.additional_comments ?? "",
+      remarks: r.remarks ?? "",
+    });
+    setStep(r.farmer ? "details" : "farmer");
+    setOpen(true);
+  };
+
+  const sendRowWa = (r: any) => {
+    const phone = r.farmer?.whatsapp || r.farmer?.mobile;
+    if (!phone) { toast.error("Farmer has no WhatsApp number"); return; }
+    const extras = Number(r.additional_charges ?? 0);
+    openWhatsApp(phone, collectionMessage({
+      order_no: r.order_no ?? r.receipt_no ?? null,
+      farmer_name: r.farmer?.name ?? "Farmer",
+      mobile: phone,
+      product: "Cardamom",
+      bags: r.bags ?? null,
+      raw_qty_kg: Number(r.raw_qty_kg ?? 0).toFixed(2),
+      rate: Number(r.rate ?? 0).toFixed(2),
+      net_amount: Number(r.gross_amount ?? 0).toFixed(2),
+      date: fmtDate(r.purchase_date),
+      used_transportation: !!r.used_transportation,
+      drying_ratio: r.drying_ratio ?? null,
+      additional_charges: extras > 0 ? extras.toFixed(2) : null,
+      remarks: r.additional_comments || r.remarks || null,
+    }));
+  };
+
+  const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
+    setForm((s) => ({ ...s, [k]: v }));
+
+  const proceedToDetails = () => {
+    if (!farmer) { toast.error("Select a farmer to continue"); return; }
+    setStep("details");
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-8">
+      {/* Hero */}
+      <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-background via-background to-muted/40 p-8 shadow-sm">
+        <div className="absolute -top-24 -right-24 size-64 rounded-full bg-brand/10 blur-3xl" aria-hidden />
+        <div className="relative flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-brand/10 text-brand px-3 py-1 text-xs font-medium">
+              <Sparkles className="size-3.5" /> Collections
+            </div>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight">Collection Entry</h1>
+            <p className="mt-1.5 text-sm text-muted-foreground max-w-lg">
+              Record a new cardamom collection, choose the farmer, and share the receipt on WhatsApp — all in one place.
+            </p>
+          </div>
+          {canWrite && (
+            <Button
+              size="lg"
+              onClick={openNew}
+              className="h-12 rounded-2xl px-6 shadow-lg shadow-brand/20"
+            >
+              <Plus className="size-4 mr-2" /> Add New Collection Entry
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Recent Entries */}
+      <Card className="rounded-3xl border-border/60 shadow-sm overflow-hidden">
+        <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/20">
+          <div>
+            <CardTitle className="text-base">Recent Collections</CardTitle>
+            <p className="text-xs text-muted-foreground mt-0.5">Latest 15 entries — tap to edit</p>
+          </div>
+          <span className="text-xs text-muted-foreground tabular-nums">{recentEntries.length} shown</span>
+        </CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/30 text-left">
+              <tr>
+                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Order #</th>
+                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Date</th>
+                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Farmer</th>
+                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Raw Qty</th>
+                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Total</th>
+                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Status</th>
+                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">&nbsp;</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/60">
+              {recentLoading && <tr><td colSpan={7} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {!recentLoading && recentEntries.length === 0 && (
+                <tr><td colSpan={7} className="p-10 text-center text-muted-foreground">
+                  No collections yet. Tap <span className="font-medium">Add New Collection Entry</span> to begin.
+                </td></tr>
+              )}
+              {recentEntries.map((r: any) => {
+                const dispatched = r.dispatch_status === "dispatched";
+                const processDone = !!(r.drying_date && r.polishing_date && r.dry_qty_kg != null);
+                const locked = dispatched || processDone;
+                const editable = canWrite && !locked;
+                return (
+                <tr key={r.id} className="hover:bg-muted/30 transition-colors">
+                  <td className="px-4 py-3 tabular-nums font-mono text-xs">
+                    <div className="flex items-center gap-2">
+                      <span>{r.order_no ?? r.receipt_no ?? "—"}</span>
+                      <StatusBadge
+                        status={dispatched ? "dispatched" : (processDone ? "process_completed" : "in_process")}
+                        kind="collection"
+                      />
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <div>{fmtDate(r.purchase_date)}</div>
+                    {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
+                  </td>
+                  <td className="px-4 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                  <td className="px-4 py-3 text-right tabular-nums font-semibold">{inr(r.gross_amount)}</td>
+                  <td className="px-4 py-3">
+                    <span className={cn("text-xs font-medium", paymentStatusTone(r.payment_status))}>
+                      {paymentStatusLabel(r.payment_status)}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <div className="flex justify-end gap-1">
+                      {editable && (
+                        <Button size="icon" variant="ghost" className="rounded-xl" title="Edit" onClick={() => loadEntry(r)}>
+                          <Pencil className="size-4" />
+                        </Button>
+                      )}
+                      {canWrite && locked && (
+                        <Button size="icon" variant="ghost" className="rounded-xl" title="View" onClick={() => setViewing(r)}>
+                          <Eye className="size-4" />
+                        </Button>
+                      )}
+                      <Button size="icon" variant="ghost" className="rounded-xl" title="Send WhatsApp" onClick={() => sendRowWa(r)}>
+                        <MessageCircle className="size-4" />
+                      </Button>
+                      {editable && (
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button size="icon" variant="ghost" className="rounded-xl text-destructive" title="Delete">
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent className="rounded-2xl">
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete this collection?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              This removes the entry permanently. Any recorded payments for it remain in the ledger.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => del.mutate(r.id)}>Delete</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      {/* Add / Edit Dialog */}
+      <Dialog open={open} onOpenChange={(v) => (v ? setOpen(true) : closeAndReset())}>
+        <DialogContent className="sm:max-w-3xl p-0 gap-0 rounded-3xl overflow-hidden border-border/60"
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}>
+
+          <DialogHeader className="px-6 pt-6 pb-4 border-b border-border/60 bg-muted/20">
+            <DialogTitle className="text-xl tracking-tight">
+              {editingId ? "Edit Collection Entry" : "New Collection Entry"}
+            </DialogTitle>
+            <DialogDescription>
+              {step === "farmer"
+                ? "Step 1 of 2 — Choose the farmer this collection is from."
+                : "Step 2 of 2 — Enter the collection details."}
+            </DialogDescription>
+            <div className="flex items-center gap-2 pt-2">
+              <StepPill active={step === "farmer"} done={step === "details"} label="Farmer" />
+              <div className="flex-1 h-px bg-border" />
+              <StepPill active={step === "details"} done={false} label="Details" />
+            </div>
+          </DialogHeader>
+
+          {step === "farmer" ? (
+            <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+              <div className="relative">
+                <Search className="size-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  autoFocus
+                  placeholder="Search farmer by name, phone or district…"
+                  className="pl-10 h-12 rounded-2xl"
+                  value={farmerSearch}
+                  onChange={(e) => setFarmerSearch(e.target.value)}
+                />
+              </div>
+
+              {farmer && (
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-brand/10 border border-brand/20 px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="size-9 rounded-full bg-brand/20 grid place-items-center text-brand">
+                      <Check className="size-4" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold">{farmer.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {farmer.mobile}{farmer.district ? ` · ${farmer.district}` : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => setFarmer(null)}>Change</Button>
+                </div>
+              )}
+
+              <div className="border border-border/60 rounded-2xl overflow-hidden bg-card">
+                <div className="max-h-80 overflow-y-auto divide-y divide-border/60">
+                  {farmersLoading && <div className="p-8 text-center text-muted-foreground text-sm">Loading…</div>}
+                  {!farmersLoading && filteredFarmers.length === 0 && (
+                    <div className="p-8 text-center text-muted-foreground text-sm flex flex-col items-center gap-2">
+                      <Users className="size-6 opacity-40" />
+                      No farmers match. Add one from the Farmers tab.
+                    </div>
+                  )}
+                  {filteredFarmers.slice(0, 200).map((f) => {
+                    const selected = farmer?.id === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFarmer(f)}
+                        className={cn(
+                          "w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-muted/50 transition-colors",
+                          selected && "bg-brand/10 hover:bg-brand/15",
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium truncate">{f.name}</div>
+                          <div className="text-xs text-muted-foreground tabular-nums">
+                            {f.mobile}{f.district ? ` · ${f.district}` : ""}
+                          </div>
+                        </div>
+                        {selected && <Check className="size-4 text-brand shrink-0" />}
+                      </button>
+                    );
+                  })}
+                  {filteredFarmers.length > 200 && (
+                    <div className="p-3 text-center text-xs text-muted-foreground">
+                      Showing first 200. Refine search to see more.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <DialogFooter className="pt-2">
+                <Button variant="outline" className="rounded-2xl" onClick={closeAndReset}>Cancel</Button>
+                <Button className="rounded-2xl" onClick={proceedToDetails} disabled={!farmer}>
+                  Continue
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-[1fr_260px] max-h-[75vh]">
+              <div className="p-6 space-y-4 overflow-y-auto">
+                <button
+                  type="button"
+                  onClick={() => setStep("farmer")}
+                  className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <ArrowLeft className="size-3.5" /> Change farmer
+                </button>
+
+                {farmer && (
+                  <div className="rounded-2xl bg-muted/40 border border-border/60 px-4 py-3">
+                    <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Farmer</div>
+                    <div className="text-sm font-semibold mt-0.5">{farmer.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {farmer.mobile}{farmer.district ? ` · ${farmer.district}` : ""}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>Order Number</Label>
+                    <Input className="h-11 rounded-xl bg-muted/40 font-mono text-xs" readOnly
+                      value={editingId ? "existing entry" : "Auto-generated on save (R + DDMMYY + seq)"} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Date Received</Label>
+                    <Input className="h-11 rounded-xl" type="date" max={new Date().toISOString().slice(0,10)} value={form.purchase_date} onChange={(e) => setF("purchase_date", e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>No. of Bags</Label>
+                    <Input className="h-11 rounded-xl" type="number" min="0" value={form.bags} onChange={(e) => setF("bags", e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Raw Quantity (kg)</Label>
+                    <Input className="h-11 rounded-xl tabular-nums text-base" type="number" step="0.01" inputMode="decimal"
+                      value={form.raw_qty_kg} onChange={(e) => setF("raw_qty_kg", e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Rate per Kg (₹)</Label>
+                    <Input className="h-11 rounded-xl tabular-nums text-base" type="number" step="0.01" inputMode="decimal"
+                      value={form.rate} onChange={(e) => setF("rate", e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Used Transportation</Label>
+                    <Select value={form.used_transportation} onValueChange={(v) => setF("used_transportation", v)}>
+                      <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="no">No</SelectItem>
+                        <SelectItem value="yes">Yes</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Payment Status</Label>
+                    <Select value={form.payment_status} onValueChange={(v) => setF("payment_status", v as PaymentStatus)}>
+                      <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {PAYMENT_STATUS_OPTIONS.map((o) => (
+                          <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {form.payment_status === "partial" && (
+                    <div className="space-y-1.5">
+                      <Label>Amount Paid (₹) <span className="text-destructive">*</span></Label>
+                      <Input
+                        className={cn(
+                          "h-11 rounded-xl tabular-nums",
+                          !num(form.amount_paid) && "border-destructive focus-visible:ring-destructive/30",
+                        )}
+                        type="number" step="0.01" min="0.01" inputMode="decimal" required
+                        value={form.amount_paid}
+                        onChange={(e) => setF("amount_paid", e.target.value)}
+                        placeholder="Required for partial payment"
+                        aria-invalid={!num(form.amount_paid)}
+                      />
+                      {!num(form.amount_paid) && (
+                        <p className="text-xs text-destructive">Amount Paid is required when status is Partially Paid.</p>
+                      )}
+                      {num(form.amount_paid) > calc.total && calc.total > 0 && (
+                        <p className="text-xs text-destructive">Amount Paid cannot exceed the total ({inr(calc.total)}).</p>
+                      )}
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <Label>Additional Charges (₹)</Label>
+                    <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"
+                      value={form.additional_charges}
+                      onChange={(e) => setF("additional_charges", e.target.value)}
+                      placeholder="Optional — e.g. loading, misc." />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label>Additional Charges Comments</Label>
+                    <Input className="h-11 rounded-xl" value={form.additional_comments}
+                      onChange={(e) => setF("additional_comments", e.target.value)}
+                      placeholder="Optional — reason / note for the extra amount" />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Remarks</Label>
+                  <Textarea className="rounded-xl" rows={2} value={form.remarks} onChange={(e) => setF("remarks", e.target.value)} />
+                </div>
+              </div>
+
+              {/* Live calc sidebar */}
+              <aside className="hidden md:flex flex-col bg-foreground text-background p-6 gap-4">
+                <div className="text-[11px] uppercase tracking-wider text-background/60">Live Calculation</div>
+                <div>
+                  <div className="text-xs text-background/60">Total Amount</div>
+                  <div className="text-3xl font-semibold tabular-nums text-[color:var(--brand)] mt-1">
+                    {inr(calc.total)}
+                  </div>
+                </div>
+                <div className="space-y-2 text-sm">
+                  <Row label="Raw Quantity" value={kg(num(form.raw_qty_kg))} />
+                  <Row label="Rate" value={`${inr(num(form.rate))}/kg`} muted />
+                  <Row label="Transport" value={form.used_transportation === "yes" ? "Yes" : "No"} muted />
+                </div>
+                <div className="pt-4 border-t border-white/10 space-y-2 text-sm">
+                  <Row label="Amount Paid" value={inr(calc.paid)} />
+                  <Row label="Pending" value={inr(calc.pending)} />
+                </div>
+                <div className="mt-auto text-[11px] text-background/50">
+                  Auto-calculated from quantity, rate, and payment status.
+                </div>
+              </aside>
+
+              <DialogFooter className="md:col-span-2 px-6 py-4 border-t border-border/60 bg-muted/20 gap-2">
+                {(() => {
+                  const partialInvalid = form.payment_status === "partial" &&
+                    (!num(form.amount_paid) || num(form.amount_paid) > calc.total);
+                  const disabled = save.isPending || partialInvalid;
+                  return (
+                    <>
+                      <Button variant="ghost" className="rounded-2xl" onClick={() => sendWhatsApp()}>
+                        Preview WhatsApp
+                      </Button>
+                      <ConfirmSave
+                        variant="outline"
+                        disabled={disabled}
+                        onConfirm={saveAndSend}
+                        title={editingId ? "Update collection & send WhatsApp?" : "Save collection & send WhatsApp?"}
+                        description="Please confirm the details are correct. This will write the record and open WhatsApp."
+                        trigger={<><MessageCircle className="size-4 mr-2" />{editingId ? "Update & Send" : "Save & Send"}</>}
+                      />
+                      <ConfirmSave
+                        disabled={disabled}
+                        onConfirm={() => save.mutate()}
+                        title={editingId ? "Update this collection?" : "Save this collection?"}
+                        description="Please review the entry before saving. This will write the record to the database."
+                        trigger={<><Save className="size-4 mr-2" />{save.isPending ? "Saving..." : editingId ? "Update Collection" : "Save Collection"}</>}
+                      />
+                    </>
+                  );
+                })()}
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* View-only Dialog for locked entries */}
+      <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
+        <DialogContent className="sm:max-w-lg rounded-3xl">
+          <DialogHeader>
+            <DialogTitle>Collection Details</DialogTitle>
+            <DialogDescription>Read-only — this entry is locked.</DialogDescription>
+          </DialogHeader>
+          {viewing && (
+            <div className="space-y-3 text-sm">
+              <div className="flex justify-between"><span className="text-muted-foreground">Order #</span><span className="font-mono">{viewing.order_no ?? viewing.receipt_no ?? "—"}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Date</span><span>{fmtDate(viewing.purchase_date)}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Farmer</span><span className="font-medium">{viewing.farmer?.name ?? "—"}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Raw Qty</span><span className="tabular-nums">{viewing.raw_qty_kg != null ? kg(viewing.raw_qty_kg) : "—"}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Dry Qty</span><span className="tabular-nums">{viewing.dry_qty_kg != null ? kg(viewing.dry_qty_kg) : "—"}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Rate</span><span className="tabular-nums">{inr(viewing.rate ?? 0)}/kg</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="tabular-nums font-semibold">{inr(viewing.gross_amount ?? 0)}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Paid</span><span className="tabular-nums">{inr(viewing.amount_paid ?? 0)}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Pending</span><span className="tabular-nums">{inr(viewing.pending_amount ?? 0)}</span></div>
+              <div className="flex justify-between items-center"><span className="text-muted-foreground">Payment</span><span className={paymentStatusTone(viewing.payment_status)}>{paymentStatusLabel(viewing.payment_status)}</span></div>
+              <div className="flex justify-between items-center"><span className="text-muted-foreground">Status</span><StatusBadge status={computeCollectionStatus(viewing)} /></div>
+              {viewing.remarks && <div><div className="text-muted-foreground">Remarks</div><div>{viewing.remarks}</div></div>}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setViewing(null)}>Close</Button>
+            <Button onClick={() => viewing && sendRowWa(viewing)}><MessageCircle className="size-4 mr-1.5" />Send WhatsApp</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function StepPill({ active, done, label }: { active: boolean; done: boolean; label: string }) {
+  return (
+    <div className={cn(
+      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+      active && "bg-brand text-brand-foreground",
+      done && "bg-brand/15 text-brand",
+      !active && !done && "bg-muted text-muted-foreground",
+    )}>
+      {done ? <Check className="size-3" /> : <span className="size-1.5 rounded-full bg-current opacity-70" />}
+      {label}
+    </div>
+  );
+}
+
+function Row({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+  return (
+    <div className="flex justify-between items-center">
+      <span className={`text-sm ${muted ? "text-background/50" : "text-background/70"}`}>{label}</span>
+      <span className="tabular-nums font-medium">{value}</span>
+    </div>
+  );
+}

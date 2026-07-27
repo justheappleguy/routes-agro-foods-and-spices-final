@@ -1,0 +1,472 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { inr, inrShort, kg, fmtDate } from "@/lib/format";
+import {
+  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
+} from "recharts";
+import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes } from "lucide-react";
+import { paymentStatusTone, paymentStatusLabel } from "@/lib/payment-status";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+
+export const Route = createFileRoute("/_authenticated/")({
+  component: Dashboard,
+});
+
+type Preset = "today" | "yesterday" | "7d" | "30d" | "this_month" | "prev_month" | "custom";
+
+function computeRange(preset: Preset, customFrom: string, customTo: string): { from: string; to: string; label: string } {
+  const today = new Date();
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const startOfMonth = (y: number, m: number) => new Date(y, m, 1);
+  const endOfMonth = (y: number, m: number) => new Date(y, m + 1, 0);
+  const y = today.getFullYear(), m = today.getMonth();
+  switch (preset) {
+    case "today": return { from: iso(today), to: iso(today), label: "Today (Process Completed)" };
+    case "yesterday": {
+      const d = new Date(today); d.setDate(d.getDate() - 1);
+      return { from: iso(d), to: iso(d), label: "Yesterday" };
+    }
+    case "7d": {
+      const d = new Date(today); d.setDate(d.getDate() - 6);
+      return { from: iso(d), to: iso(today), label: "Last 7 Days" };
+    }
+    case "30d": {
+      const d = new Date(today); d.setDate(d.getDate() - 29);
+      return { from: iso(d), to: iso(today), label: "Last 30 Days" };
+    }
+    case "this_month":
+      return { from: iso(startOfMonth(y, m)), to: iso(today), label: "This Month" };
+    case "prev_month":
+      return { from: iso(startOfMonth(y, m - 1)), to: iso(endOfMonth(y, m - 1)), label: "Previous Month" };
+    case "custom":
+      return { from: customFrom || iso(today), to: customTo || iso(today), label: "Custom Range" };
+  }
+}
+
+function Dashboard() {
+  const [preset, setPreset] = useState<Preset>("7d");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const range = useMemo(() => computeRange(preset, customFrom, customTo), [preset, customFrom, customTo]);
+
+  useRealtimeInvalidate(
+    ["purchases", "sorting", "warehousing", "payments", "farmers"],
+    [["dashboard"], ["purchases"], ["sorting"], ["warehousing"], ["payments"], ["farmers"]],
+  );
+
+
+  const { data: analytics, isLoading: aLoading } = useQuery({
+    queryKey: ["dashboard", "period", range.from, range.to],
+    queryFn: async () => {
+      const [purchases, sortRes, whRes] = await Promise.all([
+        supabase.from("purchases")
+          .select("purchase_date, gross_amount, raw_qty_kg, rate, dry_qty_kg, dispatch_status, amount_paid, pending_amount, farmer_id, additional_charges")
+          .gte("purchase_date", range.from).lte("purchase_date", range.to),
+        supabase.from("sorting")
+          .select("sort_date, amount, amount_paid, pending_amount, additional_charges, notes")
+          .gte("sort_date", range.from).lte("sort_date", range.to),
+        supabase.from("warehousing")
+          .select("entry_date, total_amount, warehouse_charge, amount_received, pending_amount")
+          .gte("entry_date", range.from).lte("entry_date", range.to),
+      ]);
+      const p = purchases.data ?? [];
+      const s = sortRes.data ?? [];
+      const w = whRes.data ?? [];
+
+      const totalCollection = p.reduce((sum, r) => sum + Number(r.gross_amount ?? 0), 0);
+      const totalSorting = s
+        .filter((r: any) => !/^\[GRADING\]/i.test(r.notes ?? ""))
+        .reduce((sum, r: any) => sum + Number(r.amount ?? 0), 0);
+      const totalGrading = s
+        .filter((r: any) => /^\[GRADING\]/i.test(r.notes ?? ""))
+        .reduce((sum, r: any) => sum + Number(r.amount ?? 0), 0);
+      const totalWarehouse = w.reduce((sum, r: any) => sum + Number(r.total_amount ?? r.warehouse_charge ?? 0), 0);
+
+      const totalQty = p.reduce((sum, r) => sum + Number(r.raw_qty_kg ?? 0), 0);
+      const totalDry = p.reduce((sum, r) => sum + Number(r.dry_qty_kg ?? 0), 0);
+      const avgWeight = p.length ? totalQty / p.length : 0;
+      // Raw / Dry ratio to match Drying page
+      const ratioRows = p.filter((r) => Number(r.raw_qty_kg ?? 0) > 0 && Number(r.dry_qty_kg ?? 0) > 0);
+      const avgRatio = ratioRows.length
+        ? ratioRows.reduce((sum, r) => sum + Number(r.raw_qty_kg) / Number(r.dry_qty_kg), 0) / ratioRows.length
+        : 0;
+      const totalFarmersPeriod = new Set(p.map((r) => r.farmer_id).filter(Boolean)).size;
+      const daysInRange = Math.max(1, Math.round((new Date(range.to).getTime() - new Date(range.from).getTime()) / 86400000) + 1);
+      const avgFarmers = totalFarmersPeriod / daysInRange;
+
+      const collectedAmount =
+        p.reduce((sum, r) => sum + Number(r.amount_paid ?? 0), 0)
+        + s.reduce((sum, r: any) => sum + Number(r.amount_paid ?? 0), 0)
+        + w.reduce((sum, r: any) => sum + Number(r.amount_received ?? 0), 0);
+      const pendingAmount =
+        p.reduce((sum, r) => sum + Number(r.pending_amount ?? 0), 0)
+        + s.reduce((sum, r: any) => sum + Number(r.pending_amount ?? 0), 0)
+        + w.reduce((sum, r: any) => sum + Number(r.pending_amount ?? 0), 0);
+      const overallAmount = totalCollection + totalSorting + totalGrading + totalWarehouse;
+
+      return {
+        totalCollection, totalSorting, totalGrading, totalWarehouse,
+        totalQty, totalDry, avgWeight, avgRatio,
+        totalFarmersPeriod, avgFarmers,
+        collectedAmount, pendingAmount, overallAmount, count: p.length,
+      };
+    },
+  });
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["dashboard", range.from, range.to],
+    queryFn: async () => {
+      const today = new Date();
+      const todayStr = today.toISOString().slice(0, 10);
+      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
+      const twelveMonthsAgo = new Date(today.getFullYear(), today.getMonth() - 11, 1).toISOString().slice(0, 10);
+
+      const [todays, monthly, farmers, all, recentP, recentS, recentW, warehouse, lifetime, stockRows, allSort, allWh] = await Promise.all([
+        supabase.from("purchases").select("id, farmer_id, gross_amount, net_weight, payment_status").eq("purchase_date", todayStr),
+        supabase.from("purchases").select("gross_amount, net_weight, purchase_date, payment_status").gte("purchase_date", monthStart),
+        supabase.from("farmers").select("id", { count: "exact", head: true }),
+        supabase.from("purchases").select("purchase_date, gross_amount, raw_qty_kg, amount_paid").gte("purchase_date", twelveMonthsAgo),
+        supabase.from("purchases").select("id, purchase_date, gross_amount, net_weight, payment_status, farmer:farmers(name)").order("created_at", { ascending: false }).limit(4),
+        supabase.from("sorting").select("id, sort_date, customer_name, amount, payment_status, notes").order("created_at", { ascending: false }).limit(4),
+        supabase.from("warehousing").select("id, entry_date, farmer_name, total_amount, warehouse_charge, payment_status").order("created_at", { ascending: false }).limit(4),
+        supabase.from("warehousing").select("net_weight, warehouse_charge, storage_days, status, entry_date")
+          .gte("entry_date", range.from).lte("entry_date", range.to),
+        supabase.from("purchases").select("raw_qty_kg, gross_amount, farmer_id"),
+        supabase.from("purchases").select("id, dry_qty_kg, dispatch_status, farmer_id"),
+        supabase.from("sorting").select("sort_date, amount, amount_paid"),
+        supabase.from("warehousing").select("entry_date, total_amount, warehouse_charge, amount_received"),
+      ]);
+
+      const todaysList = todays.data ?? [];
+      const monthlyList = monthly.data ?? [];
+      const allList = all.data ?? [];
+
+      // Build 12-month buckets (value + payment received)
+      const monthsRev = new Map<string, number>();
+      const monthsPaid = new Map<string, number>();
+      const monthsKg = new Map<string, number>();
+      const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const monthLabel = (d: Date) => d.toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
+      const orderedKeys: string[] = [];
+      const keyToLabel: Record<string, string> = {};
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+        const key = monthKey(d);
+        orderedKeys.push(key);
+        keyToLabel[key] = monthLabel(d);
+        monthsRev.set(key, 0);
+        monthsPaid.set(key, 0);
+        monthsKg.set(key, 0);
+      }
+      allList.forEach((row: any) => {
+        const d = new Date(row.purchase_date);
+        const key = monthKey(d);
+        if (monthsRev.has(key)) {
+          monthsRev.set(key, (monthsRev.get(key) ?? 0) + Number(row.gross_amount ?? 0));
+          monthsPaid.set(key, (monthsPaid.get(key) ?? 0) + Number(row.amount_paid ?? 0));
+          monthsKg.set(key, (monthsKg.get(key) ?? 0) + Number(row.raw_qty_kg ?? 0));
+        }
+      });
+      (allSort.data ?? []).forEach((row: any) => {
+        const d = new Date(row.sort_date);
+        const key = monthKey(d);
+        if (monthsRev.has(key)) {
+          monthsRev.set(key, (monthsRev.get(key) ?? 0) + Number(row.amount ?? 0));
+          monthsPaid.set(key, (monthsPaid.get(key) ?? 0) + Number(row.amount_paid ?? 0));
+        }
+      });
+      (allWh.data ?? []).forEach((row: any) => {
+        const d = new Date(row.entry_date);
+        const key = monthKey(d);
+        if (monthsRev.has(key)) {
+          monthsRev.set(key, (monthsRev.get(key) ?? 0) + Number(row.total_amount ?? row.warehouse_charge ?? 0));
+          monthsPaid.set(key, (monthsPaid.get(key) ?? 0) + Number(row.amount_received ?? 0));
+        }
+      });
+      const monthlyChart = orderedKeys.map((k) => ({
+        month: keyToLabel[k],
+        revenue: monthsRev.get(k) ?? 0,
+        received: monthsPaid.get(k) ?? 0,
+      }));
+      const monthlyChartKg = orderedKeys.map((k) => ({ month: keyToLabel[k], value: monthsKg.get(k) ?? 0 }));
+
+      const whList = (warehouse.data ?? []) as Array<{ net_weight: number; warehouse_charge: number; storage_days: number; status: string }>;
+      const whActive = whList.filter((r) => r.status === "in_storage");
+      const whStock = whActive.reduce((s, r) => s + Number(r.net_weight ?? 0), 0);
+      const whCharges = whList.reduce((s, r) => s + Number(r.warehouse_charge ?? 0), 0);
+      const whAvgDays = whList.length ? Math.round(whList.reduce((s, r) => s + Number(r.storage_days ?? 0), 0) / whList.length) : 0;
+
+      const lifeList = (lifetime.data ?? []) as Array<{ raw_qty_kg: number | null; gross_amount: number | null; farmer_id: string | null }>;
+      const lifetimeKg = lifeList.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0);
+      const lifetimeCollection = lifeList.reduce((s, r) => s + Number(r.gross_amount ?? 0), 0);
+      const lifetimeSortGrade = (allSort.data ?? []).reduce((s: number, r: any) => s + Number(r.amount ?? 0), 0);
+      const lifetimeWarehouse = (allWh.data ?? []).reduce((s: number, r: any) => s + Number(r.total_amount ?? r.warehouse_charge ?? 0), 0);
+      const lifetimeAmount = lifetimeCollection + lifetimeSortGrade + lifetimeWarehouse;
+      const lifetimeFarmers = new Set(lifeList.map((r) => r.farmer_id).filter(Boolean)).size;
+
+      // Warehouse Stock Summary — completed processes (dry qty set) not yet dispatched.
+      const stockList = (stockRows.data ?? []) as Array<{ dry_qty_kg: number | null; dispatch_status: string | null; farmer_id: string | null }>;
+      const stockAvailable = stockList.filter((r) => r.dry_qty_kg != null && r.dispatch_status !== "dispatched");
+      const stockKg = stockAvailable.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0);
+      const stockFarmers = new Set(stockAvailable.map((r) => r.farmer_id).filter(Boolean)).size;
+
+      // Unified recent activity with source + link
+      type ActivityItem = {
+        id: string; source: "collection" | "sorting" | "grading" | "warehouse";
+        title: string; sub: string; amount: number; status: string; date: string; to: string;
+      };
+      const recent: ActivityItem[] = [];
+      (recentP.data ?? []).forEach((r: any) => recent.push({
+        id: r.id, source: "collection",
+        title: r.farmer?.name ?? "—",
+        sub: `${fmtDate(r.purchase_date)} · Collection`,
+        amount: Number(r.gross_amount ?? 0), status: r.payment_status ?? "pending",
+        date: r.purchase_date, to: "/history",
+      }));
+      (recentS.data ?? []).forEach((r: any) => {
+        const isGrading = /^\[GRADING\]/i.test(r.notes ?? "");
+        recent.push({
+          id: r.id, source: isGrading ? "grading" : "sorting",
+          title: r.customer_name ?? "—",
+          sub: `${fmtDate(r.sort_date)} · ${isGrading ? "Grading" : "Sorting"}`,
+          amount: Number(r.amount ?? 0), status: r.payment_status ?? "pending",
+          date: r.sort_date, to: "/sorting-history",
+        });
+      });
+      (recentW.data ?? []).forEach((r: any) => recent.push({
+        id: r.id, source: "warehouse",
+        title: r.farmer_name ?? "—",
+        sub: `${fmtDate(r.entry_date)} · Warehousing`,
+        amount: Number(r.total_amount ?? r.warehouse_charge ?? 0), status: r.payment_status ?? "pending",
+        date: r.entry_date, to: "/warehouse-history",
+      }));
+      recent.sort((a, b) => b.date.localeCompare(a.date));
+
+      return {
+        todayCount: todaysList.length,
+        todayFarmers: new Set(todaysList.map((r) => r.farmer_id)).size,
+        todayValue: todaysList.reduce((s, r) => s + Number(r.gross_amount), 0),
+        monthlyValue: monthlyList.reduce((s, r) => s + Number(r.gross_amount), 0),
+        totalFarmers: farmers.count ?? 0,
+        totalWeight: monthlyList.reduce((s, r) => s + Number(r.net_weight), 0),
+        monthlyChart, monthlyChartKg,
+        whStock, whCharges, whActive: whActive.length, whAvgDays,
+        lifetimeKg, lifetimeAmount, lifetimeFarmers, lifetimeCount: lifeList.length,
+        stockKg, stockFarmers, stockCount: stockAvailable.length,
+        recent: recent.slice(0, 8),
+      };
+    },
+  });
+
+  const KPI = ({ label, value, sub, icon: Icon, accent, to }: any) => {
+    const inner = (
+      <Card className="hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer h-full">
+        <CardContent className="p-5">
+          <div className="flex items-start justify-between">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</div>
+              <div className={`text-2xl font-semibold tabular-nums mt-2 ${accent ?? ""}`}>{value}</div>
+              {sub && <div className="text-xs text-muted-foreground mt-1">{sub}</div>}
+            </div>
+            <div className="size-9 rounded-2xl bg-muted grid place-items-center text-muted-foreground">
+              <Icon className="size-4" />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    );
+    return to ? <Link to={to} className="block">{inner}</Link> : inner;
+  };
+
+  const sourceBadge = (source: string) => {
+    const map: Record<string, string> = {
+      collection: "bg-brand/10 text-brand ring-brand/20",
+      sorting: "bg-blue-500/10 text-blue-600 dark:text-blue-400 ring-blue-500/20",
+      grading: "bg-violet-500/10 text-violet-600 dark:text-violet-400 ring-violet-500/20",
+      warehouse: "bg-amber-500/10 text-amber-600 dark:text-amber-400 ring-amber-500/20",
+    };
+    const cls = map[source] ?? "bg-muted text-muted-foreground ring-border";
+    const label = source.charAt(0).toUpperCase() + source.slice(1);
+    return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ${cls}`}>{label}</span>;
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-8">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+        <p className="text-sm text-muted-foreground mt-1">Today's procurement at a glance.</p>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        <KPI label="Today's Proc Completed" value={isLoading ? "—" : data?.todayCount ?? 0} icon={ShoppingCart} to="/history" />
+        <KPI label="Today's Farmers" value={isLoading ? "—" : data?.todayFarmers ?? 0} icon={Users} to="/farmers" />
+        <KPI label="Today's Value" value={isLoading ? "—" : inrShort(data?.todayValue ?? 0)} icon={IndianRupee} accent="text-brand" to="/history" />
+        <KPI label="Monthly Value" value={isLoading ? "—" : inrShort(data?.monthlyValue ?? 0)} icon={Sprout} to="/history" />
+        <KPI label="Total Farmers" value={isLoading ? "—" : data?.totalFarmers ?? 0} icon={Users} to="/farmers" />
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2"><Boxes className="size-4" />Warehouse Stock Summary</CardTitle>
+          <p className="text-xs text-muted-foreground mt-1">
+            Completed processes waiting for dispatch — click to view details.
+          </p>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          <KPI label="Total Quantity (KG)" value={isLoading ? "—" : kg(data?.stockKg ?? 0)} icon={Package} accent="text-brand" to="/warehouse-stock" />
+          <KPI label="Total Farmers" value={isLoading ? "—" : data?.stockFarmers ?? 0} icon={Users} to="/warehouse-stock" />
+          <KPI label="Active Records" value={isLoading ? "—" : data?.stockCount ?? 0} icon={Warehouse} to="/warehouse-stock" />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-end justify-between flex-wrap gap-3">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2"><TrendingUp className="size-4" />Period Analytics</CardTitle>
+            <p className="text-xs text-muted-foreground mt-1">Showing: <span className="font-medium text-foreground">{range.label}</span> ({fmtDate(range.from)} → {fmtDate(range.to)})</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <Label className="text-[11px]">Period</Label>
+              <Select value={preset} onValueChange={(v) => setPreset(v as Preset)}>
+                <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="today">Today (Process Completed)</SelectItem>
+                  <SelectItem value="yesterday">Yesterday</SelectItem>
+                  <SelectItem value="7d">Last 7 Days</SelectItem>
+                  <SelectItem value="30d">Last 30 Days</SelectItem>
+                  <SelectItem value="this_month">This Month</SelectItem>
+                  <SelectItem value="prev_month">Previous Month</SelectItem>
+                  <SelectItem value="custom">Custom Range</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {preset === "custom" && (
+              <>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">From</Label>
+                  <Input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">To</Label>
+                  <Input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+                </div>
+              </>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4">
+          <KPI label="Avg Collection Weight (kg)" value={aLoading ? "—" : kg(analytics?.avgWeight ?? 0)} icon={Sprout} accent="text-brand" />
+          <KPI label="Avg Drying Ratio" value={aLoading ? "—" : (analytics?.avgRatio ?? 0).toFixed(2)} sub="raw / dry" icon={TrendingUp} />
+          <KPI label="Total Revenue" value={aLoading ? "—" : inrShort(analytics?.overallAmount ?? 0)} sub="Collections + Sorting + Grading + Warehouse" icon={ShoppingCart} />
+          <KPI label="Total Farmers" value={aLoading ? "—" : analytics?.totalFarmersPeriod ?? 0} sub="unique in period" icon={Users} to="/farmers" />
+          <KPI label="Total KG Collected" value={aLoading ? "—" : kg(analytics?.totalQty ?? 0)} icon={Package} />
+          <KPI label="Average Farmers" value={aLoading ? "—" : (analytics?.avgFarmers ?? 0).toFixed(2)} sub="per day in period" icon={Users} />
+          <KPI label="Total Payment Received" value={aLoading ? "—" : inrShort(analytics?.collectedAmount ?? 0)}
+            sub="Collections + Sorting + Grading + Warehouse" icon={CheckCircle2} accent={paymentStatusTone("paid")} to="/payments" />
+          <KPI label="Total Pending" value={aLoading ? "—" : inrShort(analytics?.pendingAmount ?? 0)}
+            sub="to be received" icon={CircleDashed} accent={paymentStatusTone("pending")} to="/payments" />
+          <KPI label="Overall Total" value={aLoading ? "—" : inrShort(analytics?.overallAmount ?? 0)}
+            sub="Collection + Sorting + Grading + Warehousing" icon={IndianRupee} to="/payments" />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2"><CalendarDays className="size-4" />Lifetime Totals</CardTitle>
+          <p className="text-xs text-muted-foreground mt-1">All-time totals — not affected by the period filter above.</p>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <KPI label="Lifetime Farmers" value={isLoading ? "—" : data?.lifetimeFarmers ?? 0} icon={Users} />
+          <KPI label="Lifetime Collections" value={isLoading ? "—" : data?.lifetimeCount ?? 0} icon={ShoppingCart} />
+          <KPI label="Lifetime KG Collected" value={isLoading ? "—" : kg(data?.lifetimeKg ?? 0)} icon={Package} accent="text-brand" />
+          <KPI label="Lifetime Value" value={isLoading ? "—" : inrShort(data?.lifetimeAmount ?? 0)} icon={IndianRupee} />
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Revenue vs Payment Received — Last 12 Months</CardTitle>
+            <p className="text-xs text-muted-foreground mt-1">Scroll horizontally on mobile if the timeline overflows.</p>
+          </CardHeader>
+          <CardContent className="h-80">
+            <div className="h-full w-full overflow-x-auto">
+              <div className="h-full min-w-[720px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data?.monthlyChart ?? []} barGap={2} barCategoryGap="18%">
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                    <XAxis dataKey="month" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => inrShort(v)} />
+                    <Tooltip formatter={(v: number) => inr(v)} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="revenue" name="Total Revenue" fill="var(--brand)" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="received" name="Total Payment Received" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Collections by Month (KG) — Last 12 Months</CardTitle></CardHeader>
+          <CardContent className="h-80">
+            <div className="h-full w-full overflow-x-auto">
+              <div className="h-full min-w-[720px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data?.monthlyChartKg ?? []}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                    <XAxis dataKey="month" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${Math.round(v)}`} />
+                    <Tooltip formatter={(v: number) => kg(v)} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }} />
+                    <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2"><Warehouse className="size-4" />Recent Activity</CardTitle>
+          <p className="text-xs text-muted-foreground mt-1">Latest entries across modules — tap to open.</p>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="divide-y divide-border">
+            {(data?.recent ?? []).length === 0 && (
+              <div className="p-6 text-sm text-muted-foreground text-center">No activity yet.</div>
+            )}
+            {(data?.recent ?? []).map((r: any) => (
+              <Link key={`${r.source}-${r.id}`} to={r.to} className="p-4 flex items-center justify-between gap-4 hover:bg-muted/40 transition-colors">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    {sourceBadge(r.source)}
+                    <div className="font-medium truncate">{r.title}</div>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-1">
+                    {r.sub} ·{" "}
+                    <span className={paymentStatusTone(r.status)}>
+                      {paymentStatusLabel(r.status)}
+                    </span>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-semibold tabular-nums">{inr(r.amount)}</div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

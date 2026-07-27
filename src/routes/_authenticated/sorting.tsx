@@ -1,0 +1,426 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth-context";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Plus, Save, Pencil, MessageCircle, Eye } from "lucide-react";
+import { toast } from "sonner";
+import { inr, kg, fmtDate, fmtTime } from "@/lib/format";
+import { timeAgo } from "@/lib/time-ago";
+import { openWhatsApp, sortingMessage } from "@/lib/whatsapp";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
+import { ConfirmSave } from "@/components/ui/confirm-save";
+import { cn } from "@/lib/utils";
+
+const GRADING_TAG = "[GRADING]";
+const isGrading = (notes: string | null | undefined) => /^\[GRADING\]/i.test(notes ?? "");
+const stripTag = (notes: string | null | undefined) => (notes ?? "").replace(/^\[GRADING\]\s*/i, "");
+
+export const Route = createFileRoute("/_authenticated/sorting")({
+  component: SortingPage,
+});
+
+type Row = {
+  id: string;
+  receipt_no: string | null;
+  sort_date: string;
+  customer_name: string;
+  customer_phone: string | null;
+  quantity_kg: number | null;
+  start_time: string | null;
+  end_time: string | null;
+  rate_per_kg: number | null;
+  amount: number | null;
+  sacks_used_and_paid: number | null;
+  notes: string | null;
+  payment_status: string;
+  amount_paid: number;
+  pending_amount: number;
+  additional_charges: number | null;
+  additional_comments: string | null;
+  updated_at: string | null;
+};
+
+const empty = {
+  id: "" as string,
+  receipt_no: "",
+  sort_date: new Date().toISOString().slice(0, 10),
+  kind: "sorting" as "sorting" | "grading",
+  customer_name: "",
+  customer_phone: "",
+  quantity_kg: "",
+  start_time: "",
+  end_time: "",
+  rate_per_kg: "6",
+  sacks_used_and_paid: "",
+  notes: "",
+  payment_status: "pending" as PaymentStatus,
+  amount_paid: "",
+  additional_charges: "",
+  additional_comments: "",
+};
+
+function SortingPage() {
+  const qc = useQueryClient();
+  const { user, canWrite } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ ...empty });
+
+  const { data: rows = [], isLoading } = useQuery({
+    queryKey: ["sorting", "recent"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("sorting").select("*")
+        .order("sort_date", { ascending: false }).order("created_at", { ascending: false }).limit(50);
+      if (error) throw error;
+      return (data ?? []) as unknown as Row[];
+    },
+  });
+
+  const { data: farmerList = [] } = useQuery({
+    queryKey: ["farmers", "min-phone"],
+    queryFn: async () => {
+      const { data } = await supabase.from("farmers").select("id,name,mobile,whatsapp").order("name");
+      return data ?? [];
+    },
+  });
+
+  // Auto-fill customer name when phone matches a saved farmer
+  useEffect(() => {
+    const p = (form.customer_phone ?? "").replace(/\D/g, "");
+    if (p.length < 10) return;
+    const matches = (farmerList as any[]).filter((f) =>
+      (f.mobile ?? "").replace(/\D/g, "").endsWith(p.slice(-10)) ||
+      (f.whatsapp ?? "").replace(/\D/g, "").endsWith(p.slice(-10)),
+    );
+    if (matches.length === 1 && matches[0].name && form.customer_name !== matches[0].name) {
+      setForm((s) => ({ ...s, customer_name: matches[0].name }));
+    } else if (matches.length > 1 && !form.customer_name) {
+      toast.message(`${matches.length} farmers share this phone — please pick the name manually.`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.customer_phone, farmerList]);
+
+
+  const baseAmount = useMemo(() => {
+    const q = Number(form.quantity_kg || 0);
+    const r = Number(form.rate_per_kg || 0);
+    return q * r;
+  }, [form.quantity_kg, form.rate_per_kg]);
+
+  const extras = Number(form.additional_charges || 0);
+  const amount = baseAmount + extras;
+
+  const paid = useMemo(() => {
+    if (form.payment_status === "paid") return amount;
+    if (form.payment_status === "partial") return Math.min(Number(form.amount_paid || 0), amount);
+    return 0;
+  }, [form.payment_status, form.amount_paid, amount]);
+  const pending = Math.max(0, amount - paid);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!form.receipt_no.trim()) throw new Error("Receipt No is required");
+      if (!form.customer_name.trim()) throw new Error("Customer name is required");
+      if (extras > 0 && !form.additional_comments.trim()) {
+        throw new Error("Please enter remarks for the additional charges.");
+      }
+      if (form.payment_status === "partial") {
+        const p = Number(form.amount_paid || 0);
+        if (!p || p <= 0) throw new Error("Enter Amount Paid for partial payment");
+        if (p > amount) throw new Error("Amount Paid cannot exceed total amount");
+      }
+      // Uniqueness check for receipt_no (except when editing same row)
+      const { data: existing } = await supabase.from("sorting")
+        .select("id").eq("receipt_no", form.receipt_no.trim()).limit(1);
+      if (existing && existing.length > 0 && existing[0].id !== form.id) {
+        throw new Error("This Receipt No already exists. Please use a unique number.");
+      }
+      const payload = {
+        receipt_no: form.receipt_no.trim(),
+        sort_date: form.sort_date,
+        customer_name: form.customer_name.trim(),
+        customer_phone: form.customer_phone.trim() || null,
+        quantity_kg: form.quantity_kg ? Number(form.quantity_kg) : null,
+        start_time: form.start_time || null,
+        end_time: form.end_time || null,
+        rate_per_kg: form.rate_per_kg ? Number(form.rate_per_kg) : null,
+        amount,
+        sacks_used_and_paid: form.sacks_used_and_paid ? Number(form.sacks_used_and_paid) : null,
+        notes: form.kind === "grading" ? `${GRADING_TAG} ${form.notes ?? ""}`.trim() : (form.notes || null),
+        payment_status: form.payment_status,
+        amount_paid: paid,
+        pending_amount: pending,
+        additional_charges: extras,
+        additional_comments: form.additional_comments || null,
+        created_by: user?.id ?? null,
+      };
+      if (form.id) {
+        const { error } = await supabase.from("sorting").update(payload).eq("id", form.id);
+        if (error) throw error;
+        return form.id;
+      }
+      const { data, error } = await supabase.from("sorting").insert(payload).select("id").single();
+      if (error) throw error;
+      return data.id as string;
+    },
+    onSuccess: (id) => {
+      toast.success(form.kind === "grading" ? "Grading Entry Added Successfully" : "Sorting Entry Added Successfully");
+      qc.invalidateQueries({ queryKey: ["sorting"] });
+      qc.invalidateQueries({ queryKey: ["receivables"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setForm((s) => ({ ...s, id }));
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const openNew = (kind: "sorting" | "grading" = "sorting") => { setForm({ ...empty, kind }); setOpen(true); };
+  const openEdit = (r: Row) => {
+    setForm({
+      id: r.id,
+      receipt_no: r.receipt_no ?? "",
+      sort_date: r.sort_date,
+      kind: isGrading(r.notes) ? "grading" : "sorting",
+      customer_name: r.customer_name,
+      customer_phone: r.customer_phone ?? "",
+      quantity_kg: r.quantity_kg?.toString() ?? "",
+      start_time: r.start_time ?? "",
+      end_time: r.end_time ?? "",
+      rate_per_kg: r.rate_per_kg?.toString() ?? "6",
+      sacks_used_and_paid: r.sacks_used_and_paid?.toString() ?? "",
+      notes: stripTag(r.notes),
+      payment_status: (r.payment_status ?? "pending") as PaymentStatus,
+      amount_paid: r.amount_paid ? String(r.amount_paid) : "",
+      additional_charges: r.additional_charges ? String(r.additional_charges) : "",
+      additional_comments: r.additional_comments ?? "",
+    });
+    setOpen(true);
+  };
+
+  const buildMsg = () => sortingMessage({
+    receipt_no: form.receipt_no || null,
+    customer_name: form.customer_name || "Customer",
+    quantity_kg: Number(form.quantity_kg || 0).toFixed(2),
+    sacks: form.sacks_used_and_paid || null,
+    rate: Number(form.rate_per_kg || 0).toFixed(2),
+    amount: amount.toFixed(2),
+    base_amount: baseAmount.toFixed(2),
+    additional_charges: extras > 0 ? extras.toFixed(2) : null,
+    remarks: form.additional_comments || form.notes || null,
+    date: fmtDate(form.sort_date),
+    amount_paid: paid.toFixed(2),
+    pending_amount: pending.toFixed(2),
+    payment_status: form.payment_status,
+    kind: form.kind,
+  });
+
+
+  const previewWa = () => window.alert(buildMsg());
+  const sendWa = () => openWhatsApp(form.customer_phone.trim(), buildMsg());
+  const saveAndSend = async () => { try { await save.mutateAsync(); sendWa(); } catch { /* handled */ } };
+
+  const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((s) => ({ ...s, [k]: v }));
+
+  const remarksRequired = extras > 0;
+
+  return (
+    <div className="max-w-[100rem] mx-auto space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Sorting &amp; Grading</h1>
+          <p className="text-sm text-muted-foreground mt-1">Recent sorting &amp; grading records — click Add New to create.</p>
+        </div>
+        {canWrite && (
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => openNew("sorting")} className="h-11 rounded-2xl">
+              <Plus className="size-4 mr-1.5" />Add New Sorting Entry
+            </Button>
+            <Button onClick={() => openNew("grading")} variant="outline" className="h-11 rounded-2xl">
+              <Plus className="size-4 mr-1.5" />New Grading Entry
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <Card>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left">
+              <tr>
+                <TH>Receipt #</TH><TH>Date</TH><TH>Customer</TH>
+                <TH right>Quantity</TH><TH>Start</TH><TH>End</TH>
+                <TH right>Rate</TH><TH right>Amount</TH>
+                <TH right>Paid</TH><TH right>Pending</TH>
+                <TH>Status</TH><TH right>Sacks Used</TH><TH>&nbsp;</TH>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {isLoading && <tr><td colSpan={13} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {!isLoading && rows.length === 0 && (
+                <tr><td colSpan={13} className="p-10 text-center text-muted-foreground">
+                  No sorting records yet. Click <span className="font-semibold">Add New Sorting Entry</span> to create one.
+                </td></tr>
+              )}
+              {rows.map((r) => (
+                <tr key={r.id} className="hover:bg-muted/30">
+                  <td className="px-3 py-3 tabular-nums font-mono text-xs">
+                    <div className="flex items-center gap-2">
+                      <span>{r.receipt_no ?? "—"}</span>
+                      <span className={cn(
+                        "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ring-1",
+                        isGrading(r.notes)
+                          ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 ring-blue-500/30"
+                          : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-emerald-500/30"
+                      )}>{isGrading(r.notes) ? "Grading" : "Sorting"}</span>
+                    </div>
+                  </td>
+                  <td className="px-3 py-3 whitespace-nowrap">
+                    <div>{fmtDate(r.sort_date)}</div>
+                    {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
+                  </td>
+                  <td className="px-3 py-3 font-medium">
+                    <div>{r.customer_name}</div>
+                    {r.customer_phone && <div className="text-[11px] text-muted-foreground tabular-nums">{r.customer_phone}</div>}
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.quantity_kg != null ? kg(r.quantity_kg) : "—"}</td>
+                  <td className="px-3 py-3 whitespace-nowrap">{r.start_time ? fmtTime(r.start_time) : "—"}</td>
+                  <td className="px-3 py-3 whitespace-nowrap">{r.end_time ? fmtTime(r.end_time) : "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.rate_per_kg != null ? inr(r.rate_per_kg) : "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.amount ?? 0)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(r.amount_paid ?? 0)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(r.pending_amount ?? 0)}</td>
+                  <td className="px-3 py-3">
+                    <span className={cn("text-xs font-medium", paymentStatusTone(r.payment_status))}>
+                      {paymentStatusLabel(r.payment_status)}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.sacks_used_and_paid ?? "—"}</td>
+                  <td className="px-3 py-3 text-right">
+                    {canWrite && (
+                      <Button size="sm" variant="outline" className="rounded-xl" onClick={() => openEdit(r)}>
+                        <Pencil className="size-3.5 mr-1" />Edit
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+
+          <DialogHeader>
+            <DialogTitle>{form.id ? `Edit ${form.kind === "grading" ? "Grading" : "Sorting"} Entry` : `New ${form.kind === "grading" ? "Grading" : "Sorting"} Entry`}</DialogTitle>
+          </DialogHeader>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <F label="Receipt No (manual)" required>
+              <Input value={form.receipt_no} onChange={(e) => setF("receipt_no", e.target.value)} placeholder="Enter unique receipt #" />
+            </F>
+            <F label="Date"><Input type="date" max={new Date().toISOString().slice(0,10)} value={form.sort_date} onChange={(e) => setF("sort_date", e.target.value)} /></F>
+            <F label="Entry Type" required>
+              <Select value={form.kind} onValueChange={(v) => setF("kind", v as "sorting" | "grading")}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="sorting">Sorting</SelectItem>
+                  <SelectItem value="grading">Grading</SelectItem>
+                </SelectContent>
+              </Select>
+            </F>
+            <F label="Customer Name" required>
+              <Input value={form.customer_name} onChange={(e) => setF("customer_name", e.target.value)} />
+            </F>
+            <F label="Customer Phone (WhatsApp)">
+              <Input type="tel" inputMode="tel" placeholder="10-digit number" value={form.customer_phone} onChange={(e) => setF("customer_phone", e.target.value)} />
+            </F>
+            <F label="Quantity (kg)"><Input type="number" step="0.01" className="tabular-nums" value={form.quantity_kg} onChange={(e) => setF("quantity_kg", e.target.value)} /></F>
+            <F label="Start Time"><Input type="time" value={form.start_time} onChange={(e) => setF("start_time", e.target.value)} /></F>
+            <F label="End Time"><Input type="time" value={form.end_time} onChange={(e) => setF("end_time", e.target.value)} /></F>
+            <F label="Rate per Kg (₹)"><Input type="number" step="0.01" className="tabular-nums" value={form.rate_per_kg} onChange={(e) => setF("rate_per_kg", e.target.value)} /></F>
+            <F label="Amount (auto)"><Input readOnly value={amount ? inr(amount) : ""} className="bg-muted/40 tabular-nums" /></F>
+            <F label="Sacks Used"><Input type="number" min="0" value={form.sacks_used_and_paid} onChange={(e) => setF("sacks_used_and_paid", e.target.value)} /></F>
+            <F label="Payment Status">
+              <Select value={form.payment_status} onValueChange={(v) => setF("payment_status", v as PaymentStatus)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_STATUS_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </F>
+            {form.payment_status === "partial" && (
+              <F label="Amount Paid (₹)" required>
+                <Input type="number" step="0.01" inputMode="decimal" className="tabular-nums"
+                  value={form.amount_paid} onChange={(e) => setF("amount_paid", e.target.value)} placeholder="e.g. 500" />
+              </F>
+            )}
+            <F label="Additional Charges (₹)">
+              <Input type="number" step="0.01" min="0" className="tabular-nums"
+                value={form.additional_charges}
+                onChange={(e) => setF("additional_charges", e.target.value)}
+                placeholder="Optional" />
+            </F>
+            <div className="md:col-span-2">
+              <F label={`Remarks${remarksRequired ? " (required for additional charges)" : ""}`} required={remarksRequired}>
+                <Input value={form.additional_comments}
+                  onChange={(e) => setF("additional_comments", e.target.value)}
+                  placeholder={remarksRequired ? "Reason for the additional charges" : "Optional"} />
+              </F>
+            </div>
+            <div className="md:col-span-3 rounded-xl border border-border/60 bg-muted/30 px-4 py-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+              <span className="text-muted-foreground">Base: <span className="font-semibold text-foreground tabular-nums">{inr(baseAmount)}</span></span>
+              <span className="text-muted-foreground">Extras: <span className="font-semibold text-foreground tabular-nums">{inr(extras)}</span></span>
+              <span className="text-muted-foreground">Total: <span className="font-semibold text-foreground tabular-nums">{inr(amount)}</span></span>
+              <span className="text-muted-foreground">Paid: <span className="font-semibold text-foreground tabular-nums">{inr(paid)}</span></span>
+              <span className="text-muted-foreground">Pending: <span className="font-semibold text-foreground tabular-nums">{inr(pending)}</span></span>
+            </div>
+            <div className="md:col-span-3">
+              <F label="Notes"><Textarea rows={2} value={form.notes} onChange={(e) => setF("notes", e.target.value)} /></F>
+            </div>
+          </div>
+          <DialogFooter className="flex-wrap gap-2">
+            <Button variant="ghost" onClick={previewWa}><Eye className="size-4 mr-1.5" />Preview</Button>
+            <ConfirmSave
+              variant="outline"
+              disabled={save.isPending}
+              onConfirm={saveAndSend}
+              title="Save & send WhatsApp?"
+              description="Please confirm the details before saving. This will write the record and open WhatsApp."
+              trigger={<><MessageCircle className="size-4 mr-1.5" />Save & Send WhatsApp</>}
+            />
+            <ConfirmSave
+              disabled={save.isPending}
+              onConfirm={() => save.mutate()}
+              title={form.id ? "Update this entry?" : "Save this entry?"}
+              description="Please review the details before saving. This will write the entry to the database."
+              trigger={<><Save className="size-4 mr-1.5" />{save.isPending ? "Saving…" : form.id ? "Update" : "Save"}</>}
+            />
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function TH({ children, right }: { children: React.ReactNode; right?: boolean }) {
+  return <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>;
+}
+
+function F({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}{required && <span className="text-destructive"> *</span>}</Label>
+      {children}
+    </div>
+  );
+}
