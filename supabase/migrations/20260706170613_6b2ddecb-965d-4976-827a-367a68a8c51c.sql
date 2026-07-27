@@ -1,0 +1,1 @@
+ALTER TABLE public.purchases ADD COLUMN IF NOT EXISTS used_transportation boolean NOT NULL DEFAULT false;
