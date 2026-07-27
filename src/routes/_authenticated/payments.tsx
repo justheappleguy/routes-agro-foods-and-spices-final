@@ -1,0 +1,879 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth-context";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Plus, Pencil, Trash2, Save, Wallet, ArrowDownCircle, ArrowUpCircle, IndianRupee, Download, MessageCircle } from "lucide-react";
+import { toast } from "sonner";
+import { inr, fmtDate, fmtDateTime } from "@/lib/format";
+import { timeAgo } from "@/lib/time-ago";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
+import { cn } from "@/lib/utils";
+import { openWhatsApp, paymentReminderMessage } from "@/lib/whatsapp";
+import { Checkbox } from "@/components/ui/checkbox";
+
+
+export const Route = createFileRoute("/_authenticated/payments")({
+  component: PaymentsPage,
+});
+
+type Farmer = { id: string; name: string; mobile: string };
+
+type Receivable = {
+  source: "collection" | "drying" | "sorting" | "grading" | "warehouse";
+  id: string;
+  date: string;
+  party: string;
+  farmer_id: string | null;
+  total: number;
+  paid: number;
+  pending: number;
+  status: PaymentStatus;
+  reference: string | null;
+};
+
+type PaymentRow = {
+  id: string;
+  created_at: string;
+  payment_date: string;
+  kind: "collection" | "sorting" | "other";
+  direction: "in" | "out";
+  farmer_id: string | null;
+  party_name: string | null;
+  amount: number;
+  method: string | null;
+  reference_no: string | null;
+  notes: string | null;
+  updated_at: string | null;
+  farmer: { name: string } | null;
+};
+
+const emptyLedger = {
+  id: "" as string,
+  payment_date: new Date().toISOString().slice(0, 10),
+  kind: "other" as "collection" | "sorting" | "other",
+  direction: "in" as "in" | "out",
+  farmer_id: "" as string,
+  party_name: "",
+  amount: "",
+  method: "cash",
+  reference_no: "",
+  notes: "",
+};
+
+function PaymentsPage() {
+  const qc = useQueryClient();
+  const { user, canWrite } = useAuth();
+
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [ledgerForm, setLedgerForm] = useState({ ...emptyLedger });
+
+  const [payOpen, setPayOpen] = useState(false);
+  const [payTarget, setPayTarget] = useState<Receivable | null>(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("cash");
+  const [payRef, setPayRef] = useState("");
+  const [payNotes, setPayNotes] = useState("");
+  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
+
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkMethod, setBulkMethod] = useState("cash");
+  const [bulkRef, setBulkRef] = useState("");
+  const [bulkNotes, setBulkNotes] = useState("");
+  const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
+
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<string>("date_desc");
+  const [q, setQ] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  const rowKey = (r: Receivable) => `${r.source}-${r.id}`;
+  const toggleRow = (r: Receivable) => setSelected((s) => {
+    const next = new Set(s); const k = rowKey(r);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    return next;
+  });
+
+
+  const { data: farmers = [] } = useQuery({
+    queryKey: ["farmers", "min"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("farmers").select("id,name,mobile").order("name");
+      if (error) throw error;
+      return data as Farmer[];
+    },
+  });
+
+  const { data: receivables = [], isLoading: recLoading } = useQuery({
+    queryKey: ["receivables"],
+    queryFn: async () => {
+      const [pur, sor, wh] = await Promise.all([
+        supabase.from("purchases")
+          .select("id,purchase_date,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,farmer:farmers(name)")
+          .order("purchase_date", { ascending: false }).limit(500),
+        supabase.from("sorting")
+          .select("id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes")
+          .order("sort_date", { ascending: false }).limit(500),
+        supabase.from("warehousing")
+          .select("id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status")
+          .order("entry_date", { ascending: false }).limit(500),
+      ]);
+      if (pur.error) throw pur.error;
+      if (sor.error) throw sor.error;
+      if (wh.error) throw wh.error;
+      const purchases: Receivable[] = (pur.data ?? []).map((r: any) => ({
+        source: r.dry_qty_kg != null ? "drying" : "collection",
+        id: r.id,
+        date: r.purchase_date,
+        party: r.farmer?.name ?? "—",
+        farmer_id: r.farmer_id ?? null,
+        total: Number(r.gross_amount ?? 0),
+        paid: Number(r.amount_paid ?? 0),
+        pending: Number(r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0))),
+        status: (r.payment_status ?? "pending") as PaymentStatus,
+        reference: r.receipt_no ?? null,
+      }));
+      const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
+        source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
+        id: r.id,
+        date: r.sort_date,
+        party: r.customer_name,
+        farmer_id: null,
+        total: Number(r.amount ?? 0),
+        paid: Number(r.amount_paid ?? 0),
+        pending: Number(r.pending_amount ?? Math.max(0, Number(r.amount ?? 0) - Number(r.amount_paid ?? 0))),
+        status: (r.payment_status ?? "pending") as PaymentStatus,
+        reference: r.receipt_no ?? null,
+      }));
+      const warehouses: Receivable[] = (wh.data ?? []).map((r: any) => {
+        const total = Number(r.total_amount ?? r.warehouse_charge ?? 0);
+        const paid = Number(r.amount_received ?? 0);
+        return {
+          source: "warehouse" as const,
+          id: r.id,
+          date: r.entry_date,
+          party: r.farmer_name,
+          farmer_id: null,
+          total,
+          paid,
+          pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
+          status: (r.payment_status ?? "pending") as PaymentStatus,
+          reference: r.reference_no ?? null,
+        };
+      });
+      return [...purchases, ...sortings, ...warehouses];
+    },
+  });
+
+  const { data: ledgerRows = [], isLoading: ledgerLoading } = useQuery({
+    queryKey: ["payments", "ledger"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("payments")
+        .select("*, farmer:farmers(name)")
+        .order("payment_date", { ascending: false }).order("created_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      return (data ?? []) as unknown as PaymentRow[];
+    },
+  });
+
+  const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    let list = receivables.filter((r) => {
+      if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (s && !(r.party.toLowerCase().includes(s) || (r.reference ?? "").toLowerCase().includes(s))) return false;
+      return true;
+    });
+    switch (sortBy) {
+      case "date_asc": list.sort((a, b) => a.date.localeCompare(b.date)); break;
+      case "date_desc": list.sort((a, b) => b.date.localeCompare(a.date)); break;
+      case "farmer": list.sort((a, b) => a.party.localeCompare(b.party)); break;
+      case "pending_desc": list.sort((a, b) => b.pending - a.pending); break;
+      case "paid_desc": list.sort((a, b) => b.paid - a.paid); break;
+    }
+    return list;
+  }, [receivables, sourceFilter, statusFilter, q, sortBy]);
+
+  const totals = useMemo(() => ({
+    total: filtered.reduce((s, r) => s + r.total, 0),
+    paid: filtered.reduce((s, r) => s + r.paid, 0),
+    pending: filtered.reduce((s, r) => s + r.pending, 0),
+  }), [filtered]);
+
+  const sendReminders = () => {
+    const chosen = filtered.filter((r) => selected.has(rowKey(r)) && r.pending > 0);
+    if (!chosen.length) { toast.error("Select at least one pending receivable"); return; }
+    // Group by farmer_id if present, else by party name
+    const groups = new Map<string, { party: string; farmer_id: string | null; items: typeof chosen }>();
+    for (const r of chosen) {
+      const key = r.farmer_id ?? `name:${r.party.trim().toLowerCase()}`;
+      const existing = groups.get(key);
+      if (existing) existing.items.push(r);
+      else groups.set(key, { party: r.party, farmer_id: r.farmer_id, items: [r] });
+    }
+    const asOf = fmtDate(new Date());
+    let sent = 0;
+    for (const g of groups.values()) {
+      // Resolve phone from farmers list, else skip
+      const farmer = g.farmer_id ? farmers.find((f) => f.id === g.farmer_id) : farmers.find((f) => f.name.toLowerCase() === g.party.toLowerCase());
+      const phone = (farmer?.mobile ?? "").trim();
+      if (!phone) { toast.error(`No phone for ${g.party}`); continue; }
+      const total_outstanding = g.items.reduce((s, r) => s + r.pending, 0);
+      const msg = paymentReminderMessage({
+        party_name: g.party,
+        as_of_date: asOf,
+        items: g.items.map((r) => ({
+          service: r.source === "collection" ? "Cardamom Drying"
+            : r.source === "drying" ? "Cardamom Drying"
+            : r.source === "sorting" ? "Cardamom Sorting"
+            : r.source === "grading" ? "Cardamom Grading"
+            : "Cardamom Warehousing",
+          reference: r.reference, pending: r.pending, total: r.total,
+        })),
+        total_outstanding,
+      });
+      openWhatsApp(phone, msg);
+      sent++;
+    }
+    if (sent) toast.success(`Opened ${sent} WhatsApp reminder${sent > 1 ? "s" : ""}`);
+    setSelected(new Set());
+  };
+
+
+  const openPay = (r: Receivable) => {
+    setPayTarget(r);
+    setPayAmount(r.pending.toFixed(2));
+    setPayMethod("cash"); setPayRef(""); setPayNotes("");
+    setPayDate(new Date().toISOString().slice(0, 10));
+    setPayOpen(true);
+  };
+
+  const recordPayment = useMutation({
+    mutationFn: async () => {
+      if (!payTarget) throw new Error("Missing target");
+      const amt = Number(payAmount || 0);
+      if (!amt || amt <= 0) throw new Error("Enter a valid amount");
+      const capped = Math.min(amt, payTarget.pending);
+      const newPaid = payTarget.paid + capped;
+      const newPending = Math.max(0, payTarget.total - newPaid);
+      const newStatus: PaymentStatus = newPending <= 0 ? "paid" : "partial";
+
+      const table = payTarget.source === "warehouse"
+        ? "warehousing"
+        : (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "purchases";
+      const paidField = payTarget.source === "warehouse" ? "amount_received" : "amount_paid";
+      const upd = await supabase.from(table)
+        .update({ [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus } as any)
+        .eq("id", payTarget.id);
+      if (upd.error) throw upd.error;
+
+      const kind = (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "collection";
+      const ins = await supabase.from("payments").insert({
+        payment_date: payDate,
+        kind, direction: "out",
+        farmer_id: payTarget.farmer_id,
+        party_name: payTarget.farmer_id ? null : payTarget.party,
+        amount: capped,
+        method: payMethod || null,
+        reference_no: payRef || payTarget.reference || null,
+        notes: payNotes || `Payment against ${payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`,
+        created_by: user?.id ?? null,
+      });
+      if (ins.error) throw ins.error;
+    },
+    onSuccess: () => {
+      toast.success("Payment recorded");
+      qc.invalidateQueries({ queryKey: ["receivables"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
+      qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["sorting"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setPayOpen(false);
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const bulkSelected = useMemo(
+    () => filtered.filter((r) => selected.has(rowKey(r)) && r.pending > 0),
+    [filtered, selected],
+  );
+  const bulkTotalPending = useMemo(
+    () => bulkSelected.reduce((s, r) => s + r.pending, 0),
+    [bulkSelected],
+  );
+
+  const openBulkPay = () => {
+    if (!bulkSelected.length) { toast.error("Select at least one pending receivable"); return; }
+    setBulkMethod("cash"); setBulkRef(""); setBulkNotes("");
+    setBulkDate(new Date().toISOString().slice(0, 10));
+    setBulkOpen(true);
+  };
+
+  const recordBulkPayment = useMutation({
+    mutationFn: async () => {
+      if (!bulkSelected.length) throw new Error("No receivables selected");
+      for (const r of bulkSelected) {
+        const capped = r.pending;
+        const newPaid = r.paid + capped;
+        const table = r.source === "warehouse"
+          ? "warehousing"
+          : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
+        const paidField = r.source === "warehouse" ? "amount_received" : "amount_paid";
+        const upd = await supabase.from(table)
+          .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
+          .eq("id", r.id);
+        if (upd.error) throw upd.error;
+
+        const kind = (r.source === "sorting" || r.source === "grading") ? "sorting" : "collection";
+        const ins = await supabase.from("payments").insert({
+          payment_date: bulkDate,
+          kind, direction: "out",
+          farmer_id: r.farmer_id,
+          party_name: r.farmer_id ? null : r.party,
+          amount: capped,
+          method: bulkMethod || null,
+          reference_no: bulkRef || r.reference || null,
+          notes: bulkNotes || `Bulk payment against ${r.source} #${r.reference ?? r.id.slice(0, 8)}`,
+          created_by: user?.id ?? null,
+        });
+        if (ins.error) throw ins.error;
+      }
+    },
+    onSuccess: () => {
+      toast.success(`Recorded ${bulkSelected.length} payment${bulkSelected.length > 1 ? "s" : ""}`);
+      qc.invalidateQueries({ queryKey: ["receivables"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
+      qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["sorting"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setBulkOpen(false);
+      setSelected(new Set());
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const saveLedger = useMutation({
+    mutationFn: async () => {
+      const amt = Number(ledgerForm.amount || 0);
+      if (!amt) throw new Error("Amount is required");
+      const payload = {
+        payment_date: ledgerForm.payment_date,
+        kind: ledgerForm.kind,
+        direction: ledgerForm.direction,
+        farmer_id: ledgerForm.farmer_id || null,
+        party_name: ledgerForm.party_name || null,
+        amount: amt,
+        method: ledgerForm.method || null,
+        reference_no: ledgerForm.reference_no || null,
+        notes: ledgerForm.notes || null,
+        created_by: user?.id ?? null,
+      };
+      if (ledgerForm.id) {
+        const { error } = await supabase.from("payments").update(payload).eq("id", ledgerForm.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("payments").insert(payload);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      toast.success("Ledger entry saved");
+      qc.invalidateQueries({ queryKey: ["payments"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setLedgerOpen(false);
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const delLedger = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("payments").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Deleted"); qc.invalidateQueries({ queryKey: ["payments"] }); },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const openNewLedger = () => { setLedgerForm({ ...emptyLedger }); setLedgerOpen(true); };
+  const openEditLedger = (r: PaymentRow) => {
+    setLedgerForm({
+      id: r.id, payment_date: r.payment_date, kind: r.kind, direction: r.direction,
+      farmer_id: r.farmer_id ?? "", party_name: r.party_name ?? "",
+      amount: r.amount.toString(), method: r.method ?? "cash",
+      reference_no: r.reference_no ?? "", notes: r.notes ?? "",
+    });
+    setLedgerOpen(true);
+  };
+  const setLF = <K extends keyof typeof ledgerForm>(k: K, v: (typeof ledgerForm)[K]) =>
+    setLedgerForm((s) => ({ ...s, [k]: v }));
+
+  const H = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
+    <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>
+  );
+
+  const exportCsv = () => {
+    const rows = filtered;
+    if (!rows.length && !ledgerRows.length) { toast.error("Nothing to export"); return; }
+    const recHeader = ["Section","Source","Date","Party","Receipt","Total","Paid","Pending","Status"];
+    const recLines = rows.map((r) => [
+      "Receivable", r.source, r.date, r.party, r.reference ?? "", r.total, r.paid, r.pending, r.status,
+    ]);
+    const ledHeader = ["Section","Date","Kind","Direction","Party","Method","Reference","Amount","Notes"];
+    const ledLines = ledgerRows.map((r) => [
+      "Ledger", r.payment_date, r.kind, r.direction, r.farmer?.name ?? r.party_name ?? "",
+      r.method ?? "", r.reference_no ?? "", r.amount, r.notes ?? "",
+    ]);
+    const toCsv = (arr: (string | number)[][]) =>
+      arr.map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csv = [
+      toCsv([recHeader]), toCsv(recLines), "", toCsv([ledHeader]), toCsv(ledLines),
+    ].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `payments-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="max-w-[100rem] mx-auto space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Payments</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Auto-loaded receivables from Collections, Drying &amp; Sorting. Record partial or full payments.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button onClick={exportCsv} variant="outline" className="h-11 rounded-2xl">
+            <Download className="size-4 mr-1.5" />Export CSV
+          </Button>
+          {canWrite && (
+            <Button onClick={openNewLedger} variant="outline" className="h-11 rounded-2xl">
+              <Plus className="size-4 mr-1.5" />Add Ledger Entry
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <KPI label="Total Billed" value={inr(totals.total)} icon={IndianRupee} tone="text-brand" />
+        <KPI label="Collected" value={inr(totals.paid)} icon={ArrowDownCircle} tone="text-emerald-600 dark:text-emerald-400" />
+        <KPI label="Pending" value={inr(totals.pending)} icon={ArrowUpCircle} tone="text-rose-600 dark:text-rose-400" />
+      </div>
+
+      <Card>
+        <CardContent className="p-4 grid grid-cols-1 md:grid-cols-5 gap-3">
+          <div className="space-y-1.5">
+            <Label>Source</Label>
+            <Select value={sourceFilter} onValueChange={setSourceFilter}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All sources</SelectItem>
+                <SelectItem value="collection">Collection</SelectItem>
+                <SelectItem value="drying">Drying</SelectItem>
+                <SelectItem value="sorting">Sorting</SelectItem>
+                <SelectItem value="grading">Grading</SelectItem>
+                <SelectItem value="warehouse">Warehouse</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Status</Label>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                {PAYMENT_STATUS_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Sort by</Label>
+            <Select value={sortBy} onValueChange={setSortBy}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="date_desc">Date (newest)</SelectItem>
+                <SelectItem value="date_asc">Date (oldest)</SelectItem>
+                <SelectItem value="farmer">Farmer / Party</SelectItem>
+                <SelectItem value="pending_desc">Pending (high → low)</SelectItem>
+                <SelectItem value="paid_desc">Paid (high → low)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5 md:col-span-2">
+            <Label>Search party / receipt</Label>
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">Receivables</CardTitle>
+            {selected.size > 0 && (
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {selected.size} selected · Pending {inr(bulkTotalPending)}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {canWrite && (
+              <Button
+                size="sm"
+                className="rounded-xl"
+                onClick={openBulkPay}
+                disabled={bulkSelected.length === 0}
+                title="Mark all selected receivables as fully paid"
+              >
+                <Wallet className="size-4 mr-1.5" />Record Bulk Payment
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-xl"
+              onClick={sendReminders}
+              disabled={selected.size === 0}
+              title="Send WhatsApp reminders to selected farmers"
+            >
+              <MessageCircle className="size-4 mr-1.5" />Send Payment Reminder
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left">
+              <tr>
+                <th className="px-3 py-3 w-8">
+                  <Checkbox
+                    checked={filtered.length > 0 && filtered.every((r) => selected.has(rowKey(r)))}
+                    onCheckedChange={(v) => {
+                      if (v) setSelected(new Set(filtered.filter((r) => r.pending > 0).map(rowKey)));
+                      else setSelected(new Set());
+                    }}
+                    aria-label="Select all"
+                  />
+                </th>
+                <H>Source</H><H>Date</H><H>Party</H><H>Receipt</H>
+                <H right>Total</H><H right>Paid</H><H right>Pending</H><H>Status</H><H>&nbsp;</H>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {recLoading && <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {!recLoading && filtered.length === 0 && (
+                <tr><td colSpan={10} className="p-10 text-center text-muted-foreground">
+                  No receivables match these filters.
+                </td></tr>
+              )}
+              {filtered.map((r) => (
+                <tr key={`${r.source}-${r.id}`} className="hover:bg-muted/30">
+                  <td className="px-3 py-3">
+                    <Checkbox
+                      checked={selected.has(rowKey(r))}
+                      onCheckedChange={() => toggleRow(r)}
+                      disabled={r.pending <= 0}
+                      aria-label="Select row"
+                    />
+                  </td>
+                  <td className="px-3 py-3 capitalize">
+                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{r.source}</span>
+                  </td>
+                  <td className="px-3 py-3 whitespace-nowrap">{fmtDate(r.date)}</td>
+                  <td className="px-3 py-3 font-medium">{r.party}</td>
+                  <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.reference ?? "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.total)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(r.paid)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(r.pending)}</td>
+                  <td className="px-3 py-3">
+                    <span className={cn("text-xs font-medium", paymentStatusTone(r.status))}>
+                      {paymentStatusLabel(r.status)}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    <Button
+                      size="sm" variant="outline" className="rounded-xl"
+                      disabled={r.pending <= 0}
+                      onClick={() => openPay(r)}
+                    >
+                      <Wallet className="size-3.5 mr-1" />Record Payment
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Payment Ledger</CardTitle></CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left">
+              <tr>
+                <H>Date &amp; Time</H><H>Kind</H><H>Direction</H><H>Party</H>
+                <H>Method</H><H>Reference</H><H right>Amount</H><H>&nbsp;</H>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {ledgerLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {!ledgerLoading && ledgerRows.length === 0 && (
+                <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">No ledger entries yet.</td></tr>
+              )}
+              {ledgerRows.map((r) => (
+                <tr key={r.id} className="hover:bg-muted/30">
+                  <td className="px-3 py-3 whitespace-nowrap">
+                    <div>{fmtDateTime(r.created_at || r.payment_date)}</div>
+                    {r.updated_at && r.updated_at !== r.created_at && (
+                      <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>
+                    )}
+                  </td>
+                  <td className="px-3 py-3 capitalize">{r.kind}</td>
+                  <td className="px-3 py-3">
+                    <span className={r.direction === "in" ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>
+                      {r.direction === "in" ? "Received" : "Paid Out"}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 font-medium">{r.farmer?.name ?? r.party_name ?? "—"}</td>
+                  <td className="px-3 py-3 capitalize">{r.method ?? "—"}</td>
+                  <td className="px-3 py-3 tabular-nums">{r.reference_no ?? "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.amount)}</td>
+                  <td className="px-3 py-3 text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button size="icon" variant="ghost" onClick={() => openEditLedger(r)}><Pencil className="size-4" /></Button>
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button size="icon" variant="ghost" className="text-destructive"><Trash2 className="size-4" /></Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete ledger entry?</AlertDialogTitle>
+                            <AlertDialogDescription>This cannot be undone.</AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => delLedger.mutate(r.id)}>Delete</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      {/* Record Payment Dialog */}
+      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Record Payment</DialogTitle>
+            {payTarget && (
+              <DialogDescription>
+                {payTarget.party} · {payTarget.source} · Pending {inr(payTarget.pending)} of {inr(payTarget.total)}
+              </DialogDescription>
+            )}
+          </DialogHeader>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <F label="Payment Date"><Input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} /></F>
+            <F label="Amount (₹)" required>
+              <Input type="number" step="0.01" className="tabular-nums" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
+            </F>
+            <F label="Method">
+              <Select value={payMethod} onValueChange={setPayMethod}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Cash</SelectItem>
+                  <SelectItem value="upi">UPI</SelectItem>
+                  <SelectItem value="bank">Bank Transfer</SelectItem>
+                  <SelectItem value="cheque">Cheque</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            </F>
+            <F label="Reference No"><Input value={payRef} onChange={(e) => setPayRef(e.target.value)} /></F>
+            <div className="md:col-span-2">
+              <F label="Notes"><Textarea rows={2} value={payNotes} onChange={(e) => setPayNotes(e.target.value)} /></F>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPayOpen(false)}>Cancel</Button>
+            <Button onClick={() => recordPayment.mutate()} disabled={recordPayment.isPending}>
+              <Save className="size-4 mr-1.5" />
+              {recordPayment.isPending ? "Saving…" : "Record Payment"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Manual Ledger Dialog */}
+      <Dialog open={ledgerOpen} onOpenChange={setLedgerOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{ledgerForm.id ? "Edit Ledger Entry" : "New Ledger Entry"}</DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <F label="Date"><Input type="date" value={ledgerForm.payment_date} onChange={(e) => setLF("payment_date", e.target.value)} /></F>
+            <F label="Kind">
+              <Select value={ledgerForm.kind} onValueChange={(v) => setLF("kind", v as any)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="collection">Collection</SelectItem>
+                  <SelectItem value="sorting">Sorting</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            </F>
+            <F label="Direction">
+              <Select value={ledgerForm.direction} onValueChange={(v) => setLF("direction", v as any)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="in">Received (In)</SelectItem>
+                  <SelectItem value="out">Paid Out</SelectItem>
+                </SelectContent>
+              </Select>
+            </F>
+            <F label="Farmer (optional)">
+              <Select value={ledgerForm.farmer_id || "__none__"} onValueChange={(v) => setLF("farmer_id", v === "__none__" ? "" : v)}>
+                <SelectTrigger><SelectValue placeholder="Select farmer…" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">— None —</SelectItem>
+                  {farmers.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </F>
+            <F label="Party Name (if not a farmer)">
+              <Input value={ledgerForm.party_name} onChange={(e) => setLF("party_name", e.target.value)} />
+            </F>
+            <F label="Amount (₹)" required>
+              <Input type="number" step="0.01" className="tabular-nums" value={ledgerForm.amount} onChange={(e) => setLF("amount", e.target.value)} />
+            </F>
+            <F label="Method">
+              <Select value={ledgerForm.method} onValueChange={(v) => setLF("method", v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Cash</SelectItem>
+                  <SelectItem value="upi">UPI</SelectItem>
+                  <SelectItem value="bank">Bank Transfer</SelectItem>
+                  <SelectItem value="cheque">Cheque</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            </F>
+            <F label="Reference No"><Input value={ledgerForm.reference_no} onChange={(e) => setLF("reference_no", e.target.value)} /></F>
+            <div className="md:col-span-2">
+              <F label="Notes"><Textarea rows={2} value={ledgerForm.notes} onChange={(e) => setLF("notes", e.target.value)} /></F>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setLedgerOpen(false)}>Cancel</Button>
+            <Button onClick={() => saveLedger.mutate()} disabled={saveLedger.isPending}>
+              <Save className="size-4 mr-1.5" />
+              {saveLedger.isPending ? "Saving…" : ledgerForm.id ? "Update" : "Save"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Record Payment Dialog */}
+      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Record Bulk Payment</DialogTitle>
+            <DialogDescription>
+              Mark {bulkSelected.length} receivable{bulkSelected.length === 1 ? "" : "s"} as fully paid ·
+              Total {inr(bulkTotalPending)}
+            </DialogDescription>
+          </DialogHeader>
+          {bulkSelected.length > 0 && (
+            <div className="max-h-40 overflow-auto rounded-lg border bg-muted/30 text-xs divide-y">
+              {bulkSelected.map((r) => (
+                <div key={`${r.source}-${r.id}`} className="flex items-center justify-between px-3 py-1.5">
+                  <span className="truncate">{r.party} · <span className="text-muted-foreground capitalize">{r.source}</span> {r.reference ? `· ${r.reference}` : ""}</span>
+                  <span className="tabular-nums font-medium">{inr(r.pending)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <F label="Payment Date"><Input type="date" value={bulkDate} onChange={(e) => setBulkDate(e.target.value)} /></F>
+            <F label="Method">
+              <Select value={bulkMethod} onValueChange={setBulkMethod}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Cash</SelectItem>
+                  <SelectItem value="upi">UPI</SelectItem>
+                  <SelectItem value="bank">Bank Transfer</SelectItem>
+                  <SelectItem value="cheque">Cheque</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            </F>
+            <F label="Reference No"><Input value={bulkRef} onChange={(e) => setBulkRef(e.target.value)} /></F>
+            <div className="md:col-span-2">
+              <F label="Notes"><Textarea rows={2} value={bulkNotes} onChange={(e) => setBulkNotes(e.target.value)} /></F>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setBulkOpen(false)}>Cancel</Button>
+            <Button onClick={() => recordBulkPayment.mutate()} disabled={recordBulkPayment.isPending}>
+              <Save className="size-4 mr-1.5" />
+              {recordBulkPayment.isPending ? "Saving…" : `Mark ${bulkSelected.length} as Paid`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function KPI({ label, value, icon: Icon, tone }: any) {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</div>
+            <div className={`text-2xl font-semibold tabular-nums mt-2 ${tone ?? ""}`}>{value}</div>
+          </div>
+          <div className="size-9 rounded-2xl bg-muted grid place-items-center text-muted-foreground">
+            <Icon className="size-4" />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function F({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}{required && <span className="text-destructive"> *</span>}</Label>
+      {children}
+    </div>
+  );
+}

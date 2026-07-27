@@ -1,0 +1,409 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Plus, Pencil, Trash2, Search, Eye } from "lucide-react";
+import { inr, kg, fmtDate } from "@/lib/format";
+import { toast } from "sonner";
+import { useAuth } from "@/lib/auth-context";
+
+export const Route = createFileRoute("/_authenticated/farmers")({
+  component: FarmersPage,
+});
+
+type Farmer = {
+  id: string;
+  name: string;
+  mobile: string;
+  whatsapp: string | null;
+  panchayat: string | null;
+  district: string | null;
+  farm_location: string | null;
+  address: string | null;
+  bank_name: string | null;
+  account_number: string | null;
+  ifsc_code: string | null;
+  notes: string | null;
+};
+
+const empty: Partial<Farmer> = {
+  name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
+  farm_location: "", address: "", bank_name: "", account_number: "", ifsc_code: "", notes: "",
+};
+
+
+function FarmersPage() {
+  const qc = useQueryClient();
+  const { canWrite } = useAuth();
+  const [search, setSearch] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<Partial<Farmer> | null>(null);
+  const [profileFarmer, setProfileFarmer] = useState<Farmer | null>(null);
+
+  const { data: farmers = [], isLoading } = useQuery({
+    queryKey: ["farmers"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("farmers").select("*").order("name");
+      if (error) throw error;
+      return data as Farmer[];
+    },
+  });
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return farmers;
+    return farmers.filter((f) =>
+      f.name.toLowerCase().includes(q) ||
+      f.mobile.includes(q) ||
+      (f.district ?? "").toLowerCase().includes(q) ||
+      (f.farm_location ?? "").toLowerCase().includes(q),
+    );
+  }, [farmers, search]);
+
+
+  const save = useMutation({
+    mutationFn: async (payload: Partial<Farmer>) => {
+      const clean = { ...payload };
+      // Strip empty strings for nullable fields
+      Object.keys(clean).forEach((k) => {
+        if ((clean as any)[k] === "") (clean as any)[k] = null;
+      });
+      if (clean.id) {
+        const { error } = await supabase.from("farmers").update(clean).eq("id", clean.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("farmers").insert(clean as any);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      toast.success("Farmer saved");
+      qc.invalidateQueries({ queryKey: ["farmers"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setDialogOpen(false);
+      setEditing(null);
+    },
+    onError: (e: any) => toast.error(e.message ?? "Save failed"),
+  });
+
+  const del = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("farmers").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Farmer deleted");
+      qc.invalidateQueries({ queryKey: ["farmers"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (e: any) => toast.error(e.message ?? "Delete failed"),
+  });
+
+
+  const openNew = () => { setEditing({ ...empty }); setDialogOpen(true); };
+  const openEdit = (f: Farmer) => { setEditing(f); setDialogOpen(true); };
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Farmers</h1>
+          <p className="text-sm text-muted-foreground mt-1">{farmers.length} registered farmers</p>
+        </div>
+        {canWrite && (
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button onClick={openNew}><Plus className="size-4 mr-1" />Add Farmer</Button>
+            </DialogTrigger>
+            <FarmerFormDialog
+              value={editing ?? empty}
+              onChange={setEditing}
+              onSubmit={() => editing && save.mutate(editing)}
+              busy={save.isPending}
+            />
+          </Dialog>
+        )}
+      </div>
+
+      <Card>
+        <CardContent className="p-4">
+          <div className="relative max-w-md">
+            <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input placeholder="Search by name, phone, or district..." className="pl-9"
+              value={search} onChange={(e) => setSearch(e.target.value)} />
+
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left">
+              <tr>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Name</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Mobile</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">WhatsApp</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">District</th>
+
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {isLoading && (
+                <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
+              )}
+              {!isLoading && filtered.length === 0 && (
+                <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
+              )}
+              {filtered.map((f) => (
+                <tr key={f.id} className="hover:bg-muted/30">
+                  <td className="px-4 py-3 font-medium">{f.name}</td>
+                  <td className="px-4 py-3 tabular-nums">{f.mobile}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{f.whatsapp ?? "—"}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{f.district ?? "—"}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon" onClick={() => setProfileFarmer(f)}>
+                        <Eye className="size-4" />
+                      </Button>
+                      <Button variant="ghost" size="icon" onClick={() => openEdit(f)}>
+                        <Pencil className="size-4" />
+                      </Button>
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button variant="ghost" size="icon" className="text-destructive"><Trash2 className="size-4" /></Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete {f.name}?</AlertDialogTitle>
+                            <AlertDialogDescription>This cannot be undone. Farmers with existing purchases cannot be deleted.</AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => del.mutate(f.id)}>Delete</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={!!profileFarmer} onOpenChange={(o) => !o && setProfileFarmer(null)}>
+        {profileFarmer && <FarmerProfileDialog farmer={profileFarmer} />}
+      </Dialog>
+    </div>
+  );
+}
+
+function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ["farmer-profile", farmer.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("purchases")
+        .select("id, purchase_date, net_weight, rate, final_amount, product:products(name)")
+        .eq("farmer_id", farmer.id)
+        .order("purchase_date", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data as unknown as Array<{
+        id: string; purchase_date: string; net_weight: number; rate: number; final_amount: number;
+        product: { name: string } | null;
+      }>;
+    },
+  });
+
+  const stats = useMemo(() => {
+    const rows = data ?? [];
+    const totalWeight = rows.reduce((s, r) => s + Number(r.net_weight), 0);
+    const totalAmount = rows.reduce((s, r) => s + Number(r.final_amount), 0);
+    const avgRate = totalWeight > 0 ? totalAmount / totalWeight : 0;
+    const byProduct = new Map<string, { weight: number; count: number }>();
+    for (const r of rows) {
+      const name = r.product?.name ?? "—";
+      const cur = byProduct.get(name) ?? { weight: 0, count: 0 };
+      cur.weight += Number(r.net_weight);
+      cur.count += 1;
+      byProduct.set(name, cur);
+    }
+    let favourite: string | null = null;
+    let favWeight = -1;
+    for (const [name, v] of byProduct) {
+      if (v.weight > favWeight) { favourite = name; favWeight = v.weight; }
+    }
+    return { count: rows.length, totalWeight, totalAmount, avgRate, favourite, latest: rows[0] ?? null };
+  }, [data]);
+
+  const Stat = ({ label, value, sub }: { label: string; value: string; sub?: string }) => (
+    <div className="rounded-lg border border-border bg-muted/20 p-3">
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-semibold">{label}</div>
+      <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
+      {sub && <div className="text-xs text-muted-foreground mt-0.5">{sub}</div>}
+    </div>
+  );
+
+  return (
+    <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle>{farmer.name}</DialogTitle>
+      </DialogHeader>
+
+      <div className="space-y-5">
+        <div className="text-sm text-muted-foreground grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-1">
+          <div><span className="text-foreground font-medium">Mobile:</span> {farmer.mobile}</div>
+          {farmer.whatsapp && <div><span className="text-foreground font-medium">WhatsApp:</span> {farmer.whatsapp}</div>}
+          {farmer.panchayat && <div><span className="text-foreground font-medium">Panchayat:</span> {farmer.panchayat}</div>}
+          {farmer.district && <div><span className="text-foreground font-medium">District:</span> {farmer.district}</div>}
+          {farmer.farm_location && <div className="col-span-2"><span className="text-foreground font-medium">Farm Location:</span> {farmer.farm_location}</div>}
+        </div>
+
+        {isLoading ? (
+          <div className="p-8 text-center text-muted-foreground text-sm">Loading purchases...</div>
+        ) : stats.count === 0 ? (
+          <div className="p-8 text-center text-muted-foreground text-sm border border-dashed border-border rounded-lg">
+            No purchases recorded for this farmer yet.
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              <Stat label="Total Purchases" value={String(stats.count)} />
+              <Stat label="Total Weight" value={kg(stats.totalWeight)} />
+              <Stat label="Total Earned" value={inr(stats.totalAmount)} />
+              <Stat label="Average Rate" value={`${inr(stats.avgRate)}/kg`} />
+              <Stat label="Favourite Product" value={stats.favourite ?? "—"} />
+              {stats.latest && (
+                <Stat
+                  label="Latest Purchase"
+                  value={inr(stats.latest.final_amount)}
+                  sub={`${fmtDate(stats.latest.purchase_date)} · ${stats.latest.product?.name ?? "—"} · ${kg(stats.latest.net_weight)}`}
+                />
+              )}
+            </div>
+
+            <div>
+              <div className="text-xs uppercase font-semibold text-muted-foreground mb-2">Recent purchases</div>
+              <div className="border border-border rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-left">
+                    <tr>
+                      <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground">Date</th>
+                      <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground">Product</th>
+                      <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground text-right">Weight</th>
+                      <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground text-right">Rate</th>
+                      <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {(data ?? []).slice(0, 10).map((r) => (
+                      <tr key={r.id}>
+                        <td className="px-3 py-2">{fmtDate(r.purchase_date)}</td>
+                        <td className="px-3 py-2">{r.product?.name ?? "—"}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{kg(r.net_weight)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{inr(r.rate)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums font-semibold">{inr(r.final_amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </DialogContent>
+  );
+}
+
+// Field component defined OUTSIDE the dialog body so re-renders don't remount
+// each input (which was causing focus loss on every keystroke).
+function FarmerField({
+  label, name, type = "text", required = false, value, onChange,
+}: {
+  label: string;
+  name: keyof Farmer;
+  type?: string;
+  required?: boolean;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={name as string}>
+        {label}{required && <span className="text-destructive"> *</span>}
+      </Label>
+      <Input
+        id={name as string}
+        type={type}
+        required={required}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
+function FarmerFormDialog({
+  value, onChange, onSubmit, busy,
+}: {
+  value: Partial<Farmer>;
+  onChange: (v: Partial<Farmer>) => void;
+  onSubmit: () => void;
+  busy: boolean;
+}) {
+  const set = (k: keyof Farmer, v: string) => onChange({ ...value, [k]: v });
+  const v = (k: keyof Farmer) => ((value as any)[k] ?? "") as string;
+
+  return (
+    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle>{value.id ? "Edit Farmer" : "Add Farmer"}</DialogTitle>
+      </DialogHeader>
+      <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <FarmerField label="Farmer Name" name="name" required value={v("name")} onChange={(x) => set("name", x)} />
+          <FarmerField label="Mobile" name="mobile" required value={v("mobile")} onChange={(x) => set("mobile", x)} />
+          <FarmerField label="WhatsApp Number" name="whatsapp" value={v("whatsapp")} onChange={(x) => set("whatsapp", x)} />
+          
+          <FarmerField label="Panchayat" name="panchayat" value={v("panchayat")} onChange={(x) => set("panchayat", x)} />
+          <FarmerField label="District" name="district" value={v("district")} onChange={(x) => set("district", x)} />
+          <FarmerField label="Farm Location" name="farm_location" value={v("farm_location")} onChange={(x) => set("farm_location", x)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Address</Label>
+          <Textarea rows={2} value={value.address ?? ""} onChange={(e) => set("address", e.target.value)} />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <FarmerField label="Bank Name" name="bank_name" value={v("bank_name")} onChange={(x) => set("bank_name", x)} />
+          <FarmerField label="Account Number" name="account_number" value={v("account_number")} onChange={(x) => set("account_number", x)} />
+          <FarmerField label="IFSC Code" name="ifsc_code" value={v("ifsc_code")} onChange={(x) => set("ifsc_code", x)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Notes</Label>
+          <Textarea rows={2} value={value.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />
+        </div>
+        <DialogFooter>
+          <Button type="submit" disabled={busy}>{busy ? "Saving..." : "Save Farmer"}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}

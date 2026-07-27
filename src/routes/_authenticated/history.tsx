@@ -1,0 +1,529 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth-context";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { inr, kg, fmtDate } from "@/lib/format";
+import { timeAgo } from "@/lib/time-ago";
+import { Download, Truck, MessageCircle } from "lucide-react";
+import { toast } from "sonner";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  StatusBadge, computeCollectionStatus, DISPATCH_TYPE_LABELS, DISPATCH_STATUS_LABELS,
+  COLLECTION_STATUS_LABELS, type DispatchType, type CollectionStatus,
+} from "@/lib/order-status";
+import { openWhatsApp, collectionsSummaryMessage } from "@/lib/whatsapp";
+import { paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
+
+
+export const Route = createFileRoute("/_authenticated/history")({
+  component: HistoryPage,
+});
+
+type Row = {
+  id: string;
+  order_no: string | null;
+  receipt_no: string | null;
+  purchase_date: string;
+  bags: number | null;
+  net_weight: number;
+  rate: number;
+  gross_amount: number;
+  additional_charges: number | null;
+  used_transportation: boolean | null;
+  remarks: string | null;
+  raw_qty_kg: number | null;
+  dry_qty_kg: number | null;
+  drying_ratio: number | null;
+  drying_date: string | null;
+  polishing_date: string | null;
+  dryer_no: string | null;
+  dispatch_status: string | null;
+  dispatch_type: string | null;
+  dispatch_date: string | null;
+  collection_status: string | null;
+  payment_status: string | null;
+  amount_paid: number | null;
+  pending_amount: number | null;
+  updated_at: string | null;
+  farmer: { name: string; mobile: string | null } | null;
+};
+
+const PAGE_SIZE = 25;
+
+function HistoryPage() {
+  const qc = useQueryClient();
+  const { user, canWrite } = useAuth();
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [q, setQ] = useState("");
+  const [dispatchFilter, setDispatchFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [transportFilter, setTransportFilter] = useState<string>("all");
+  const [page, setPage] = useState(0);
+
+  // Dispatch dialog
+  const [dispatchTarget, setDispatchTarget] = useState<Row | null>(null);
+  const [dispatchType, setDispatchType] = useState<DispatchType>("collected_by_farmer");
+  const [dispatchDate, setDispatchDate] = useState(new Date().toISOString().slice(0, 10));
+
+  // Bulk selection
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkType, setBulkType] = useState<DispatchType>("collected_by_farmer");
+  const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
+
+
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["purchases", "history", { from, to, q, dispatchFilter, statusFilter, transportFilter, page }],
+    queryFn: async () => {
+      let query = supabase.from("purchases")
+        .select(
+          "id, order_no, receipt_no, purchase_date, bags, net_weight, rate, gross_amount, additional_charges, used_transportation, remarks, raw_qty_kg, dry_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile)",
+          { count: "exact" },
+        )
+        .order("purchase_date", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (from) query = query.gte("purchase_date", from);
+      if (to) query = query.lte("purchase_date", to);
+      if (dispatchFilter !== "all") query = query.eq("dispatch_status", dispatchFilter);
+      if (transportFilter === "yes") query = query.eq("used_transportation", true);
+      if (transportFilter === "no") query = query.eq("used_transportation", false);
+      const { data, error, count } = await query.range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+      if (error) throw error;
+      let rows = (data ?? []) as unknown as Row[];
+      if (q.trim()) {
+        const s = q.toLowerCase();
+        rows = rows.filter((r) =>
+          r.farmer?.name?.toLowerCase().includes(s) ||
+          (r.farmer?.mobile ?? "").toLowerCase().includes(s) ||
+          (r.order_no ?? "").toLowerCase().includes(s) ||
+          (r.receipt_no ?? "").toLowerCase().includes(s),
+        );
+      }
+      if (statusFilter !== "all") {
+        rows = rows.filter((r) => computeCollectionStatus(r) === statusFilter);
+      }
+      return { rows, total: count ?? 0 };
+    },
+  });
+
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+
+  const dispatchMutation = useMutation({
+    mutationFn: async () => {
+      if (!dispatchTarget) throw new Error("No target");
+      const { error } = await supabase.from("purchases").update({
+        dispatch_status: "dispatched",
+        dispatch_type: dispatchType,
+        dispatch_date: dispatchDate,
+        dispatched_by: user?.id ?? null,
+        collection_status: "dispatched",
+      }).eq("id", dispatchTarget.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Dispatch recorded");
+      qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setDispatchTarget(null);
+    },
+    onError: (e: any) => toast.error(e.message ?? "Failed to dispatch"),
+  });
+
+  const rows = data?.rows ?? [];
+  const selectedRows = rows.filter((r) => selected.has(r.id));
+  const dispatchableSelected = selectedRows.filter((r) => r.dispatch_status !== "dispatched" && !!r.dry_qty_kg);
+
+  const toggleRow = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+
+  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const toggleAll = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allSelected) rows.forEach((r) => next.delete(r.id));
+      else rows.forEach((r) => next.add(r.id));
+      return next;
+    });
+
+  const bulkDispatchMutation = useMutation({
+    mutationFn: async () => {
+      const ids = dispatchableSelected.map((r) => r.id);
+      if (!ids.length) throw new Error("No dispatchable orders selected");
+      const { error } = await supabase.from("purchases").update({
+        dispatch_status: "dispatched",
+        dispatch_type: bulkType,
+        dispatch_date: bulkDate,
+        dispatched_by: user?.id ?? null,
+        collection_status: "dispatched",
+      }).in("id", ids);
+      if (error) throw error;
+      return ids.length;
+    },
+    onSuccess: (n) => {
+      toast.success(`${n} order${n === 1 ? "" : "s"} dispatched`);
+      qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setBulkOpen(false);
+      setSelected(new Set());
+    },
+    onError: (e: any) => toast.error(e.message ?? "Failed to dispatch"),
+  });
+
+  const sendBulkWhatsApp = () => {
+    if (!selectedRows.length) { toast.error("Select at least one record"); return; }
+    const names = new Set(selectedRows.map((r) => r.farmer?.name ?? ""));
+    const mobiles = new Set(selectedRows.map((r) => r.farmer?.mobile ?? ""));
+    const singleParty = names.size === 1 && mobiles.size === 1 && !!selectedRows[0].farmer?.mobile;
+    const message = collectionsSummaryMessage({
+      recipient_name: singleParty ? selectedRows[0].farmer?.name : null,
+      items: selectedRows.map((r) => ({
+        order_no: r.order_no ?? r.receipt_no ?? null,
+        date: fmtDate(r.purchase_date),
+        farmer: r.farmer?.name ?? "—",
+        bags: r.bags ?? null,
+        raw_qty_kg: r.raw_qty_kg ?? null,
+        dry_qty_kg: r.dry_qty_kg ?? null,
+        amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
+        status: COLLECTION_STATUS_LABELS[computeCollectionStatus(r) as CollectionStatus],
+      })),
+    });
+    if (singleParty) openWhatsApp(selectedRows[0].farmer!.mobile!, message);
+    else window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  };
+
+  const openDispatch = (r: Row) => {
+    setDispatchTarget(r);
+    setDispatchType("collected_by_farmer");
+    setDispatchDate(new Date().toISOString().slice(0, 10));
+  };
+
+
+
+  const exportCsv = () => {
+    if (!data?.rows.length) { toast.error("Nothing to export"); return; }
+    const header = [
+      "Order #", "Date", "Farmer", "Mobile",
+      "Bags", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
+      "Transport", "Dryer", "Drying Date", "Polishing Date",
+      "Dry Qty (kg)", "Drying Ratio",
+      "Collection Status", "Dispatch Status", "Dispatch Type", "Dispatch Date",
+      "Remarks",
+    ];
+    const lines = data.rows.map((r) => {
+      const status = computeCollectionStatus(r);
+      const extras = Number(r.additional_charges ?? 0);
+      return [
+        r.order_no ?? r.receipt_no ?? "",
+        r.purchase_date, r.farmer?.name ?? "", r.farmer?.mobile ?? "",
+        r.bags ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
+        r.used_transportation ? "Yes" : "No", r.dryer_no ?? "",
+        r.drying_date ?? "", r.polishing_date ?? "", r.dry_qty_kg ?? "", r.drying_ratio ?? "",
+        status,
+        r.dispatch_status ? DISPATCH_STATUS_LABELS[r.dispatch_status as keyof typeof DISPATCH_STATUS_LABELS] ?? r.dispatch_status : "In Warehouse",
+        r.dispatch_type ? DISPATCH_TYPE_LABELS[r.dispatch_type as DispatchType] ?? r.dispatch_type : "",
+        r.dispatch_date ?? "", r.remarks ?? "",
+      ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",");
+    });
+    const csv = [header.join(","), ...lines].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `collections-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const totals = useMemo(() => {
+    const rows = data?.rows ?? [];
+    return { amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0) };
+  }, [data?.rows]);
+
+  const H = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
+    <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>
+  );
+
+  return (
+    <div className="max-w-[120rem] mx-auto space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Collection History</h1>
+          <p className="text-sm text-muted-foreground mt-1">{data?.total ?? 0} total records</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedRows.length > 0 && (
+            <>
+              <span className="text-xs text-muted-foreground">{selectedRows.length} selected</span>
+              <Button variant="outline" onClick={sendBulkWhatsApp}>
+                <MessageCircle className="size-4 mr-1.5" />Send to WhatsApp
+              </Button>
+              {canWrite && (
+                <Button
+                  onClick={() => { setBulkType("collected_by_farmer"); setBulkDate(new Date().toISOString().slice(0, 10)); setBulkOpen(true); }}
+                  disabled={dispatchableSelected.length === 0}
+                  title={dispatchableSelected.length === 0 ? "Selected orders are already dispatched or not ready" : "Bulk dispatch"}>
+                  <Truck className="size-4 mr-1.5" />Bulk Dispatch ({dispatchableSelected.length})
+                </Button>
+              )}
+            </>
+          )}
+          <Button variant="outline" onClick={exportCsv}>
+            <Download className="size-4 mr-1.5" />Export CSV
+          </Button>
+        </div>
+
+      </div>
+
+      <Card>
+        <CardContent className="p-4 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="space-y-1.5">
+            <Label>From</Label>
+            <Input type="date" value={from} onChange={(e) => { setPage(0); setFrom(e.target.value); }} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>To</Label>
+            <Input type="date" value={to} onChange={(e) => { setPage(0); setTo(e.target.value); }} />
+          </div>
+          <div className="space-y-1.5 md:col-span-2">
+            <Label>Search farmer / mobile / order</Label>
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Dispatch</Label>
+            <Select value={dispatchFilter} onValueChange={(v) => { setPage(0); setDispatchFilter(v); }}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="in_warehouse">In Warehouse</SelectItem>
+                <SelectItem value="dispatched">Dispatched</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Collection status</Label>
+            <Select value={statusFilter} onValueChange={(v) => { setPage(0); setStatusFilter(v); }}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="in_process">In Process</SelectItem>
+                <SelectItem value="drying">Drying</SelectItem>
+                <SelectItem value="polishing">Polishing</SelectItem>
+                <SelectItem value="ready_for_dispatch">Ready for Dispatch</SelectItem>
+                <SelectItem value="process_completed">Process Completed</SelectItem>
+                <SelectItem value="dispatched">Dispatched</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Transportation</Label>
+            <Select value={transportFilter} onValueChange={(v) => { setPage(0); setTransportFilter(v); }}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="yes">Used</SelectItem>
+                <SelectItem value="no">Not used</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left sticky top-0 z-10">
+              <tr>
+                <th className="px-3 py-3 w-10">
+                  <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Select all on page" />
+                </th>
+                <H>Order #</H>
+                <H>Date</H>
+                <H>Farmer</H>
+                <H>Mobile</H>
+                <H right>Raw Qty</H>
+                <H right>Total</H>
+                <H>Transport</H>
+                <H>Drying</H>
+                <H>Polishing</H>
+                <H>Collection Status</H>
+                <H>Payment</H>
+                <H>Dispatch</H>
+                <H>Dispatch Type</H>
+                <H>Dispatch Date</H>
+                <H>&nbsp;</H>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {isLoading && <tr><td colSpan={16} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
+              {!isLoading && (data?.rows ?? []).length === 0 && (
+                <tr><td colSpan={16} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
+              )}
+              {data?.rows.map((r) => {
+                const status = computeCollectionStatus(r);
+                const ready = status === "ready_for_dispatch";
+                const dispatched = r.dispatch_status === "dispatched";
+                return (
+                  <tr key={r.id} className={`hover:bg-muted/40 even:bg-muted/10 transition-colors align-top ${selected.has(r.id) ? "bg-brand/5" : ""}`}>
+                    <td className="px-3 py-3">
+                      <Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggleRow(r.id)} aria-label="Select row" />
+                    </td>
+                    <td className="px-3 py-3 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
+
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <div>{fmtDate(r.purchase_date)}</div>
+                      {r.updated_at && (
+                        <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
+                    <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
+                    <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
+                    <td className="px-3 py-3 whitespace-nowrap text-xs">{r.drying_date ? fmtDate(r.drying_date) : "—"}</td>
+                    <td className="px-3 py-3 whitespace-nowrap text-xs">{r.polishing_date ? fmtDate(r.polishing_date) : "—"}</td>
+                    <td className="px-3 py-3"><StatusBadge status={status === "in_process" && r.dry_qty_kg != null ? "process_completed" : status} /></td>
+                    <td className="px-3 py-3">
+                      <div className={`text-xs font-semibold ${paymentStatusTone(r.payment_status)}`}>
+                        {paymentStatusLabel(r.payment_status)}
+                      </div>
+                      {r.payment_status === "partial" && (
+                        <div className="text-[10px] text-muted-foreground tabular-nums">
+                          Paid {inr(Number(r.amount_paid ?? 0))} · Due {inr(Number(r.pending_amount ?? 0))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-3"><StatusBadge status={r.dispatch_status ?? "in_warehouse"} kind="dispatch" /></td>
+                    <td className="px-3 py-3 text-xs">
+                      {r.dispatch_type ? DISPATCH_TYPE_LABELS[r.dispatch_type as DispatchType] ?? "—" : "—"}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap text-xs">{r.dispatch_date ? fmtDate(r.dispatch_date) : "—"}</td>
+                    <td className="px-3 py-3 text-right">
+                      {canWrite && !dispatched && (
+                        <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
+                          onClick={() => openDispatch(r)}
+                          disabled={!r.dry_qty_kg}
+                          title={!r.dry_qty_kg ? "Complete drying & polishing first" : "Dispatch this order"}>
+                          <Truck className="size-3.5 mr-1" />Dispatch
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {data?.rows.length ? (
+                <tr className="bg-muted/30 font-semibold">
+                  <td className="px-3 py-3" colSpan={6}>Page total</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
+                  <td colSpan={9}></td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+          <div className="px-4 py-3 flex items-center justify-between border-t border-border bg-muted/20">
+            <div className="text-xs text-muted-foreground">Page {page + 1} of {totalPages}</div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Prev</Button>
+              <Button size="sm" variant="outline" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Dispatch dialog */}
+      <Dialog open={!!dispatchTarget} onOpenChange={(o) => !o && setDispatchTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Dispatch order</DialogTitle>
+            <DialogDescription>
+              {dispatchTarget && (
+                <>Order <span className="font-mono">{dispatchTarget.order_no ?? dispatchTarget.receipt_no ?? "—"}</span> · {dispatchTarget.farmer?.name}</>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>Dispatch Type</Label>
+              <Select value={dispatchType} onValueChange={(v) => setDispatchType(v as DispatchType)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="collected_by_farmer">Collected by Farmer</SelectItem>
+                  <SelectItem value="purchased_by_routes">Purchased by Routes</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Dispatch Date</Label>
+              <Input type="date" value={dispatchDate} onChange={(e) => setDispatchDate(e.target.value)} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDispatchTarget(null)}>Cancel</Button>
+            <Button onClick={() => dispatchMutation.mutate()} disabled={dispatchMutation.isPending}>
+              <Truck className="size-4 mr-1.5" />
+              {dispatchMutation.isPending ? "Dispatching…" : "Confirm Dispatch"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk dispatch dialog */}
+      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Bulk dispatch</DialogTitle>
+            <DialogDescription>
+              {dispatchableSelected.length} order{dispatchableSelected.length === 1 ? "" : "s"} will be marked as dispatched.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="max-h-40 overflow-y-auto rounded-lg border border-border divide-y divide-border text-xs">
+              {dispatchableSelected.map((r) => (
+                <div key={r.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-mono">{r.order_no ?? r.receipt_no ?? "—"}</span>
+                  <span className="text-muted-foreground truncate">{r.farmer?.name ?? "—"}</span>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-1.5">
+              <Label>Dispatch Type</Label>
+              <Select value={bulkType} onValueChange={(v) => setBulkType(v as DispatchType)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="collected_by_farmer">Collected by Farmer</SelectItem>
+                  <SelectItem value="purchased_by_routes">Purchased by Routes</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Dispatch Date</Label>
+              <Input type="date" value={bulkDate} onChange={(e) => setBulkDate(e.target.value)} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setBulkOpen(false)}>Cancel</Button>
+            <Button onClick={() => bulkDispatchMutation.mutate()} disabled={bulkDispatchMutation.isPending || dispatchableSelected.length === 0}>
+              <Truck className="size-4 mr-1.5" />
+              {bulkDispatchMutation.isPending ? "Dispatching…" : "Confirm Dispatch"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+
+  );
+}

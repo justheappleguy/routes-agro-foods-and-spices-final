@@ -9,79 +9,315 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
-import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedWarehousingRouteImport } from './routes/_authenticated/warehousing'
+import { Route as AuthenticatedWarehouseStockRouteImport } from './routes/_authenticated/warehouse-stock'
+import { Route as AuthenticatedWarehouseHistoryRouteImport } from './routes/_authenticated/warehouse-history'
+import { Route as AuthenticatedSortingHistoryRouteImport } from './routes/_authenticated/sorting-history'
+import { Route as AuthenticatedSortingRouteImport } from './routes/_authenticated/sorting'
+import { Route as AuthenticatedPurchaseRouteImport } from './routes/_authenticated/purchase'
+import { Route as AuthenticatedPaymentsRouteImport } from './routes/_authenticated/payments'
+import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
+import { Route as AuthenticatedFarmersRouteImport } from './routes/_authenticated/farmers'
+import { Route as AuthenticatedDryingRouteImport } from './routes/_authenticated/drying'
 
-const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
-  id: '/sitemap.xml',
-  path: '/sitemap.xml',
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
+const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
+  id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedWarehousingRoute =
+  AuthenticatedWarehousingRouteImport.update({
+    id: '/warehousing',
+    path: '/warehousing',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedWarehouseStockRoute =
+  AuthenticatedWarehouseStockRouteImport.update({
+    id: '/warehouse-stock',
+    path: '/warehouse-stock',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedWarehouseHistoryRoute =
+  AuthenticatedWarehouseHistoryRouteImport.update({
+    id: '/warehouse-history',
+    path: '/warehouse-history',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSortingHistoryRoute =
+  AuthenticatedSortingHistoryRouteImport.update({
+    id: '/sorting-history',
+    path: '/sorting-history',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSortingRoute = AuthenticatedSortingRouteImport.update({
+  id: '/sorting',
+  path: '/sorting',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPurchaseRoute = AuthenticatedPurchaseRouteImport.update({
+  id: '/purchase',
+  path: '/purchase',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPaymentsRoute = AuthenticatedPaymentsRouteImport.update({
+  id: '/payments',
+  path: '/payments',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedFarmersRoute = AuthenticatedFarmersRouteImport.update({
+  id: '/farmers',
+  path: '/farmers',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedDryingRoute = AuthenticatedDryingRouteImport.update({
+  id: '/drying',
+  path: '/drying',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/': typeof AuthenticatedIndexRoute
+  '/auth': typeof AuthRoute
+  '/drying': typeof AuthenticatedDryingRoute
+  '/farmers': typeof AuthenticatedFarmersRoute
+  '/history': typeof AuthenticatedHistoryRoute
+  '/payments': typeof AuthenticatedPaymentsRoute
+  '/purchase': typeof AuthenticatedPurchaseRoute
+  '/sorting': typeof AuthenticatedSortingRoute
+  '/sorting-history': typeof AuthenticatedSortingHistoryRoute
+  '/warehouse-history': typeof AuthenticatedWarehouseHistoryRoute
+  '/warehouse-stock': typeof AuthenticatedWarehouseStockRoute
+  '/warehousing': typeof AuthenticatedWarehousingRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/auth': typeof AuthRoute
+  '/drying': typeof AuthenticatedDryingRoute
+  '/farmers': typeof AuthenticatedFarmersRoute
+  '/history': typeof AuthenticatedHistoryRoute
+  '/payments': typeof AuthenticatedPaymentsRoute
+  '/purchase': typeof AuthenticatedPurchaseRoute
+  '/sorting': typeof AuthenticatedSortingRoute
+  '/sorting-history': typeof AuthenticatedSortingHistoryRoute
+  '/warehouse-history': typeof AuthenticatedWarehouseHistoryRoute
+  '/warehouse-stock': typeof AuthenticatedWarehouseStockRoute
+  '/warehousing': typeof AuthenticatedWarehousingRoute
+  '/': typeof AuthenticatedIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/auth': typeof AuthRoute
+  '/_authenticated/drying': typeof AuthenticatedDryingRoute
+  '/_authenticated/farmers': typeof AuthenticatedFarmersRoute
+  '/_authenticated/history': typeof AuthenticatedHistoryRoute
+  '/_authenticated/payments': typeof AuthenticatedPaymentsRoute
+  '/_authenticated/purchase': typeof AuthenticatedPurchaseRoute
+  '/_authenticated/sorting': typeof AuthenticatedSortingRoute
+  '/_authenticated/sorting-history': typeof AuthenticatedSortingHistoryRoute
+  '/_authenticated/warehouse-history': typeof AuthenticatedWarehouseHistoryRoute
+  '/_authenticated/warehouse-stock': typeof AuthenticatedWarehouseStockRoute
+  '/_authenticated/warehousing': typeof AuthenticatedWarehousingRoute
+  '/_authenticated/': typeof AuthenticatedIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sitemap.xml'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/drying'
+    | '/farmers'
+    | '/history'
+    | '/payments'
+    | '/purchase'
+    | '/sorting'
+    | '/sorting-history'
+    | '/warehouse-history'
+    | '/warehouse-stock'
+    | '/warehousing'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/sitemap.xml'
-  id: '__root__' | '/' | '/sitemap.xml'
+  to:
+    | '/auth'
+    | '/drying'
+    | '/farmers'
+    | '/history'
+    | '/payments'
+    | '/purchase'
+    | '/sorting'
+    | '/sorting-history'
+    | '/warehouse-history'
+    | '/warehouse-stock'
+    | '/warehousing'
+    | '/'
+  id:
+    | '__root__'
+    | '/_authenticated'
+    | '/auth'
+    | '/_authenticated/drying'
+    | '/_authenticated/farmers'
+    | '/_authenticated/history'
+    | '/_authenticated/payments'
+    | '/_authenticated/purchase'
+    | '/_authenticated/sorting'
+    | '/_authenticated/sorting-history'
+    | '/_authenticated/warehouse-history'
+    | '/_authenticated/warehouse-stock'
+    | '/_authenticated/warehousing'
+    | '/_authenticated/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AuthRoute: typeof AuthRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/sitemap.xml': {
-      id: '/sitemap.xml'
-      path: '/sitemap.xml'
-      fullPath: '/sitemap.xml'
-      preLoaderRoute: typeof SitemapDotxmlRouteImport
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/': {
+      id: '/_authenticated/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/warehousing': {
+      id: '/_authenticated/warehousing'
+      path: '/warehousing'
+      fullPath: '/warehousing'
+      preLoaderRoute: typeof AuthenticatedWarehousingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/warehouse-stock': {
+      id: '/_authenticated/warehouse-stock'
+      path: '/warehouse-stock'
+      fullPath: '/warehouse-stock'
+      preLoaderRoute: typeof AuthenticatedWarehouseStockRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/warehouse-history': {
+      id: '/_authenticated/warehouse-history'
+      path: '/warehouse-history'
+      fullPath: '/warehouse-history'
+      preLoaderRoute: typeof AuthenticatedWarehouseHistoryRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/sorting-history': {
+      id: '/_authenticated/sorting-history'
+      path: '/sorting-history'
+      fullPath: '/sorting-history'
+      preLoaderRoute: typeof AuthenticatedSortingHistoryRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/sorting': {
+      id: '/_authenticated/sorting'
+      path: '/sorting'
+      fullPath: '/sorting'
+      preLoaderRoute: typeof AuthenticatedSortingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/purchase': {
+      id: '/_authenticated/purchase'
+      path: '/purchase'
+      fullPath: '/purchase'
+      preLoaderRoute: typeof AuthenticatedPurchaseRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/payments': {
+      id: '/_authenticated/payments'
+      path: '/payments'
+      fullPath: '/payments'
+      preLoaderRoute: typeof AuthenticatedPaymentsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/history': {
+      id: '/_authenticated/history'
+      path: '/history'
+      fullPath: '/history'
+      preLoaderRoute: typeof AuthenticatedHistoryRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/farmers': {
+      id: '/_authenticated/farmers'
+      path: '/farmers'
+      fullPath: '/farmers'
+      preLoaderRoute: typeof AuthenticatedFarmersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/drying': {
+      id: '/_authenticated/drying'
+      path: '/drying'
+      fullPath: '/drying'
+      preLoaderRoute: typeof AuthenticatedDryingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
   }
 }
 
+interface AuthenticatedRouteRouteChildren {
+  AuthenticatedDryingRoute: typeof AuthenticatedDryingRoute
+  AuthenticatedFarmersRoute: typeof AuthenticatedFarmersRoute
+  AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
+  AuthenticatedPaymentsRoute: typeof AuthenticatedPaymentsRoute
+  AuthenticatedPurchaseRoute: typeof AuthenticatedPurchaseRoute
+  AuthenticatedSortingRoute: typeof AuthenticatedSortingRoute
+  AuthenticatedSortingHistoryRoute: typeof AuthenticatedSortingHistoryRoute
+  AuthenticatedWarehouseHistoryRoute: typeof AuthenticatedWarehouseHistoryRoute
+  AuthenticatedWarehouseStockRoute: typeof AuthenticatedWarehouseStockRoute
+  AuthenticatedWarehousingRoute: typeof AuthenticatedWarehousingRoute
+  AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
+}
+
+const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedDryingRoute: AuthenticatedDryingRoute,
+  AuthenticatedFarmersRoute: AuthenticatedFarmersRoute,
+  AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
+  AuthenticatedPaymentsRoute: AuthenticatedPaymentsRoute,
+  AuthenticatedPurchaseRoute: AuthenticatedPurchaseRoute,
+  AuthenticatedSortingRoute: AuthenticatedSortingRoute,
+  AuthenticatedSortingHistoryRoute: AuthenticatedSortingHistoryRoute,
+  AuthenticatedWarehouseHistoryRoute: AuthenticatedWarehouseHistoryRoute,
+  AuthenticatedWarehouseStockRoute: AuthenticatedWarehouseStockRoute,
+  AuthenticatedWarehousingRoute: AuthenticatedWarehousingRoute,
+  AuthenticatedIndexRoute: AuthenticatedIndexRoute,
+}
+
+const AuthenticatedRouteRouteWithChildren =
+  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
-  SitemapDotxmlRoute: SitemapDotxmlRoute,
+  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AuthRoute: AuthRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}
