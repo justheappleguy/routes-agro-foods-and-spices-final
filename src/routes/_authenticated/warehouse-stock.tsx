@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_authenticated/warehouse-stock")({
   component: WarehouseStockPage,
   head: () => ({
     meta: [
-      { title: "Warehouse Stock — Routes Agro" },
+      { title: "Godown Stocks — Routes Agro" },
       { name: "description", content: "Completed processes currently waiting for dispatch." },
     ],
   }),
@@ -58,7 +58,7 @@ function WarehouseStockPage() {
             </Link>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight mt-2 flex items-center gap-2">
-            <Boxes className="size-6 text-primary" /> Warehouse Stock Summary
+            <Boxes className="size-6 text-primary" /> Godown Stock Summary
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Completed processes (drying / polishing) waiting for dispatch.
@@ -110,7 +110,7 @@ function WarehouseStockPage() {
       </Card>
 
       <div>
-        <Button asChild variant="outline"><Link to="/history">View full Collection History</Link></Button>
+        <Button asChild variant="outline"><Link to="/history">View full Collection and Dispatch</Link></Button>
       </div>
     </div>
   );

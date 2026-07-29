@@ -74,7 +74,7 @@ function WarehouseHistory() {
     <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Warehouse History</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Godown History</h1>
           <p className="text-sm text-muted-foreground mt-1">All warehouse entries with filters and export.</p>
         </div>
         <div className="flex gap-2">

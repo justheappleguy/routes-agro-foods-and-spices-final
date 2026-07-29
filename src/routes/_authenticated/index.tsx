@@ -210,7 +210,7 @@ function Dashboard() {
       const lifetimeAmount = lifetimeCollection + lifetimeSortGrade + lifetimeWarehouse;
       const lifetimeFarmers = new Set(lifeList.map((r) => r.farmer_id).filter(Boolean)).size;
 
-      // Warehouse Stock Summary — completed processes (dry qty set) not yet dispatched.
+      // Godown Stock Summary — completed processes (dry qty set) not yet dispatched.
       const stockList = (stockRows.data ?? []) as Array<{ dry_qty_kg: number | null; dispatch_status: string | null; farmer_id: string | null }>;
       const stockAvailable = stockList.filter((r) => r.dry_qty_kg != null && r.dispatch_status !== "dispatched");
       const stockKg = stockAvailable.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0);
@@ -313,7 +313,7 @@ function Dashboard() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2"><Boxes className="size-4" />Warehouse Stock Summary</CardTitle>
+          <CardTitle className="text-base flex items-center gap-2"><Boxes className="size-4" />Godown Stock Summary</CardTitle>
           <p className="text-xs text-muted-foreground mt-1">
             Completed processes waiting for dispatch — click to view details.
           </p>
