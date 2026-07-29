@@ -318,8 +318,14 @@ function PaymentsPage() {
     [bulkSelected],
   );
 
+  const bulkPartyCount = useMemo(
+    () => new Set(bulkSelected.map((r) => r.farmer_id ?? `name:${r.party.trim().toLowerCase()}`)).size,
+    [bulkSelected],
+  );
+
   const openBulkPay = () => {
     if (!bulkSelected.length) { toast.error("Select at least one pending receivable"); return; }
+    if (bulkPartyCount > 1) { toast.error("Bulk Payment can only be processed for one farmer at a time."); return; }
     setBulkMethod("cash"); setBulkRef(""); setBulkNotes("");
     setBulkDate(new Date().toISOString().slice(0, 10));
     setBulkOpen(true);
@@ -328,6 +334,7 @@ function PaymentsPage() {
   const recordBulkPayment = useMutation({
     mutationFn: async () => {
       if (!bulkSelected.length) throw new Error("No receivables selected");
+      if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time.");
       for (const r of bulkSelected) {
         const capped = r.pending;
         const newPaid = r.paid + capped;
@@ -543,8 +550,8 @@ function PaymentsPage() {
                 size="sm"
                 className="rounded-xl"
                 onClick={openBulkPay}
-                disabled={bulkSelected.length === 0}
-                title="Mark all selected receivables as fully paid"
+                disabled={bulkSelected.length === 0 || bulkPartyCount > 1}
+                title={bulkPartyCount > 1 ? "Bulk Payment can only be processed for one farmer at a time." : "Mark all selected receivables as fully paid"}
               >
                 <Wallet className="size-4 mr-1.5" />Record Bulk Payment
               </Button>

@@ -21,15 +21,19 @@ const NAV: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
   { to: "/drying", label: "Drying & Polishing", icon: Droplets },
-  { to: "/history", label: "Collection History", icon: ClipboardList },
+  { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
   { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
-  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
   { to: "/warehousing", label: "Warehousing", icon: Warehouse },
-  { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
-  { to: "/warehouse-history", label: "Warehouse History", icon: Archive },
+  { to: "/warehouse-stock", label: "Godown Stock Summary", icon: Boxes },
   { to: "/payments", label: "Payments", icon: Wallet },
   { to: "/farmers", label: "Farmers", icon: Users },
 ];
+
+const HISTORY_NAV: NavItem[] = [
+  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
+  { to: "/warehouse-history", label: "Godown History", icon: Archive },
+];
+
 
 export function AppShell() {
   const { signOut } = useAuth();
@@ -54,6 +58,42 @@ export function AppShell() {
 
   // Sidebar is compact by default (76px) and expands to 260px on hover
   const expanded = hovered;
+
+  const renderItem = (item: NavItem) => {
+    const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
+    const Icon = item.icon;
+    const link = (
+      <Link
+        key={item.to}
+        to={item.to as string}
+        onClick={() => setMobileOpen(false)}
+        className={cn(
+          "group relative flex items-center rounded-lg text-sm font-medium transition-colors duration-200",
+          "h-10 px-3 gap-3",
+          active
+            ? "bg-primary/10 text-primary"
+            : "text-sidebar-foreground/75 hover:bg-muted hover:text-sidebar-foreground",
+          !expanded && "lg:justify-center lg:px-0 lg:gap-0",
+        )}
+      >
+        {active && (
+          <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />
+        )}
+        <Icon className="size-[18px] shrink-0" />
+        <span className={cn(
+          "truncate transition-opacity duration-200",
+          !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
+        )}>{item.label}</span>
+      </Link>
+    );
+    return !expanded && !isMobile ? (
+      <Tooltip key={item.to}>
+        <TooltipTrigger asChild>{link}</TooltipTrigger>
+        <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
+      </Tooltip>
+    ) : link;
+  };
+
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -96,7 +136,7 @@ export function AppShell() {
                 className="font-semibold tracking-wide text-sidebar-foreground truncate text-sm"
                 style={{ letterSpacing: "0.06em" }}
               >
-                Routes  Agro  Food  &  Spices
+                Routes  Agro  Foods  &  Spices
               </span>
               <span className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground mt-0.5">
                 Operations
@@ -113,42 +153,19 @@ export function AppShell() {
 
           {/* Nav */}
           <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto overflow-x-hidden">
-            {NAV.map((item) => {
-              const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
-              const Icon = item.icon;
-              const link = (
-                <Link
-                  key={item.to}
-                  to={item.to as string}
-                  onClick={() => setMobileOpen(false)}
-                  className={cn(
-                    "group relative flex items-center rounded-lg text-sm font-medium transition-colors duration-200",
-                    "h-10 px-3 gap-3",
-                    active
-                      ? "bg-primary/10 text-primary"
-                      : "text-sidebar-foreground/75 hover:bg-muted hover:text-sidebar-foreground",
-                    !expanded && "lg:justify-center lg:px-0 lg:gap-0",
-                  )}
-                >
-                  {active && (
-                    <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />
-                  )}
-                  <Icon className="size-[18px] shrink-0" />
-                  <span className={cn(
-                    "truncate transition-opacity duration-200",
-                    !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
-                  )}>{item.label}</span>
-                </Link>
-              );
-              return !expanded && !isMobile ? (
-                <Tooltip key={item.to}>
-                  <TooltipTrigger asChild>{link}</TooltipTrigger>
-                  <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
-                </Tooltip>
-              ) : link;
+            {NAV.map(renderItem)}
 
-            })}
+            <div className="pt-4">
+              <div className={cn(
+                "px-3 pb-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground transition-opacity duration-200",
+                !expanded && "lg:opacity-0",
+              )}>
+                History
+              </div>
+              <div className="space-y-1">{HISTORY_NAV.map(renderItem)}</div>
+            </div>
           </nav>
+
         </aside>
 
         {/* Main */}

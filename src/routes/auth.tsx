@@ -79,7 +79,7 @@ function AuthPage() {
               <RoutesLogo size={88} />
             </div>
             <div className="text-center">
-              <div className="text-xl font-semibold tracking-tight">Routes Agro Food & Spices</div>
+              <div className="text-xl font-semibold tracking-tight">Routes Agro Foods & Spices</div>
               <div className="text-xs uppercase tracking-[0.22em] text-muted-foreground mt-1">
                 Operations Portal
               </div>
@@ -166,7 +166,7 @@ function AuthPage() {
           </Card>
 
           <p className="text-center text-[11px] text-muted-foreground mt-6">
-            © {new Date().getFullYear()} Routes Agro Food & Spices · Authorized access only
+            © {new Date().getFullYear()} Routes Agro Foods & Spices · Authorized access only
           </p>
         </div>
       </div>
