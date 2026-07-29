@@ -59,6 +59,42 @@ export function AppShell() {
   // Sidebar is compact by default (76px) and expands to 260px on hover
   const expanded = hovered;
 
+  const renderItem = (item: NavItem) => {
+    const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
+    const Icon = item.icon;
+    const link = (
+      <Link
+        key={item.to}
+        to={item.to as string}
+        onClick={() => setMobileOpen(false)}
+        className={cn(
+          "group relative flex items-center rounded-lg text-sm font-medium transition-colors duration-200",
+          "h-10 px-3 gap-3",
+          active
+            ? "bg-primary/10 text-primary"
+            : "text-sidebar-foreground/75 hover:bg-muted hover:text-sidebar-foreground",
+          !expanded && "lg:justify-center lg:px-0 lg:gap-0",
+        )}
+      >
+        {active && (
+          <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />
+        )}
+        <Icon className="size-[18px] shrink-0" />
+        <span className={cn(
+          "truncate transition-opacity duration-200",
+          !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
+        )}>{item.label}</span>
+      </Link>
+    );
+    return !expanded && !isMobile ? (
+      <Tooltip key={item.to}>
+        <TooltipTrigger asChild>{link}</TooltipTrigger>
+        <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
+      </Tooltip>
+    ) : link;
+  };
+
+
   return (
     <TooltipProvider delayDuration={150}>
       <div className="relative flex min-h-screen w-full bg-background text-foreground">
