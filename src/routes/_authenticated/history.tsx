@@ -13,7 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import { inr, kg, fmtDate } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
-import { Download, Truck, MessageCircle } from "lucide-react";
+import { Download, Truck, MessageCircle, FileSpreadsheet, FileText, Image as ImageIcon } from "lucide-react";
+import { exportFarmerExcel, exportFarmerPdf, exportFarmerJpeg, farmerExportTotals, type FarmerExportRow } from "@/lib/farmer-export";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -81,6 +82,11 @@ function HistoryPage() {
   const [bulkType, setBulkType] = useState<DispatchType>("collected_by_farmer");
   const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
 
+  // Farmer Export
+  const [farmerExportOpen, setFarmerExportOpen] = useState(false);
+  const [exportFarmerId, setExportFarmerId] = useState<string>("");
+  const [exportBusy, setExportBusy] = useState(false);
+
 
 
   const { data, isLoading } = useQuery({
@@ -117,6 +123,53 @@ function HistoryPage() {
     },
   });
 
+  const { data: farmerOptions = [] } = useQuery({
+    queryKey: ["farmers", "export-options"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("farmers").select("id,name").order("name");
+      if (error) throw error;
+      return data as Array<{ id: string; name: string }>;
+    },
+  });
+
+  const { data: farmerExportRows = [], isFetching: farmerExportLoading } = useQuery({
+    queryKey: ["purchases", "farmer-export", exportFarmerId],
+    enabled: !!exportFarmerId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("purchases")
+        .select("purchase_date, raw_qty_kg, dry_qty_kg, drying_ratio, rate, gross_amount, additional_charges")
+        .eq("farmer_id", exportFarmerId)
+        .order("purchase_date", { ascending: true });
+      if (error) throw error;
+      return (data ?? []).map((r: any): FarmerExportRow => ({
+        date: fmtDate(r.purchase_date),
+        raw_qty_kg: Number(r.raw_qty_kg ?? 0),
+        dry_qty_kg: Number(r.dry_qty_kg ?? 0),
+        drying_ratio: Number(r.drying_ratio ?? 0),
+        amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
+      }));
+    },
+  });
+
+  const exportFarmerName = farmerOptions.find((f) => f.id === exportFarmerId)?.name ?? "";
+
+  const runFarmerExport = async (fmt: "xlsx" | "pdf" | "jpg") => {
+    if (!exportFarmerId) { toast.error("Select a farmer first"); return; }
+    if (!farmerExportRows.length) { toast.error("This farmer has no collection records"); return; }
+    const payload = { farmer_name: exportFarmerName, rows: farmerExportRows };
+    try {
+      setExportBusy(true);
+      if (fmt === "xlsx") exportFarmerExcel(payload);
+      else if (fmt === "pdf") exportFarmerPdf(payload);
+      else await exportFarmerJpeg(payload);
+      toast.success("Farmer export ready");
+    } catch (e: any) {
+      toast.error(e?.message ?? "Export failed");
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
   const dispatchMutation = useMutation({
@@ -151,6 +204,9 @@ function HistoryPage() {
       return next;
     });
 
+  const selectedFarmerCount = new Set(selectedRows.map((r) => r.farmer?.name ?? "")).size;
+  const multiFarmerSelection = selectedFarmerCount > 1;
+
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const toggleAll = () =>
     setSelected((prev) => {
@@ -164,6 +220,7 @@ function HistoryPage() {
     mutationFn: async () => {
       const ids = dispatchableSelected.map((r) => r.id);
       if (!ids.length) throw new Error("No dispatchable orders selected");
+      if (selectedFarmerCount > 1) throw new Error("Bulk Dispatch can only be created for one farmer at a time.");
       const { error } = await supabase.from("purchases").update({
         dispatch_status: "dispatched",
         dispatch_type: bulkType,
@@ -250,7 +307,11 @@ function HistoryPage() {
 
   const totals = useMemo(() => {
     const rows = data?.rows ?? [];
-    return { amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0) };
+    return {
+      amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0),
+      dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
+      bags: rows.reduce((s, r) => s + Number(r.bags ?? 0), 0),
+    };
   }, [data?.rows]);
 
   const H = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
@@ -261,7 +322,7 @@ function HistoryPage() {
     <div className="max-w-[120rem] mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Collection History</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Collection and Dispatch</h1>
           <p className="text-sm text-muted-foreground mt-1">{data?.total ?? 0} total records</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -273,9 +334,15 @@ function HistoryPage() {
               </Button>
               {canWrite && (
                 <Button
-                  onClick={() => { setBulkType("collected_by_farmer"); setBulkDate(new Date().toISOString().slice(0, 10)); setBulkOpen(true); }}
-                  disabled={dispatchableSelected.length === 0}
-                  title={dispatchableSelected.length === 0 ? "Selected orders are already dispatched or not ready" : "Bulk dispatch"}>
+                  onClick={() => {
+                    if (multiFarmerSelection) {
+                      toast.error("Bulk Dispatch can only be created for one farmer at a time.");
+                      return;
+                    }
+                    setBulkType("collected_by_farmer"); setBulkDate(new Date().toISOString().slice(0, 10)); setBulkOpen(true);
+                  }}
+                  disabled={dispatchableSelected.length === 0 || multiFarmerSelection}
+                  title={multiFarmerSelection ? "Bulk Dispatch can only be created for one farmer at a time." : dispatchableSelected.length === 0 ? "Selected orders are already dispatched or not ready" : "Bulk dispatch"}>
                   <Truck className="size-4 mr-1.5" />Bulk Dispatch ({dispatchableSelected.length})
                 </Button>
               )}
@@ -283,6 +350,9 @@ function HistoryPage() {
           )}
           <Button variant="outline" onClick={exportCsv}>
             <Download className="size-4 mr-1.5" />Export CSV
+          </Button>
+          <Button variant="outline" onClick={() => setFarmerExportOpen(true)}>
+            <FileText className="size-4 mr-1.5" />Farmer Export
           </Button>
         </div>
 
