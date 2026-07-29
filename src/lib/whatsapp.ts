@@ -81,7 +81,7 @@ export function collectionMessage(v: {
   );
 }
 
-/** Drying & Polishing — completion notice. No dates in message body. */
+/** Drying & Polishing — completion notice. */
 export function dryingMessage(v: {
   order_no?: string | null;
   farmer_name: string;
@@ -90,6 +90,7 @@ export function dryingMessage(v: {
   dry_qty_kg: string | number;
   ratio: string | number;
   bags?: string | number | null;
+  receiving_date?: string | null;
   drying_date?: string | null;   // kept for signature compatibility, ignored in message
   polishing_date?: string | null;
   date?: string;
@@ -103,10 +104,12 @@ export function dryingMessage(v: {
     `Raw Quantity (kg): ${v.raw_qty_kg}\n\n` +
     `Final Dry Quantity (kg): ${v.dry_qty_kg}\n\n` +
     `Drying Ratio (Raw : Dry): ${v.ratio}\n\n` +
-    `Number of Bags: ${v.bags ?? "—"}\n\n` +
+    `Total No of Bags: ${v.bags ?? "—"}\n\n` +
+    `Receiving Date: ${v.receiving_date ?? "—"}\n\n` +
     BRAND_SIGN
   );
 }
+
 
 /** Sorting & Grading — completion & billing. */
 export function sortingMessage(v: {
