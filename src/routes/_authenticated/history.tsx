@@ -497,7 +497,9 @@ function HistoryPage() {
               })}
               {data?.rows.length ? (
                 <tr className="bg-muted/30 font-semibold">
-                  <td className="px-3 py-3" colSpan={6}>Page total</td>
+                  <td className="px-3 py-3" colSpan={6}>
+                    Page total · Total Dry Qty {kg(totals.dryQty)} · Total No of Bags {totals.bags}
+                  </td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
                   <td colSpan={9}></td>
                 </tr>
@@ -593,7 +595,58 @@ function HistoryPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Farmer Export dialog */}
+      <Dialog open={farmerExportOpen} onOpenChange={setFarmerExportOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Farmer Export</DialogTitle>
+            <DialogDescription>
+              Export a printable statement containing only the selected farmer's records.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>Farmer</Label>
+              <Select value={exportFarmerId} onValueChange={setExportFarmerId}>
+                <SelectTrigger><SelectValue placeholder="Select a farmer" /></SelectTrigger>
+                <SelectContent>
+                  {farmerOptions.map((f) => (
+                    <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {exportFarmerId && (
+              <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-1">
+                {farmerExportLoading ? "Loading records…" : (() => {
+                  const t = farmerExportTotals(farmerExportRows);
+                  return (
+                    <>
+                      <div>{farmerExportRows.length} record{farmerExportRows.length === 1 ? "" : "s"}</div>
+                      <div className="tabular-nums">Total Raw {kg(t.raw)} · Total Dry {kg(t.dry)}</div>
+                      <div className="tabular-nums">Avg Ratio {t.avgRatio.toFixed(2)} · Total {inr(t.amount)}</div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+          <DialogFooter className="flex-wrap gap-2">
+            <Button variant="outline" disabled={exportBusy || !exportFarmerId} onClick={() => runFarmerExport("xlsx")}>
+              <FileSpreadsheet className="size-4 mr-1.5" />Excel
+            </Button>
+            <Button variant="outline" disabled={exportBusy || !exportFarmerId} onClick={() => runFarmerExport("pdf")}>
+              <FileText className="size-4 mr-1.5" />PDF
+            </Button>
+            <Button variant="outline" disabled={exportBusy || !exportFarmerId} onClick={() => runFarmerExport("jpg")}>
+              <ImageIcon className="size-4 mr-1.5" />JPEG
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
+
 
   );
 }
