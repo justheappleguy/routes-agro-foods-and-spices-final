@@ -21,15 +21,19 @@ const NAV: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
   { to: "/drying", label: "Drying & Polishing", icon: Droplets },
-  { to: "/history", label: "Collection History", icon: ClipboardList },
+  { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
   { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
-  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
   { to: "/warehousing", label: "Warehousing", icon: Warehouse },
-  { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
-  { to: "/warehouse-history", label: "Warehouse History", icon: Archive },
+  { to: "/warehouse-stock", label: "Godown Stock Summary", icon: Boxes },
   { to: "/payments", label: "Payments", icon: Wallet },
   { to: "/farmers", label: "Farmers", icon: Users },
 ];
+
+const HISTORY_NAV: NavItem[] = [
+  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
+  { to: "/warehouse-history", label: "Godown History", icon: Archive },
+];
+
 
 export function AppShell() {
   const { signOut } = useAuth();
