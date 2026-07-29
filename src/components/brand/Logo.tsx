@@ -13,7 +13,7 @@ export function RoutesLogo({
   return (
     <img
       src={logo}
-      alt="Routes Agro Food & Spices"
+      alt="Routes Agro Foods & Spices"
       width={size}
       height={size}
       className={cn("object-contain select-none", className)}

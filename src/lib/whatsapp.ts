@@ -2,7 +2,7 @@
 import { toast } from "sonner";
 
 const DEFAULT_COUNTRY_CODE = "91";
-const BRAND_SIGN = `Thank you.\n\nRoutes Agro Food and Spices\n\n+91 90720 20035`;
+const BRAND_SIGN = `Thank you.\n\nRoutes Agro Foods and Spices\n\n+91 90720 20035`;
 
 export function normalizePhone(raw: string): string {
   if (!raw) return "";

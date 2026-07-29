@@ -96,7 +96,7 @@ export function AppShell() {
                 className="font-semibold tracking-wide text-sidebar-foreground truncate text-sm"
                 style={{ letterSpacing: "0.06em" }}
               >
-                Routes  Agro  Food  &  Spices
+                Routes  Agro  Foods  &  Spices
               </span>
               <span className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground mt-0.5">
                 Operations
