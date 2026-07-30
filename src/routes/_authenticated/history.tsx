@@ -85,6 +85,10 @@ function HistoryPage() {
   // Farmer Export
   const [farmerExportOpen, setFarmerExportOpen] = useState(false);
   const [exportFarmerId, setExportFarmerId] = useState<string>("");
+  const [exportFarmId, setExportFarmId] = useState<string>("all");
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
+  const [exportStatus, setExportStatus] = useState<string>("all");
   const [exportBusy, setExportBusy] = useState(false);
 
 
@@ -94,7 +98,7 @@ function HistoryPage() {
     queryFn: async () => {
       let query = supabase.from("purchases")
         .select(
-          "id, order_no, receipt_no, purchase_date, bags, net_weight, rate, gross_amount, additional_charges, used_transportation, remarks, raw_qty_kg, dry_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile)",
+          "id, order_no, receipt_no, purchase_date, bags, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
           { count: "exact" },
         )
         .order("purchase_date", { ascending: false })
@@ -132,20 +136,37 @@ function HistoryPage() {
     },
   });
 
-  const { data: farmerExportRows = [], isFetching: farmerExportLoading } = useQuery({
-    queryKey: ["purchases", "farmer-export", exportFarmerId],
+  const { data: exportFarms = [] } = useQuery({
+    queryKey: ["farms", "export-options", exportFarmerId],
     enabled: !!exportFarmerId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("purchases")
-        .select("purchase_date, raw_qty_kg, dry_qty_kg, drying_ratio, rate, gross_amount, additional_charges")
+      const { data, error } = await supabase.from("farms").select("id,name").eq("farmer_id", exportFarmerId).order("name");
+      if (error) throw error;
+      return data as Array<{ id: string; name: string }>;
+    },
+  });
+
+  const { data: farmerExportRows = [], isFetching: farmerExportLoading } = useQuery({
+    queryKey: ["purchases", "farmer-export", exportFarmerId, exportFarmId, exportFrom, exportTo, exportStatus],
+    enabled: !!exportFarmerId,
+    queryFn: async () => {
+      let query = supabase.from("purchases")
+        .select("purchase_date, raw_qty_kg, dry_qty_kg, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
         .eq("farmer_id", exportFarmerId)
         .order("purchase_date", { ascending: true });
+      if (exportFarmId !== "all") query = query.eq("farm_id", exportFarmId);
+      if (exportFrom) query = query.gte("purchase_date", exportFrom);
+      if (exportTo) query = query.lte("purchase_date", exportTo);
+      if (exportStatus !== "all") query = query.eq("payment_status", exportStatus);
+      const { data, error } = await query;
       if (error) throw error;
       return (data ?? []).map((r: any): FarmerExportRow => ({
         date: fmtDate(r.purchase_date),
+        farm: r.farm?.name ?? "—",
         raw_qty_kg: Number(r.raw_qty_kg ?? 0),
         dry_qty_kg: Number(r.dry_qty_kg ?? 0),
         drying_ratio: Number(r.drying_ratio ?? 0),
+        payment_status: paymentStatusLabel(r.payment_status),
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
       }));
     },
@@ -153,10 +174,19 @@ function HistoryPage() {
 
   const exportFarmerName = farmerOptions.find((f) => f.id === exportFarmerId)?.name ?? "";
 
+  const exportFilterLines = () => {
+    const lines: string[] = [];
+    if (exportFrom || exportTo) lines.push(`Period: ${exportFrom ? fmtDate(exportFrom) : "Start"} – ${exportTo ? fmtDate(exportTo) : "Today"}`);
+    if (exportFarmId !== "all") lines.push(`Farm: ${exportFarms.find((f) => f.id === exportFarmId)?.name ?? "—"}`);
+    if (exportStatus !== "all") lines.push(`Payment Status: ${paymentStatusLabel(exportStatus)}`);
+    lines.push("Product: Cardamom");
+    return lines;
+  };
+
   const runFarmerExport = async (fmt: "xlsx" | "pdf" | "jpg") => {
     if (!exportFarmerId) { toast.error("Select a farmer first"); return; }
-    if (!farmerExportRows.length) { toast.error("This farmer has no collection records"); return; }
-    const payload = { farmer_name: exportFarmerName, rows: farmerExportRows };
+    if (!farmerExportRows.length) { toast.error("No records match the selected filters"); return; }
+    const payload = { farmer_name: exportFarmerName, filters: exportFilterLines(), rows: farmerExportRows };
     try {
       setExportBusy(true);
       if (fmt === "xlsx") exportFarmerExcel(payload);
@@ -164,11 +194,13 @@ function HistoryPage() {
       else await exportFarmerJpeg(payload);
       toast.success("Farmer export ready");
     } catch (e: any) {
+      console.error("[FarmerExport]", e);
       toast.error(e?.message ?? "Export failed");
     } finally {
       setExportBusy(false);
     }
   };
+
 
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
