@@ -50,42 +50,6 @@ export type Database = {
         }
         Relationships: []
       }
-      farms: {
-        Row: {
-          created_at: string
-          district: string | null
-          farmer_id: string
-          id: string
-          location: string | null
-          name: string
-          notes: string | null
-          panchayat: string | null
-          updated_at: string
-        }
-        Insert: {
-          created_at?: string
-          district?: string | null
-          farmer_id: string
-          id?: string
-          location?: string | null
-          name: string
-          notes?: string | null
-          panchayat?: string | null
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          district?: string | null
-          farmer_id?: string
-          id?: string
-          location?: string | null
-          name?: string
-          notes?: string | null
-          panchayat?: string | null
-          updated_at?: string
-        }
-        Relationships: []
-      }
       farmers: {
         Row: {
           account_number: string | null
