@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { inr, kg, fmtDate } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
-import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
+import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/purchase")({
@@ -306,6 +306,14 @@ function PurchaseEntryPage() {
 
   const proceedToDetails = () => {
     if (!farmer) { toast.error("Select a farmer to continue"); return; }
+    const f = farmers.find((x) => x.id === farmer.id) as any;
+    if (f && !editingId) {
+      setForm((s) => ({
+        ...s,
+        rate: s.rate || (f.default_rate_per_kg != null ? String(f.default_rate_per_kg) : ""),
+        collection_charge: s.collection_charge || (f.collection_charge != null ? String(f.collection_charge) : ""),
+      }));
+    }
     setStep("details");
   };
 
