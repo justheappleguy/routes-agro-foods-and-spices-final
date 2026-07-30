@@ -256,7 +256,7 @@ function DryingPage() {
             <div className="hidden md:block" />
             <div className="space-y-1.5"><Label>Dry Qty (kg) <span className="text-destructive">*</span></Label>
               <Input type="number" step="0.01" required value={form.dry_qty_kg} onChange={(e) => setF("dry_qty_kg", e.target.value)} aria-invalid={!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0} className={`tabular-nums ${!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0 ? "border-destructive" : ""}`} /></div>
-            <div className="space-y-1.5"><Label>Dry No. of Sacks</Label>
+            <div className="space-y-1.5"><Label>Total No of Bags</Label>
               <Input type="number" min="0" value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Drying Ratio</Label>
               <Input readOnly value={dryingRatio ? dryingRatio.toFixed(2) : ""} placeholder="auto" className="tabular-nums bg-muted/40" /></div>
@@ -270,7 +270,8 @@ function DryingPage() {
                 raw_qty_kg: Number(form.raw_qty_kg || 0).toFixed(2),
                 dry_qty_kg: Number(form.dry_qty_kg || 0).toFixed(2),
                 ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
-                bags: form.sacks_count || form.dry_sacks_count || null,
+                bags: form.dry_sacks_count || form.sacks_count || null,
+                receiving_date: editing ? fmtDate(editing.purchase_date) : null,
               });
               window.alert(msg);
             }}><Eye className="size-4 mr-1.5" />Preview</Button>
@@ -291,7 +292,8 @@ function DryingPage() {
                     raw_qty_kg: Number(form.raw_qty_kg || 0).toFixed(2),
                     dry_qty_kg: Number(form.dry_qty_kg || 0).toFixed(2),
                     ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
-                    bags: form.sacks_count || form.dry_sacks_count || null,
+                    bags: form.dry_sacks_count || form.sacks_count || null,
+                    receiving_date: editing ? fmtDate(editing.purchase_date) : null,
                   });
                   openWhatsApp(phone, msg);
                 } catch { /* handled */ }

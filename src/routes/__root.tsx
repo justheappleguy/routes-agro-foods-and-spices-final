@@ -80,7 +80,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Routes Agro Operations" },
-      { name: "description", content: "Cardamom procurement, drying, sorting and dispatch operations for Routes Agro Food & Spices." },
+      { name: "description", content: "Cardamom procurement, drying, sorting and dispatch operations for Routes Agro Foods & Spices." },
       { property: "og:title", content: "Routes Agro Operations" },
       { property: "og:description", content: "Cardamom procurement operations portal." },
       { property: "og:type", content: "website" },

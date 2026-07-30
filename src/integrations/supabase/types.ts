@@ -14,6 +14,42 @@ export type Database = {
   }
   public: {
     Tables: {
+      farms: {
+        Row: {
+          created_at: string
+          district: string | null
+          farmer_id: string
+          id: string
+          location: string | null
+          name: string
+          notes: string | null
+          panchayat: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          district?: string | null
+          farmer_id: string
+          id?: string
+          location?: string | null
+          name: string
+          notes?: string | null
+          panchayat?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          district?: string | null
+          farmer_id?: string
+          id?: string
+          location?: string | null
+          name?: string
+          notes?: string | null
+          panchayat?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       farmers: {
         Row: {
           account_number: string | null
@@ -22,6 +58,8 @@ export type Database = {
           created_at: string
           created_by: string | null
           district: string | null
+          default_rate_per_kg: number | null
+          collection_charge: number
           farm_location: string | null
           id: string
           ifsc_code: string | null
@@ -39,6 +77,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           district?: string | null
+          default_rate_per_kg?: number | null
+          collection_charge?: number
           farm_location?: string | null
           id?: string
           ifsc_code?: string | null
@@ -56,6 +96,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           district?: string | null
+          default_rate_per_kg?: number | null
+          collection_charge?: number
           farm_location?: string | null
           id?: string
           ifsc_code?: string | null
@@ -239,6 +281,8 @@ export type Database = {
           drying_date: string | null
           drying_ratio: number | null
           drying_time: string | null
+          farm_id: string | null
+          collection_charge: number
           farmer_id: string
           final_amount: number
           grade: string | null
@@ -285,6 +329,8 @@ export type Database = {
           drying_date?: string | null
           drying_ratio?: number | null
           drying_time?: string | null
+          farm_id?: string | null
+          collection_charge?: number
           farmer_id: string
           final_amount?: number
           grade?: string | null
@@ -331,6 +377,8 @@ export type Database = {
           drying_date?: string | null
           drying_ratio?: number | null
           drying_time?: string | null
+          farm_id?: string | null
+          collection_charge?: number
           farmer_id?: string
           final_amount?: number
           grade?: string | null
