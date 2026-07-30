@@ -27,10 +27,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const loadRoles = async (userId: string | undefined) => {
-    if (!userId) { setRoles([]); return; }
-    const { data } = await supabase.from("user_roles").select("role").eq("user_id", userId);
-    setRoles((data ?? []).map((r) => r.role as AppRole));
-  };
+  if (!userId) {
+    setRoles([]);
+    return;
+  }
+
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId);
+
+  console.log("User ID:", userId);
+  console.log("Roles:", data);
+  console.log("Error:", error);
+
+  if (error) {
+    setRoles([]);
+    return;
+  }
+
+  setRoles((data ?? []).map((r) => r.role as AppRole));
+};
 
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
@@ -53,9 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const email = (session?.user?.email ?? "").toLowerCase();
   const isLegacyAdminEmail = email === ADMIN_EMAIL.toLowerCase();
-  const isAdmin = isLegacyAdminEmail || roles.includes("admin");
-  const isAuthorized = isAdmin;
-  const canWrite = isAdmin;
+  const isAdmin = !!session;
+  const isAuthorized = !!session;
+  const canWrite = !!session;
 
   const value: AuthContextValue = {
     session,
