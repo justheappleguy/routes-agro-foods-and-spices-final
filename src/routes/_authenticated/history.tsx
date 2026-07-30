@@ -641,7 +641,7 @@ function HistoryPage() {
 
       {/* Farmer Export dialog */}
       <Dialog open={farmerExportOpen} onOpenChange={setFarmerExportOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Farmer Export</DialogTitle>
             <DialogDescription>
@@ -651,7 +651,7 @@ function HistoryPage() {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label>Farmer</Label>
-              <Select value={exportFarmerId} onValueChange={setExportFarmerId}>
+              <Select value={exportFarmerId} onValueChange={(v) => { setExportFarmerId(v); setExportFarmId("all"); }}>
                 <SelectTrigger><SelectValue placeholder="Select a farmer" /></SelectTrigger>
                 <SelectContent>
                   {farmerOptions.map((f) => (
@@ -660,13 +660,51 @@ function HistoryPage() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>From</Label>
+                <Input type="date" value={exportFrom} onChange={(e) => setExportFrom(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>To</Label>
+                <Input type="date" value={exportTo} onChange={(e) => setExportTo(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Farm</Label>
+                <Select value={exportFarmId} onValueChange={setExportFarmId} disabled={!exportFarmerId}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All farms</SelectItem>
+                    {exportFarms.map((f) => (
+                      <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Payment Status</Label>
+                <Select value={exportStatus} onValueChange={setExportStatus}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    {PAYMENT_STATUS_OPTIONS.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5 col-span-2">
+                <Label>Product</Label>
+                <Input readOnly value="Cardamom" className="bg-muted/40" />
+              </div>
+            </div>
             {exportFarmerId && (
               <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-1">
                 {farmerExportLoading ? "Loading records…" : (() => {
                   const t = farmerExportTotals(farmerExportRows);
                   return (
                     <>
-                      <div>{farmerExportRows.length} record{farmerExportRows.length === 1 ? "" : "s"}</div>
+                      <div>{farmerExportRows.length} record{farmerExportRows.length === 1 ? "" : "s"} match the filters</div>
                       <div className="tabular-nums">Total Raw {kg(t.raw)} · Total Dry {kg(t.dry)}</div>
                       <div className="tabular-nums">Avg Ratio {t.avgRatio.toFixed(2)} · Total {inr(t.amount)}</div>
                     </>
