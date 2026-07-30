@@ -55,7 +55,9 @@ type Row = {
   amount_paid: number | null;
   pending_amount: number | null;
   updated_at: string | null;
+  collection_charge: number | null;
   farmer: { name: string; mobile: string | null } | null;
+  farm: { name: string } | null;
 };
 
 const PAGE_SIZE = 25;
