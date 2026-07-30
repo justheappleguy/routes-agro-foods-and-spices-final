@@ -22,7 +22,7 @@ import {
   COLLECTION_STATUS_LABELS, type DispatchType, type CollectionStatus,
 } from "@/lib/order-status";
 import { openWhatsApp, collectionsSummaryMessage } from "@/lib/whatsapp";
-import { paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
 
 
 export const Route = createFileRoute("/_authenticated/history")({
