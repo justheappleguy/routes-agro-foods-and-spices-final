@@ -343,6 +343,7 @@ function HistoryPage() {
     const rows = data?.rows ?? [];
     return {
       amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0),
+      rawQty: rows.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0),
       dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
       bags: rows.reduce((s, r) => s + Number(r.bags ?? 0), 0),
     };
