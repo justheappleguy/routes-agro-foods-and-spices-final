@@ -318,14 +318,17 @@ function PaymentsPage() {
     [bulkSelected],
   );
 
+  // A farmer is identified by their name so that records coming from different
+  // modules (Collection, Drying, Sorting, Grading, Godown, Dispatch) group together.
+  const partyKey = (r: Receivable) => r.party.trim().toLowerCase();
   const bulkPartyCount = useMemo(
-    () => new Set(bulkSelected.map((r) => r.farmer_id ?? `name:${r.party.trim().toLowerCase()}`)).size,
+    () => new Set(bulkSelected.map(partyKey)).size,
     [bulkSelected],
   );
 
   const openBulkPay = () => {
     if (!bulkSelected.length) { toast.error("Select at least one pending receivable"); return; }
-    if (bulkPartyCount > 1) { toast.error("Bulk Payment can only be processed for one farmer at a time."); return; }
+    if (bulkPartyCount > 1) { toast.error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer."); return; }
     setBulkMethod("cash"); setBulkRef(""); setBulkNotes("");
     setBulkDate(new Date().toISOString().slice(0, 10));
     setBulkOpen(true);
@@ -334,7 +337,7 @@ function PaymentsPage() {
   const recordBulkPayment = useMutation({
     mutationFn: async () => {
       if (!bulkSelected.length) throw new Error("No receivables selected");
-      if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time.");
+      if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer.");
       for (const r of bulkSelected) {
         const capped = r.pending;
         const newPaid = r.paid + capped;

@@ -22,7 +22,7 @@ import {
   COLLECTION_STATUS_LABELS, type DispatchType, type CollectionStatus,
 } from "@/lib/order-status";
 import { openWhatsApp, collectionsSummaryMessage } from "@/lib/whatsapp";
-import { paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
 
 
 export const Route = createFileRoute("/_authenticated/history")({
@@ -55,7 +55,9 @@ type Row = {
   amount_paid: number | null;
   pending_amount: number | null;
   updated_at: string | null;
+  collection_charge: number | null;
   farmer: { name: string; mobile: string | null } | null;
+  farm: { name: string } | null;
 };
 
 const PAGE_SIZE = 25;
@@ -85,6 +87,10 @@ function HistoryPage() {
   // Farmer Export
   const [farmerExportOpen, setFarmerExportOpen] = useState(false);
   const [exportFarmerId, setExportFarmerId] = useState<string>("");
+  const [exportFarmId, setExportFarmId] = useState<string>("all");
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
+  const [exportStatus, setExportStatus] = useState<string>("all");
   const [exportBusy, setExportBusy] = useState(false);
 
 
@@ -94,7 +100,7 @@ function HistoryPage() {
     queryFn: async () => {
       let query = supabase.from("purchases")
         .select(
-          "id, order_no, receipt_no, purchase_date, bags, net_weight, rate, gross_amount, additional_charges, used_transportation, remarks, raw_qty_kg, dry_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile)",
+          "id, order_no, receipt_no, purchase_date, bags, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
           { count: "exact" },
         )
         .order("purchase_date", { ascending: false })
@@ -132,20 +138,37 @@ function HistoryPage() {
     },
   });
 
-  const { data: farmerExportRows = [], isFetching: farmerExportLoading } = useQuery({
-    queryKey: ["purchases", "farmer-export", exportFarmerId],
+  const { data: exportFarms = [] } = useQuery({
+    queryKey: ["farms", "export-options", exportFarmerId],
     enabled: !!exportFarmerId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("purchases")
-        .select("purchase_date, raw_qty_kg, dry_qty_kg, drying_ratio, rate, gross_amount, additional_charges")
+      const { data, error } = await supabase.from("farms").select("id,name").eq("farmer_id", exportFarmerId).order("name");
+      if (error) throw error;
+      return data as Array<{ id: string; name: string }>;
+    },
+  });
+
+  const { data: farmerExportRows = [], isFetching: farmerExportLoading } = useQuery({
+    queryKey: ["purchases", "farmer-export", exportFarmerId, exportFarmId, exportFrom, exportTo, exportStatus],
+    enabled: !!exportFarmerId,
+    queryFn: async () => {
+      let query = supabase.from("purchases")
+        .select("purchase_date, raw_qty_kg, dry_qty_kg, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
         .eq("farmer_id", exportFarmerId)
         .order("purchase_date", { ascending: true });
+      if (exportFarmId !== "all") query = query.eq("farm_id", exportFarmId);
+      if (exportFrom) query = query.gte("purchase_date", exportFrom);
+      if (exportTo) query = query.lte("purchase_date", exportTo);
+      if (exportStatus !== "all") query = query.eq("payment_status", exportStatus);
+      const { data, error } = await query;
       if (error) throw error;
       return (data ?? []).map((r: any): FarmerExportRow => ({
         date: fmtDate(r.purchase_date),
+        farm: r.farm?.name ?? "—",
         raw_qty_kg: Number(r.raw_qty_kg ?? 0),
         dry_qty_kg: Number(r.dry_qty_kg ?? 0),
         drying_ratio: Number(r.drying_ratio ?? 0),
+        payment_status: paymentStatusLabel(r.payment_status),
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
       }));
     },
@@ -153,10 +176,19 @@ function HistoryPage() {
 
   const exportFarmerName = farmerOptions.find((f) => f.id === exportFarmerId)?.name ?? "";
 
+  const exportFilterLines = () => {
+    const lines: string[] = [];
+    if (exportFrom || exportTo) lines.push(`Period: ${exportFrom ? fmtDate(exportFrom) : "Start"} – ${exportTo ? fmtDate(exportTo) : "Today"}`);
+    if (exportFarmId !== "all") lines.push(`Farm: ${exportFarms.find((f) => f.id === exportFarmId)?.name ?? "—"}`);
+    if (exportStatus !== "all") lines.push(`Payment Status: ${paymentStatusLabel(exportStatus)}`);
+    lines.push("Product: Cardamom");
+    return lines;
+  };
+
   const runFarmerExport = async (fmt: "xlsx" | "pdf" | "jpg") => {
     if (!exportFarmerId) { toast.error("Select a farmer first"); return; }
-    if (!farmerExportRows.length) { toast.error("This farmer has no collection records"); return; }
-    const payload = { farmer_name: exportFarmerName, rows: farmerExportRows };
+    if (!farmerExportRows.length) { toast.error("No records match the selected filters"); return; }
+    const payload = { farmer_name: exportFarmerName, filters: exportFilterLines(), rows: farmerExportRows };
     try {
       setExportBusy(true);
       if (fmt === "xlsx") exportFarmerExcel(payload);
@@ -164,11 +196,13 @@ function HistoryPage() {
       else await exportFarmerJpeg(payload);
       toast.success("Farmer export ready");
     } catch (e: any) {
+      console.error("[FarmerExport]", e);
       toast.error(e?.message ?? "Export failed");
     } finally {
       setExportBusy(false);
     }
   };
+
 
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
@@ -309,6 +343,7 @@ function HistoryPage() {
     const rows = data?.rows ?? [];
     return {
       amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0),
+      rawQty: rows.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0),
       dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
       bags: rows.reduce((s, r) => s + Number(r.bags ?? 0), 0),
     };
@@ -423,8 +458,11 @@ function HistoryPage() {
                 <H>Order #</H>
                 <H>Date</H>
                 <H>Farmer</H>
+                <H>Farm</H>
                 <H>Mobile</H>
                 <H right>Raw Qty</H>
+                <H right>Dry Qty</H>
+                <H right>Total No. of Bags</H>
                 <H right>Total</H>
                 <H>Transport</H>
                 <H>Drying</H>
@@ -438,9 +476,9 @@ function HistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={16} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
+              {isLoading && <tr><td colSpan={19} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
               {!isLoading && (data?.rows ?? []).length === 0 && (
-                <tr><td colSpan={16} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
+                <tr><td colSpan={19} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
@@ -460,9 +498,13 @@ function HistoryPage() {
                       )}
                     </td>
                     <td className="px-3 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
+                    <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm?.name ?? "—"}</td>
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
+
                     <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.drying_date ? fmtDate(r.drying_date) : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.polishing_date ? fmtDate(r.polishing_date) : "—"}</td>
@@ -497,9 +539,10 @@ function HistoryPage() {
               })}
               {data?.rows.length ? (
                 <tr className="bg-muted/30 font-semibold">
-                  <td className="px-3 py-3" colSpan={6}>
-                    Page total · Total Dry Qty {kg(totals.dryQty)} · Total No of Bags {totals.bags}
-                  </td>
+                  <td className="px-3 py-3" colSpan={6}>Page total</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{kg(totals.rawQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{kg(totals.dryQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.bags}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
                   <td colSpan={9}></td>
                 </tr>
@@ -598,7 +641,7 @@ function HistoryPage() {
 
       {/* Farmer Export dialog */}
       <Dialog open={farmerExportOpen} onOpenChange={setFarmerExportOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Farmer Export</DialogTitle>
             <DialogDescription>
@@ -608,7 +651,7 @@ function HistoryPage() {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label>Farmer</Label>
-              <Select value={exportFarmerId} onValueChange={setExportFarmerId}>
+              <Select value={exportFarmerId} onValueChange={(v) => { setExportFarmerId(v); setExportFarmId("all"); }}>
                 <SelectTrigger><SelectValue placeholder="Select a farmer" /></SelectTrigger>
                 <SelectContent>
                   {farmerOptions.map((f) => (
@@ -617,13 +660,51 @@ function HistoryPage() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>From</Label>
+                <Input type="date" value={exportFrom} onChange={(e) => setExportFrom(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>To</Label>
+                <Input type="date" value={exportTo} onChange={(e) => setExportTo(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Farm</Label>
+                <Select value={exportFarmId} onValueChange={setExportFarmId} disabled={!exportFarmerId}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All farms</SelectItem>
+                    {exportFarms.map((f) => (
+                      <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Payment Status</Label>
+                <Select value={exportStatus} onValueChange={setExportStatus}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    {PAYMENT_STATUS_OPTIONS.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5 col-span-2">
+                <Label>Product</Label>
+                <Input readOnly value="Cardamom" className="bg-muted/40" />
+              </div>
+            </div>
             {exportFarmerId && (
               <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-1">
                 {farmerExportLoading ? "Loading records…" : (() => {
                   const t = farmerExportTotals(farmerExportRows);
                   return (
                     <>
-                      <div>{farmerExportRows.length} record{farmerExportRows.length === 1 ? "" : "s"}</div>
+                      <div>{farmerExportRows.length} record{farmerExportRows.length === 1 ? "" : "s"} match the filters</div>
                       <div className="tabular-nums">Total Raw {kg(t.raw)} · Total Dry {kg(t.dry)}</div>
                       <div className="tabular-nums">Avg Ratio {t.avgRatio.toFixed(2)} · Total {inr(t.amount)}</div>
                     </>

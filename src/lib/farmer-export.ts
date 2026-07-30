@@ -1,22 +1,25 @@
 // Farmer Export — printable single-farmer collection statement.
-// Formats: Excel (.xlsx), PDF (A4 portrait) and JPEG (high-res, WhatsApp friendly).
+// Formats: Excel (.xlsx), PDF (A4 portrait) and JPEG (rendered on a raw canvas so it
+// never depends on page stylesheets — html2canvas cannot parse Tailwind v4 oklch colors).
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import html2canvas from "html2canvas";
 
 export const COMPANY_NAME = "Routes Agro Foods and Spices";
 
 export type FarmerExportRow = {
   date: string;          // already formatted for display
+  farm: string;
   raw_qty_kg: number;
   dry_qty_kg: number;
   drying_ratio: number;
+  payment_status: string;
   amount: number;
 };
 
 export type FarmerExportData = {
   farmer_name: string;
+  filters?: string[];    // human readable filter summary lines
   rows: FarmerExportRow[];
 };
 
@@ -36,7 +39,7 @@ const fileBase = (name: string) =>
     .toISOString()
     .slice(0, 10)}`;
 
-const HEAD = ["Date", "Raw Qty (kg)", "Dry Qty (kg)", "Drying Ratio", "Amount (₹)"];
+const HEAD = ["Date", "Farm", "Raw Qty (kg)", "Dry Qty (kg)", "Drying Ratio", "Payment", "Amount (₹)"];
 
 /* ---------------------------------- Excel --------------------------------- */
 export function exportFarmerExcel(data: FarmerExportData) {
@@ -44,13 +47,18 @@ export function exportFarmerExcel(data: FarmerExportData) {
   const aoa: (string | number)[][] = [
     [COMPANY_NAME],
     [`Farmer: ${data.farmer_name}`],
+    ...(data.filters?.length ? data.filters.map((f) => [f]) : []),
     [],
     HEAD,
-    ...data.rows.map((r) => [r.date, Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.drying_ratio)), Number(n2(r.amount))]),
-    ["Total", Number(n2(t.raw)), Number(n2(t.dry)), Number(n2(t.avgRatio)), Number(n2(t.amount))],
+    ...data.rows.map((r) => [
+      r.date, r.farm,
+      Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.drying_ratio)),
+      r.payment_status, Number(n2(r.amount)),
+    ]),
+    ["Total", "", Number(n2(t.raw)), Number(n2(t.dry)), Number(n2(t.avgRatio)), "", Number(n2(t.amount))],
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"] = [{ wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }];
+  ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Collections");
   XLSX.writeFile(wb, `${fileBase(data.farmer_name)}.xlsx`);
@@ -70,16 +78,26 @@ export function exportFarmerPdf(data: FarmerExportData) {
   doc.text(`Farmer: ${data.farmer_name}`, 40, 78);
   doc.text(`Generated: ${new Date().toLocaleDateString("en-IN")}`, width - 40, 78, { align: "right" });
 
+  let startY = 96;
+  if (data.filters?.length) {
+    doc.setFontSize(9);
+    data.filters.forEach((f, i) => doc.text(f, 40, 94 + i * 12));
+    startY = 96 + data.filters.length * 12;
+    doc.setFontSize(11);
+  }
+
   autoTable(doc, {
-    startY: 96,
+    startY,
     head: [HEAD],
-    body: data.rows.map((r) => [r.date, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.drying_ratio), n2(r.amount)]),
-    foot: [["Total", n2(t.raw), n2(t.dry), n2(t.avgRatio), n2(t.amount)]],
-    styles: { fontSize: 10, cellPadding: 6 },
+    body: data.rows.map((r) => [
+      r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount),
+    ]),
+    foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.avgRatio), "", n2(t.amount)]],
+    styles: { fontSize: 9, cellPadding: 5 },
     headStyles: { fillColor: [31, 41, 55], textColor: 255 },
     footStyles: { fillColor: [243, 244, 246], textColor: 20, fontStyle: "bold" },
     columnStyles: {
-      1: { halign: "right" }, 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" },
+      2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 6: { halign: "right" },
     },
     margin: { left: 40, right: 40 },
   });
@@ -88,61 +106,88 @@ export function exportFarmerPdf(data: FarmerExportData) {
 }
 
 /* ----------------------------------- JPEG --------------------------------- */
-function buildHtml(data: FarmerExportData) {
-  const t = farmerExportTotals(data.rows);
-  const el = document.createElement("div");
-  el.style.cssText =
-    "position:fixed;left:-10000px;top:0;width:800px;padding:40px;background:#ffffff;color:#111827;font-family:Helvetica,Arial,sans-serif;";
-  el.innerHTML = `
-    <div style="text-align:center;font-size:22px;font-weight:700;letter-spacing:0.5px;">${COMPANY_NAME}</div>
-    <div style="display:flex;justify-content:space-between;margin-top:18px;font-size:13px;">
-      <div><strong>Farmer:</strong> ${data.farmer_name}</div>
-      <div>${new Date().toLocaleDateString("en-IN")}</div>
-    </div>
-    <table style="width:100%;border-collapse:collapse;margin-top:16px;font-size:13px;">
-      <thead>
-        <tr style="background:#1f2937;color:#ffffff;">
-          ${HEAD.map((h, i) => `<th style="padding:8px;text-align:${i === 0 ? "left" : "right"};">${h}</th>`).join("")}
-        </tr>
-      </thead>
-      <tbody>
-        ${data.rows
-          .map(
-            (r, i) => `<tr style="background:${i % 2 ? "#f9fafb" : "#ffffff"};">
-              <td style="padding:8px;border-bottom:1px solid #e5e7eb;">${r.date}</td>
-              <td style="padding:8px;text-align:right;border-bottom:1px solid #e5e7eb;">${n2(r.raw_qty_kg)}</td>
-              <td style="padding:8px;text-align:right;border-bottom:1px solid #e5e7eb;">${n2(r.dry_qty_kg)}</td>
-              <td style="padding:8px;text-align:right;border-bottom:1px solid #e5e7eb;">${n2(r.drying_ratio)}</td>
-              <td style="padding:8px;text-align:right;border-bottom:1px solid #e5e7eb;">${n2(r.amount)}</td>
-            </tr>`,
-          )
-          .join("")}
-      </tbody>
-      <tfoot>
-        <tr style="background:#f3f4f6;font-weight:700;">
-          <td style="padding:8px;">Total</td>
-          <td style="padding:8px;text-align:right;">${n2(t.raw)}</td>
-          <td style="padding:8px;text-align:right;">${n2(t.dry)}</td>
-          <td style="padding:8px;text-align:right;">${n2(t.avgRatio)}</td>
-          <td style="padding:8px;text-align:right;">${n2(t.amount)}</td>
-        </tr>
-      </tfoot>
-    </table>
-  `;
-  return el;
-}
-
 export async function exportFarmerJpeg(data: FarmerExportData) {
-  const el = buildHtml(data);
-  document.body.appendChild(el);
-  try {
-    const canvas = await html2canvas(el, { scale: 2, backgroundColor: "#ffffff" });
-    const url = canvas.toDataURL("image/jpeg", 0.95);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${fileBase(data.farmer_name)}.jpg`;
-    a.click();
-  } finally {
-    document.body.removeChild(el);
-  }
+  const t = farmerExportTotals(data.rows);
+  const scale = 2;
+  const W = 1000;
+  const pad = 40;
+  const rowH = 30;
+  const headerH = 120 + (data.filters?.length ?? 0) * 20;
+  const H = headerH + rowH * (data.rows.length + 2) + pad * 2;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas is not supported in this browser");
+  ctx.scale(scale, scale);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = "#111827";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 26px Helvetica, Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(COMPANY_NAME, W / 2, 46);
+
+  ctx.textAlign = "left";
+  ctx.font = "14px Helvetica, Arial, sans-serif";
+  ctx.fillText(`Farmer: ${data.farmer_name}`, pad, 82);
+  ctx.textAlign = "right";
+  ctx.fillText(new Date().toLocaleDateString("en-IN"), W - pad, 82);
+
+  ctx.textAlign = "left";
+  ctx.font = "12px Helvetica, Arial, sans-serif";
+  ctx.fillStyle = "#4b5563";
+  (data.filters ?? []).forEach((f, i) => ctx.fillText(f, pad, 104 + i * 20));
+
+  // Column layout
+  const cols = [
+    { label: HEAD[0], w: 110, align: "left" as const },
+    { label: HEAD[1], w: 170, align: "left" as const },
+    { label: HEAD[2], w: 120, align: "right" as const },
+    { label: HEAD[3], w: 120, align: "right" as const },
+    { label: HEAD[4], w: 110, align: "right" as const },
+    { label: HEAD[5], w: 140, align: "left" as const },
+    { label: HEAD[6], w: 150, align: "right" as const },
+  ];
+  const tableW = cols.reduce((s, c) => s + c.w, 0);
+  const x0 = (W - tableW) / 2;
+  let y = headerH;
+
+  const drawRow = (values: string[], opts: { bg?: string; bold?: boolean; color?: string }) => {
+    if (opts.bg) { ctx.fillStyle = opts.bg; ctx.fillRect(x0, y, tableW, rowH); }
+    ctx.fillStyle = opts.color ?? "#111827";
+    ctx.font = `${opts.bold ? "bold " : ""}13px Helvetica, Arial, sans-serif`;
+    let x = x0;
+    cols.forEach((c, i) => {
+      ctx.textAlign = c.align;
+      const tx = c.align === "right" ? x + c.w - 10 : x + 10;
+      ctx.fillText(values[i] ?? "", tx, y + rowH / 2);
+      x += c.w;
+    });
+    y += rowH;
+  };
+
+  drawRow(cols.map((c) => c.label), { bg: "#1f2937", bold: true, color: "#ffffff" });
+  data.rows.forEach((r, i) => {
+    drawRow(
+      [r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount)],
+      { bg: i % 2 ? "#f9fafb" : "#ffffff" },
+    );
+  });
+  drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
+
+  ctx.strokeStyle = "#e5e7eb";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0, headerH, tableW, y - headerH);
+
+  const url = canvas.toDataURL("image/jpeg", 0.95);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${fileBase(data.farmer_name)}.jpg`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
 }

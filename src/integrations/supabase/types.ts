@@ -58,6 +58,8 @@ export type Database = {
           created_at: string
           created_by: string | null
           district: string | null
+          default_rate_per_kg: number | null
+          collection_charge: number
           farm_location: string | null
           id: string
           ifsc_code: string | null
@@ -75,6 +77,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           district?: string | null
+          default_rate_per_kg?: number | null
+          collection_charge?: number
           farm_location?: string | null
           id?: string
           ifsc_code?: string | null
@@ -92,6 +96,8 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           district?: string | null
+          default_rate_per_kg?: number | null
+          collection_charge?: number
           farm_location?: string | null
           id?: string
           ifsc_code?: string | null

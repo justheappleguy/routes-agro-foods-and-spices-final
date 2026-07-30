@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { inr, kg, fmtDate } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
-import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
+import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/purchase")({
@@ -47,10 +47,12 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 
 const emptyForm = {
   purchase_date: todayIso(),
+  farm_id: "",
   bags: "",
   raw_qty_kg: "",
   rate: "",
   used_transportation: "no",
+  collection_charge: "",
   payment_status: "pending" as PaymentStatus,
   amount_paid: "",
   additional_charges: "",
@@ -74,9 +76,20 @@ function PurchaseEntryPage() {
     queryKey: ["farmers", "all"],
     queryFn: async () => {
       const { data, error } = await supabase.from("farmers")
-        .select("id,name,mobile,whatsapp,district").order("name");
+        .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge").order("name");
       if (error) throw error;
       return data as Farmer[];
+    },
+  });
+
+  const { data: farms = [] } = useQuery({
+    queryKey: ["farms", farmer?.id],
+    enabled: !!farmer?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("farms")
+        .select("id,name,location").eq("farmer_id", farmer!.id).order("name");
+      if (error) throw error;
+      return data as { id: string; name: string; location: string | null }[];
     },
   });
 
@@ -96,13 +109,14 @@ function PurchaseEntryPage() {
     const rate = num(form.rate);
     const subtotal = qty * rate;
     const extras = num(form.additional_charges);
-    const total = subtotal + extras;
+    const transport = form.used_transportation === "yes" ? num(form.collection_charge) : 0;
+    const total = subtotal + extras + transport;
     let paid = 0;
     if (form.payment_status === "paid") paid = total;
     else if (form.payment_status === "partial") paid = Math.min(num(form.amount_paid), total);
     const pending = Math.max(0, total - paid);
-    return { subtotal, extras, total, paid, pending };
-  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges]);
+    return { subtotal, extras, transport, total, paid, pending };
+  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges, form.used_transportation, form.collection_charge]);
 
   useEffect(() => {
     if (form.payment_status === "paid") {
@@ -118,7 +132,7 @@ function PurchaseEntryPage() {
     queryKey: ["purchases", "recent"],
     queryFn: async () => {
       const { data, error } = await supabase.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,updated_at,farmer:farmers(id,name,mobile,whatsapp,district)")
+        .select("id,order_no,receipt_no,purchase_date,bags,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,collection_charge,updated_at,farmer:farmers(id,name,mobile,whatsapp,district)")
         .order("created_at", { ascending: false }).limit(15);
       if (error) throw error;
       return data as any[];
@@ -130,6 +144,7 @@ function PurchaseEntryPage() {
       if (!farmer) throw new Error("Select a farmer first");
       const qty = num(form.raw_qty_kg);
       if (!qty) throw new Error("Enter Raw Quantity");
+      if (farms.length > 1 && !form.farm_id) throw new Error("Select the farm for this collection");
       if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) {
         throw new Error("Please enter remarks for the additional charges.");
       }
@@ -141,6 +156,7 @@ function PurchaseEntryPage() {
       const payload: any = {
         purchase_date: form.purchase_date,
         farmer_id: farmer.id,
+        farm_id: form.farm_id || (farms.length === 1 ? farms[0].id : null),
         product_id: null,
         bags: form.bags ? Number(form.bags) : null,
         gross_weight: qty,
@@ -149,7 +165,8 @@ function PurchaseEntryPage() {
         gross_amount: calc.total,
         final_amount: calc.total,
         used_transportation: form.used_transportation === "yes",
-        payment_status: form.payment_status,
+        collection_charge: calc.transport,
+        payment_status: editingId ? form.payment_status : "pending",
         amount_paid: calc.paid,
         pending_amount: calc.pending,
         additional_charges: calc.extras,
@@ -247,10 +264,12 @@ function PurchaseEntryPage() {
     } : null);
     setForm({
       purchase_date: r.purchase_date,
+      farm_id: r.farm_id ?? "",
       bags: r.bags?.toString() ?? "",
       raw_qty_kg: r.raw_qty_kg?.toString() ?? "",
       rate: r.rate?.toString() ?? "",
       used_transportation: r.used_transportation ? "yes" : "no",
+      collection_charge: r.collection_charge?.toString() ?? "",
       payment_status: (r.payment_status ?? "pending") as PaymentStatus,
       amount_paid: r.amount_paid?.toString() ?? "",
       additional_charges: r.additional_charges?.toString() ?? "",
@@ -287,6 +306,14 @@ function PurchaseEntryPage() {
 
   const proceedToDetails = () => {
     if (!farmer) { toast.error("Select a farmer to continue"); return; }
+    const f = farmers.find((x) => x.id === farmer.id) as any;
+    if (f && !editingId) {
+      setForm((s) => ({
+        ...s,
+        rate: s.rate || (f.default_rate_per_kg != null ? String(f.default_rate_per_kg) : ""),
+        collection_charge: s.collection_charge || (f.collection_charge != null ? String(f.collection_charge) : ""),
+      }));
+    }
     setStep("details");
   };
 
@@ -564,6 +591,22 @@ function PurchaseEntryPage() {
                     <Input className="h-11 rounded-xl tabular-nums text-base" type="number" step="0.01" inputMode="decimal"
                       value={form.rate} onChange={(e) => setF("rate", e.target.value)} />
                   </div>
+                  {farms.length > 0 && (
+                    <div className="space-y-1.5">
+                      <Label>Farm{farms.length > 1 && <span className="text-destructive"> *</span>}</Label>
+                      <Select value={form.farm_id} onValueChange={(v) => setF("farm_id", v)}>
+                        <SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Select farm" /></SelectTrigger>
+                        <SelectContent>
+                          {farms.map((f) => (
+                            <SelectItem key={f.id} value={f.id}>{f.name}{f.location ? ` — ${f.location}` : ""}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {farms.length > 1 && !form.farm_id && (
+                        <p className="text-xs text-destructive">This farmer has multiple farms — select one before saving.</p>
+                      )}
+                    </div>
+                  )}
                   <div className="space-y-1.5">
                     <Label>Used Transportation</Label>
                     <Select value={form.used_transportation} onValueChange={(v) => setF("used_transportation", v)}>
@@ -575,38 +618,13 @@ function PurchaseEntryPage() {
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Payment Status</Label>
-                    <Select value={form.payment_status} onValueChange={(v) => setF("payment_status", v as PaymentStatus)}>
-                      <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {PAYMENT_STATUS_OPTIONS.map((o) => (
-                          <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Label>Collection / Delivery Charge (₹)</Label>
+                    <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"
+                      disabled={form.used_transportation !== "yes"}
+                      value={form.used_transportation === "yes" ? form.collection_charge : ""}
+                      onChange={(e) => setF("collection_charge", e.target.value)}
+                      placeholder={form.used_transportation === "yes" ? "From farmer master" : "Transportation = No"} />
                   </div>
-                  {form.payment_status === "partial" && (
-                    <div className="space-y-1.5">
-                      <Label>Amount Paid (₹) <span className="text-destructive">*</span></Label>
-                      <Input
-                        className={cn(
-                          "h-11 rounded-xl tabular-nums",
-                          !num(form.amount_paid) && "border-destructive focus-visible:ring-destructive/30",
-                        )}
-                        type="number" step="0.01" min="0.01" inputMode="decimal" required
-                        value={form.amount_paid}
-                        onChange={(e) => setF("amount_paid", e.target.value)}
-                        placeholder="Required for partial payment"
-                        aria-invalid={!num(form.amount_paid)}
-                      />
-                      {!num(form.amount_paid) && (
-                        <p className="text-xs text-destructive">Amount Paid is required when status is Partially Paid.</p>
-                      )}
-                      {num(form.amount_paid) > calc.total && calc.total > 0 && (
-                        <p className="text-xs text-destructive">Amount Paid cannot exceed the total ({inr(calc.total)}).</p>
-                      )}
-                    </div>
-                  )}
                   <div className="space-y-1.5">
                     <Label>Additional Charges (₹)</Label>
                     <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"
@@ -640,21 +658,21 @@ function PurchaseEntryPage() {
                   <Row label="Raw Quantity" value={kg(num(form.raw_qty_kg))} />
                   <Row label="Rate" value={`${inr(num(form.rate))}/kg`} muted />
                   <Row label="Transport" value={form.used_transportation === "yes" ? "Yes" : "No"} muted />
+                  {calc.transport > 0 && <Row label="Collection Charge" value={inr(calc.transport)} muted />}
                 </div>
                 <div className="pt-4 border-t border-white/10 space-y-2 text-sm">
                   <Row label="Amount Paid" value={inr(calc.paid)} />
                   <Row label="Pending" value={inr(calc.pending)} />
                 </div>
                 <div className="mt-auto text-[11px] text-background/50">
-                  Auto-calculated from quantity, rate, and payment status.
+                  Auto-calculated from quantity, rate, charges. Payment is managed on the Payments page.
                 </div>
               </aside>
 
               <DialogFooter className="md:col-span-2 px-6 py-4 border-t border-border/60 bg-muted/20 gap-2">
                 {(() => {
-                  const partialInvalid = form.payment_status === "partial" &&
-                    (!num(form.amount_paid) || num(form.amount_paid) > calc.total);
-                  const disabled = save.isPending || partialInvalid;
+                  const farmMissing = farms.length > 1 && !form.farm_id;
+                  const disabled = save.isPending || farmMissing;
                   return (
                     <>
                       <Button variant="ghost" className="rounded-2xl" onClick={() => sendWhatsApp()}>

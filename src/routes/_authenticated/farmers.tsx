@@ -37,11 +37,18 @@ type Farmer = {
   account_number: string | null;
   ifsc_code: string | null;
   notes: string | null;
+  default_rate_per_kg: number | null;
+  collection_charge: number | null;
 };
 
-const empty: Partial<Farmer> = {
+type FarmRow = { id?: string; name: string; location: string | null };
+
+type FarmerDraft = Partial<Farmer> & { _farms?: FarmRow[] };
+
+const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
   farm_location: "", address: "", bank_name: "", account_number: "", ifsc_code: "", notes: "",
+  default_rate_per_kg: null, collection_charge: null, _farms: [],
 };
 
 
@@ -50,7 +57,7 @@ function FarmersPage() {
   const { canWrite } = useAuth();
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<Partial<Farmer> | null>(null);
+  const [editing, setEditing] = useState<FarmerDraft | null>(null);
   const [profileFarmer, setProfileFarmer] = useState<Farmer | null>(null);
 
   const { data: farmers = [], isLoading } = useQuery({
@@ -75,23 +82,51 @@ function FarmersPage() {
 
 
   const save = useMutation({
-    mutationFn: async (payload: Partial<Farmer>) => {
-      const clean = { ...payload };
+    mutationFn: async (payload: FarmerDraft) => {
+      const { _farms = [], ...rest } = payload;
+      const clean: any = { ...rest };
       // Strip empty strings for nullable fields
       Object.keys(clean).forEach((k) => {
         if ((clean as any)[k] === "") (clean as any)[k] = null;
       });
-      if (clean.id) {
-        const { error } = await supabase.from("farmers").update(clean).eq("id", clean.id);
+      clean.default_rate_per_kg = clean.default_rate_per_kg === null ? null : Number(clean.default_rate_per_kg);
+      clean.collection_charge = clean.collection_charge === null ? null : Number(clean.collection_charge);
+
+      let farmerId = clean.id as string | undefined;
+      if (farmerId) {
+        const { error } = await supabase.from("farmers").update(clean).eq("id", farmerId);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("farmers").insert(clean as any);
+        const { data, error } = await supabase.from("farmers").insert(clean).select("id").single();
         if (error) throw error;
+        farmerId = (data as { id: string }).id;
+      }
+
+      // Sync farms: one farmer can own several farms (same phone number).
+      const named = _farms.filter((f) => f.name.trim() !== "");
+      const { data: existing } = await supabase.from("farms").select("id").eq("farmer_id", farmerId!);
+      const keepIds = new Set(named.filter((f) => f.id).map((f) => f.id as string));
+      const removed = (existing ?? []).map((r: { id: string }) => r.id).filter((id) => !keepIds.has(id));
+      if (removed.length) {
+        const { error } = await supabase.from("farms").delete().in("id", removed);
+        if (error) throw error;
+      }
+      for (const f of named) {
+        if (f.id) {
+          const { error } = await supabase.from("farms")
+            .update({ name: f.name.trim(), location: f.location || null }).eq("id", f.id);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from("farms")
+            .insert({ farmer_id: farmerId!, name: f.name.trim(), location: f.location || null });
+          if (error) throw error;
+        }
       }
     },
     onSuccess: () => {
       toast.success("Farmer saved");
       qc.invalidateQueries({ queryKey: ["farmers"] });
+      qc.invalidateQueries({ queryKey: ["farms"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setDialogOpen(false);
       setEditing(null);
@@ -113,8 +148,13 @@ function FarmersPage() {
   });
 
 
-  const openNew = () => { setEditing({ ...empty }); setDialogOpen(true); };
-  const openEdit = (f: Farmer) => { setEditing(f); setDialogOpen(true); };
+  const openNew = () => { setEditing({ ...empty, _farms: [] }); setDialogOpen(true); };
+  const openEdit = async (f: Farmer) => {
+    setEditing({ ...f, _farms: [] });
+    setDialogOpen(true);
+    const { data } = await supabase.from("farms").select("id, name, location").eq("farmer_id", f.id).order("name");
+    setEditing({ ...f, _farms: (data ?? []) as FarmRow[] });
+  };
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -364,12 +404,14 @@ function FarmerField({
 function FarmerFormDialog({
   value, onChange, onSubmit, busy,
 }: {
-  value: Partial<Farmer>;
-  onChange: (v: Partial<Farmer>) => void;
+  value: FarmerDraft;
+  onChange: (v: FarmerDraft) => void;
   onSubmit: () => void;
   busy: boolean;
 }) {
   const set = (k: keyof Farmer, v: string) => onChange({ ...value, [k]: v });
+  const farms = value._farms ?? [];
+  const setFarms = (rows: FarmRow[]) => onChange({ ...value, _farms: rows });
   const v = (k: keyof Farmer) => ((value as any)[k] ?? "") as string;
 
   return (
@@ -396,6 +438,48 @@ function FarmerFormDialog({
           <FarmerField label="Account Number" name="account_number" value={v("account_number")} onChange={(x) => set("account_number", x)} />
           <FarmerField label="IFSC Code" name="ifsc_code" value={v("ifsc_code")} onChange={(x) => set("ifsc_code", x)} />
         </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <Label>Default Rate per Kg (₹)</Label>
+            <Input type="number" step="0.01" min="0" value={value.default_rate_per_kg ?? ""}
+              onChange={(e) => onChange({ ...value, default_rate_per_kg: e.target.value === "" ? null : Number(e.target.value) })} />
+            <p className="text-[11px] text-muted-foreground">Auto-fills the rate in Collection Entry.</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Delivery / Collection Charge (₹)</Label>
+            <Input type="number" step="0.01" min="0" value={value.collection_charge ?? ""}
+              onChange={(e) => onChange({ ...value, collection_charge: e.target.value === "" ? null : Number(e.target.value) })} />
+            <p className="text-[11px] text-muted-foreground">Applied only when Transportation = Yes.</p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label>Farms</Label>
+            <Button type="button" variant="outline" size="sm"
+              onClick={() => setFarms([...farms, { name: "", location: "" }])}>
+              <Plus className="size-3.5 mr-1" />Add Farm
+            </Button>
+          </div>
+          {farms.length === 0 && (
+            <p className="text-xs text-muted-foreground">No farms added. A farmer can have multiple farms under the same phone number.</p>
+          )}
+          <div className="space-y-2">
+            {farms.map((f, i) => (
+              <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                <Input placeholder="Farm name" value={f.name}
+                  onChange={(e) => setFarms(farms.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
+                <Input placeholder="Location" value={f.location ?? ""}
+                  onChange={(e) => setFarms(farms.map((x, j) => j === i ? { ...x, location: e.target.value } : x))} />
+                <Button type="button" variant="ghost" size="icon" className="text-destructive"
+                  onClick={() => setFarms(farms.filter((_, j) => j !== i))}>
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+
         <div className="space-y-1.5">
           <Label>Notes</Label>
           <Textarea rows={2} value={value.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />

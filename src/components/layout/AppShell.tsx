@@ -2,7 +2,7 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import {
   LayoutDashboard, ShoppingCart, Users, Droplets, ClipboardList,
   LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History,
-  Warehouse, Archive, Boxes,
+  Warehouse, Archive, Boxes, ChevronDown,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
@@ -42,6 +42,7 @@ export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(true);
   const isMobile = useIsMobile();
 
   useEffect(() => {
@@ -156,15 +157,33 @@ export function AppShell() {
             {NAV.map(renderItem)}
 
             <div className="pt-4">
-              <div className={cn(
-                "px-3 pb-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground transition-opacity duration-200",
-                !expanded && "lg:opacity-0",
-              )}>
-                History
-              </div>
-              <div className="space-y-1">{HISTORY_NAV.map(renderItem)}</div>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((o) => !o)}
+                className={cn(
+                  "w-full flex items-center rounded-lg h-10 px-3 gap-3 text-sm font-medium transition-colors",
+                  "text-sidebar-foreground/75 hover:bg-muted hover:text-sidebar-foreground",
+                  !expanded && "lg:justify-center lg:px-0 lg:gap-0",
+                )}
+                aria-expanded={historyOpen}
+              >
+                <History className="size-[18px] shrink-0" />
+                <span className={cn(
+                  "truncate transition-opacity duration-200",
+                  !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
+                )}>History</span>
+                <ChevronDown className={cn(
+                  "size-4 ml-auto shrink-0 transition-transform duration-200",
+                  historyOpen && "rotate-180",
+                  !expanded && "lg:hidden",
+                )} />
+              </button>
+              {historyOpen && (
+                <div className={cn("space-y-1 mt-1", expanded && "lg:pl-3")}>{HISTORY_NAV.map(renderItem)}</div>
+              )}
             </div>
           </nav>
+
 
         </aside>
 
