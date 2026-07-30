@@ -2,7 +2,7 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import {
   LayoutDashboard, ShoppingCart, Users, Droplets, ClipboardList,
   LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History,
-  Warehouse, Archive, Boxes,
+  Warehouse, Archive, Boxes, ChevronDown,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
@@ -42,6 +42,7 @@ export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(true);
   const isMobile = useIsMobile();
 
   useEffect(() => {
