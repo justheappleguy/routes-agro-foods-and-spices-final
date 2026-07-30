@@ -457,8 +457,11 @@ function HistoryPage() {
                 <H>Order #</H>
                 <H>Date</H>
                 <H>Farmer</H>
+                <H>Farm</H>
                 <H>Mobile</H>
                 <H right>Raw Qty</H>
+                <H right>Dry Qty</H>
+                <H right>Total No. of Bags</H>
                 <H right>Total</H>
                 <H>Transport</H>
                 <H>Drying</H>
@@ -472,9 +475,9 @@ function HistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={16} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
+              {isLoading && <tr><td colSpan={19} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
               {!isLoading && (data?.rows ?? []).length === 0 && (
-                <tr><td colSpan={16} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
+                <tr><td colSpan={19} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
