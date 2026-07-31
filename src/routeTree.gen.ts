@@ -17,6 +17,7 @@ import { Route as AuthenticatedWarehouseStockRouteImport } from './routes/_authe
 import { Route as AuthenticatedWarehouseHistoryRouteImport } from './routes/_authenticated/warehouse-history'
 import { Route as AuthenticatedSortingHistoryRouteImport } from './routes/_authenticated/sorting-history'
 import { Route as AuthenticatedSortingRouteImport } from './routes/_authenticated/sorting'
+import { Route as AuthenticatedSacksRouteImport } from './routes/_authenticated/sacks'
 import { Route as AuthenticatedPurchaseRouteImport } from './routes/_authenticated/purchase'
 import { Route as AuthenticatedPaymentsRouteImport } from './routes/_authenticated/payments'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
@@ -66,6 +67,11 @@ const AuthenticatedSortingRoute = AuthenticatedSortingRouteImport.update({
   path: '/sorting',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSacksRoute = AuthenticatedSacksRouteImport.update({
+  id: '/sacks',
+  path: '/sacks',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPurchaseRoute = AuthenticatedPurchaseRouteImport.update({
   id: '/purchase',
   path: '/purchase',
@@ -100,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/history': typeof AuthenticatedHistoryRoute
   '/payments': typeof AuthenticatedPaymentsRoute
   '/purchase': typeof AuthenticatedPurchaseRoute
+  '/sacks': typeof AuthenticatedSacksRoute
   '/sorting': typeof AuthenticatedSortingRoute
   '/sorting-history': typeof AuthenticatedSortingHistoryRoute
   '/warehouse-history': typeof AuthenticatedWarehouseHistoryRoute
@@ -113,6 +120,7 @@ export interface FileRoutesByTo {
   '/history': typeof AuthenticatedHistoryRoute
   '/payments': typeof AuthenticatedPaymentsRoute
   '/purchase': typeof AuthenticatedPurchaseRoute
+  '/sacks': typeof AuthenticatedSacksRoute
   '/sorting': typeof AuthenticatedSortingRoute
   '/sorting-history': typeof AuthenticatedSortingHistoryRoute
   '/warehouse-history': typeof AuthenticatedWarehouseHistoryRoute
@@ -129,6 +137,7 @@ export interface FileRoutesById {
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
   '/_authenticated/payments': typeof AuthenticatedPaymentsRoute
   '/_authenticated/purchase': typeof AuthenticatedPurchaseRoute
+  '/_authenticated/sacks': typeof AuthenticatedSacksRoute
   '/_authenticated/sorting': typeof AuthenticatedSortingRoute
   '/_authenticated/sorting-history': typeof AuthenticatedSortingHistoryRoute
   '/_authenticated/warehouse-history': typeof AuthenticatedWarehouseHistoryRoute
@@ -146,6 +155,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/payments'
     | '/purchase'
+    | '/sacks'
     | '/sorting'
     | '/sorting-history'
     | '/warehouse-history'
@@ -159,6 +169,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/payments'
     | '/purchase'
+    | '/sacks'
     | '/sorting'
     | '/sorting-history'
     | '/warehouse-history'
@@ -174,6 +185,7 @@ export interface FileRouteTypes {
     | '/_authenticated/history'
     | '/_authenticated/payments'
     | '/_authenticated/purchase'
+    | '/_authenticated/sacks'
     | '/_authenticated/sorting'
     | '/_authenticated/sorting-history'
     | '/_authenticated/warehouse-history'
@@ -245,6 +257,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSortingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/sacks': {
+      id: '/_authenticated/sacks'
+      path: '/sacks'
+      fullPath: '/sacks'
+      preLoaderRoute: typeof AuthenticatedSacksRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/purchase': {
       id: '/_authenticated/purchase'
       path: '/purchase'
@@ -289,6 +308,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
   AuthenticatedPaymentsRoute: typeof AuthenticatedPaymentsRoute
   AuthenticatedPurchaseRoute: typeof AuthenticatedPurchaseRoute
+  AuthenticatedSacksRoute: typeof AuthenticatedSacksRoute
   AuthenticatedSortingRoute: typeof AuthenticatedSortingRoute
   AuthenticatedSortingHistoryRoute: typeof AuthenticatedSortingHistoryRoute
   AuthenticatedWarehouseHistoryRoute: typeof AuthenticatedWarehouseHistoryRoute
@@ -303,6 +323,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
   AuthenticatedPaymentsRoute: AuthenticatedPaymentsRoute,
   AuthenticatedPurchaseRoute: AuthenticatedPurchaseRoute,
+  AuthenticatedSacksRoute: AuthenticatedSacksRoute,
   AuthenticatedSortingRoute: AuthenticatedSortingRoute,
   AuthenticatedSortingHistoryRoute: AuthenticatedSortingHistoryRoute,
   AuthenticatedWarehouseHistoryRoute: AuthenticatedWarehouseHistoryRoute,
@@ -321,13 +342,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

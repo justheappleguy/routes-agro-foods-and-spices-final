@@ -26,8 +26,10 @@ const NAV: NavItem[] = [
   { to: "/warehousing", label: "Warehousing", icon: Warehouse },
   { to: "/warehouse-stock", label: "Godown Stock Summary", icon: Boxes },
   { to: "/payments", label: "Payments", icon: Wallet },
+  { to: "/sacks", label: "Sack Summary", icon: Boxes },
   { to: "/farmers", label: "Farmers", icon: Users },
 ];
+
 
 const HISTORY_NAV: NavItem[] = [
   { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
