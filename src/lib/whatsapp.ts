@@ -220,6 +220,42 @@ export function paymentReminderMessage(v: {
   );
 }
 
+/**
+ * Bulk payment reminder — a single combined WhatsApp message covering every
+ * selected party instead of one message per party.
+ */
+export function bulkPaymentReminderMessage(v: {
+  as_of_date: string;
+  parties: Array<{
+    party_name: string;
+    items: Array<{ service: string; reference: string | null; pending: number; total: number }>;
+    total_outstanding: number;
+  }>;
+  grand_total: number;
+}) {
+  const blocks = v.parties
+    .map((p, i) => {
+      const lines = p.items
+        .map((it) => {
+          const ref = it.reference ? ` (Ref ${it.reference})` : "";
+          return `   • ${it.service}${ref} — Pending ₹${it.pending.toFixed(2)} of ₹${it.total.toFixed(2)}`;
+        })
+        .join("\n");
+      return `${i + 1}. ${p.party_name}\n${lines}\n   Outstanding: ₹${p.total_outstanding.toFixed(2)}`;
+    })
+    .join("\n\n");
+  return (
+    `Dear Sir/Madam,\n\n` +
+    `Please find the consolidated outstanding payment details as of ${v.as_of_date}.\n\n` +
+    `${blocks}\n\n` +
+    `Total Records: ${v.parties.reduce((s, p) => s + p.items.length, 0)}\n\n` +
+    `Grand Total Outstanding: ₹${v.grand_total.toFixed(2)}\n\n` +
+    `We kindly request you to clear the pending amount at your earliest convenience.\n\n` +
+    BRAND_SIGN
+  );
+}
+
+
 /** Bulk collections summary — many orders in one WhatsApp message. */
 export function collectionsSummaryMessage(v: {
   recipient_name?: string | null;
