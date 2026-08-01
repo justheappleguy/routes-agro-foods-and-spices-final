@@ -264,9 +264,13 @@ function Dashboard() {
     },
   });
 
+  const TINTS = ["stat-tint-brand", "stat-tint-sky", "stat-tint-violet", "stat-tint-amber", "stat-tint-rose"];
+  const ICON_TONES = ["text-brand", "text-accent-sky", "text-accent-violet", "text-accent-amber", "text-accent-rose"];
+
   const KPI = ({ label, value, sub, icon: Icon, accent, to }: any) => {
+    const i = String(label).length % TINTS.length;
     const inner = (
-      <Card className="hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer h-full">
+      <Card className={`hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer h-full ${TINTS[i]}`}>
         <CardContent className="p-5">
           <div className="flex items-start justify-between">
             <div>
@@ -274,7 +278,7 @@ function Dashboard() {
               <div className={`text-2xl font-semibold tabular-nums mt-2 ${accent ?? ""}`}>{value}</div>
               {sub && <div className="text-xs text-muted-foreground mt-1">{sub}</div>}
             </div>
-            <div className="size-9 rounded-2xl bg-muted grid place-items-center text-muted-foreground">
+            <div className={`size-9 rounded-2xl bg-card grid place-items-center ${ICON_TONES[i]}`}>
               <Icon className="size-4" />
             </div>
           </div>
