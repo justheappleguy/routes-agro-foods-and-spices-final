@@ -24,7 +24,7 @@ import { inr, fmtDate, fmtDateTime } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
-import { openWhatsApp, paymentReminderMessage } from "@/lib/whatsapp";
+import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
 import { Checkbox } from "@/components/ui/checkbox";
 
 
@@ -228,30 +228,45 @@ function PaymentsPage() {
       else groups.set(key, { party: r.party, farmer_id: r.farmer_id, items: [r] });
     }
     const asOf = fmtDate(new Date());
-    let sent = 0;
-    for (const g of groups.values()) {
-      // Resolve phone from farmers list, else skip
-      const farmer = g.farmer_id ? farmers.find((f) => f.id === g.farmer_id) : farmers.find((f) => f.name.toLowerCase() === g.party.toLowerCase());
-      const phone = (farmer?.mobile ?? "").trim();
-      if (!phone) { toast.error(`No phone for ${g.party}`); continue; }
-      const total_outstanding = g.items.reduce((s, r) => s + r.pending, 0);
-      const msg = paymentReminderMessage({
-        party_name: g.party,
+    const serviceOf = (source: string) =>
+      source === "collection" || source === "drying" ? "Cardamom Drying"
+        : source === "sorting" ? "Cardamom Sorting"
+        : source === "grading" ? "Cardamom Grading"
+        : "Cardamom Warehousing";
+    const list = [...groups.values()];
+
+    // More than one party → one combined message covering every selected reminder.
+    if (list.length > 1) {
+      const msg = bulkPaymentReminderMessage({
         as_of_date: asOf,
-        items: g.items.map((r) => ({
-          service: r.source === "collection" ? "Cardamom Drying"
-            : r.source === "drying" ? "Cardamom Drying"
-            : r.source === "sorting" ? "Cardamom Sorting"
-            : r.source === "grading" ? "Cardamom Grading"
-            : "Cardamom Warehousing",
-          reference: r.reference, pending: r.pending, total: r.total,
+        parties: list.map((g) => ({
+          party_name: g.party,
+          items: g.items.map((r) => ({
+            service: serviceOf(r.source), reference: r.reference, pending: r.pending, total: r.total,
+          })),
+          total_outstanding: g.items.reduce((s, r) => s + r.pending, 0),
         })),
-        total_outstanding,
+        grand_total: chosen.reduce((s, r) => s + r.pending, 0),
       });
-      openWhatsApp(phone, msg);
-      sent++;
+      window.open(buildWaLink("", msg), "_blank", "noopener,noreferrer");
+      toast.success(`Combined reminder for ${list.length} parties ready`);
+      setSelected(new Set());
+      return;
     }
-    if (sent) toast.success(`Opened ${sent} WhatsApp reminder${sent > 1 ? "s" : ""}`);
+
+    const g = list[0];
+    const farmer = g.farmer_id ? farmers.find((f) => f.id === g.farmer_id) : farmers.find((f) => f.name.toLowerCase() === g.party.toLowerCase());
+    const phone = (farmer?.mobile ?? "").trim();
+    if (!phone) { toast.error(`No phone for ${g.party}`); return; }
+    openWhatsApp(phone, paymentReminderMessage({
+      party_name: g.party,
+      as_of_date: asOf,
+      items: g.items.map((r) => ({
+        service: serviceOf(r.source), reference: r.reference, pending: r.pending, total: r.total,
+      })),
+      total_outstanding: g.items.reduce((s, r) => s + r.pending, 0),
+    }));
+    toast.success("Opened WhatsApp reminder");
     setSelected(new Set());
   };
 
