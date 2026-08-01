@@ -15,25 +15,25 @@ import { cn } from "@/lib/utils";
 import appleGuyLogo from "@/assets/just-the-apple-guy.png";
 
 
-type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
+type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean; tone: string };
 
 const NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
-  { to: "/drying", label: "Drying & Polishing", icon: Droplets },
-  { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
-  { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
-  { to: "/warehousing", label: "Warehousing", icon: Warehouse },
-  { to: "/warehouse-stock", label: "Godown Stock Summary", icon: Boxes },
-  { to: "/payments", label: "Payments", icon: Wallet },
-  { to: "/sacks", label: "Sack Summary", icon: Boxes },
-  { to: "/farmers", label: "Farmers", icon: Users },
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true, tone: "text-brand" },
+  { to: "/purchase", label: "Collection Entry", icon: ShoppingCart, tone: "text-accent-teal" },
+  { to: "/drying", label: "Drying & Polishing", icon: Droplets, tone: "text-accent-sky" },
+  { to: "/history", label: "Collection and Dispatch", icon: ClipboardList, tone: "text-accent-violet" },
+  { to: "/sorting", label: "Sorting & Grading", icon: Scissors, tone: "text-accent-rose" },
+  { to: "/warehousing", label: "Warehousing", icon: Warehouse, tone: "text-accent-amber" },
+  { to: "/warehouse-stock", label: "Godown Stock Summary", icon: Boxes, tone: "text-accent-orange" },
+  { to: "/payments", label: "Payments", icon: Wallet, tone: "text-accent-lime" },
+  { to: "/sacks", label: "Sack Summary", icon: Boxes, tone: "text-accent-teal" },
+  { to: "/farmers", label: "Farmers", icon: Users, tone: "text-accent-violet" },
 ];
 
 
 const HISTORY_NAV: NavItem[] = [
-  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
-  { to: "/warehouse-history", label: "Godown History", icon: Archive },
+  { to: "/sorting-history", label: "Sorting & Grading History", icon: History, tone: "text-accent-rose" },
+  { to: "/warehouse-history", label: "Godown History", icon: Archive, tone: "text-accent-amber" },
 ];
 
 
@@ -82,7 +82,7 @@ export function AppShell() {
         {active && (
           <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />
         )}
-        <Icon className="size-[18px] shrink-0" />
+        <Icon className={cn("size-[18px] shrink-0 transition-colors", item.tone, active && "text-primary")} />
         <span className={cn(
           "truncate transition-opacity duration-200",
           !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
@@ -169,7 +169,7 @@ export function AppShell() {
                 )}
                 aria-expanded={historyOpen}
               >
-                <History className="size-[18px] shrink-0" />
+                <History className="size-[18px] shrink-0 text-accent-violet" />
                 <span className={cn(
                   "truncate transition-opacity duration-200",
                   !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
