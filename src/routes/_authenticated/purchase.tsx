@@ -250,13 +250,27 @@ function PurchaseEntryPage() {
     }));
   };
 
-  const saveAndSend = async () => {
+  /**
+   * Always persists first (insert once, then update), reads the stored row back
+   * so the message carries the real order number, and only then opens WhatsApp.
+   */
+  const persistAndSend = async (closeAfter: boolean) => {
+    if (save.isPending) return;
     try {
       const f = farmer, d = form, c = calc;
-      await save.mutateAsync();
-      sendWhatsApp(f, d, c);
+      const id = await save.mutateAsync();
+      const { data: saved } = await db.from("purchases")
+        .select("order_no,receipt_no,drying_ratio").eq("id", id).single();
+      sendWhatsApp(f, d, c, {
+        order_no: saved?.order_no ?? saved?.receipt_no ?? null,
+        drying_ratio: saved?.drying_ratio ?? null,
+      });
+      if (closeAfter) closeAndReset();
     } catch { /* toast handled */ }
   };
+
+  const saveAndSend = () => persistAndSend(true);
+
 
   const closeAndReset = () => {
     setOpen(false);
