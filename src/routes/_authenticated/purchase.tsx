@@ -356,7 +356,7 @@ function PurchaseEntryPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-8">
       {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-background via-background to-muted/40 p-8 shadow-sm">
+      <div className="relative overflow-hidden rounded-3xl border border-border/60 hero-gradient p-8 shadow-sm">
         <div className="absolute -top-24 -right-24 size-64 rounded-full bg-brand/10 blur-3xl" aria-hidden />
         <div className="relative flex flex-wrap items-end justify-between gap-6">
           <div>
@@ -429,7 +429,14 @@ function PurchaseEntryPage() {
                     <div>{fmtDate(r.purchase_date)}</div>
                     {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                   </td>
-                  <td className="px-4 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
+                  <td className="px-4 py-3 font-medium">
+                    <div>{r.farmer?.name ?? "—"}</div>
+                    {r.farm?.name && (
+                      <div className="text-[11px] text-accent-teal">
+                        {r.farm.name}{r.farm.location ? ` · ${r.farm.location}` : ""}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums font-semibold">{inr(r.gross_amount)}</td>
                   <td className="px-4 py-3">

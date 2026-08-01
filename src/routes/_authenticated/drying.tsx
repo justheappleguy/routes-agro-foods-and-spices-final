@@ -236,8 +236,6 @@ function DryingPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5"><Label>Raw Qty (kg) <span className="text-xs text-muted-foreground">(from Collection Entry)</span></Label>
               <Input readOnly type="number" step="0.01" value={form.raw_qty_kg} className="tabular-nums bg-muted/40 cursor-not-allowed" /></div>
-            <div className="space-y-1.5"><Label>No. of Bags</Label>
-              <Input type="number" min="0" value={form.sacks_count} onChange={(e) => setF("sacks_count", e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Dryer No.</Label>
               <Input value={form.dryer_no} onChange={(e) => setF("dryer_no", e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Date of Drying <span className="text-destructive">*</span></Label>
