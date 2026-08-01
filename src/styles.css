@@ -175,3 +175,17 @@
 }
 
 .liquid-blob { display: none !important; }
+
+/* Colourful accents --------------------------------------------------- */
+@utility hero-gradient {
+  background-image:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in oklab, var(--color-accent-teal) 18%, transparent) 0%, transparent 55%),
+    radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, var(--color-accent-violet) 16%, transparent) 0%, transparent 55%),
+    linear-gradient(135deg, color-mix(in oklab, var(--color-brand) 10%, var(--color-card)) 0%, var(--color-card) 65%);
+}
+
+@utility stat-tint-brand   { background-color: color-mix(in oklab, var(--color-brand) 10%, var(--color-card)); }
+@utility stat-tint-sky     { background-color: color-mix(in oklab, var(--color-accent-sky) 10%, var(--color-card)); }
+@utility stat-tint-violet  { background-color: color-mix(in oklab, var(--color-accent-violet) 10%, var(--color-card)); }
+@utility stat-tint-amber   { background-color: color-mix(in oklab, var(--color-accent-amber) 12%, var(--color-card)); }
+@utility stat-tint-rose    { background-color: color-mix(in oklab, var(--color-accent-rose) 10%, var(--color-card)); }
