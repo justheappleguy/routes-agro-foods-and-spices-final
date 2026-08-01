@@ -135,11 +135,19 @@ function PurchaseEntryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.payment_status]);
 
+  // Farm-specific transportation fee auto-loads (still editable).
+  useEffect(() => {
+    if (editingId) return;
+    const fee = selectedFarm?.transportation_fee;
+    if (fee != null) setForm((s) => ({ ...s, collection_charge: String(fee) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedFarm?.id]);
+
   const { data: recentEntries = [], isLoading: recentLoading } = useQuery({
     queryKey: ["purchases", "recent"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,collection_charge,updated_at,farmer:farmers(id,name,mobile,whatsapp,district)")
+      const { data, error } = await db.from("purchases")
+        .select("id,order_no,receipt_no,purchase_date,bags,own_sacks_count,routes_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,collection_charge,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
         .order("created_at", { ascending: false }).limit(15);
       if (error) throw error;
       return data as any[];
@@ -166,6 +174,8 @@ function PurchaseEntryPage() {
         farm_id: form.farm_id || (farms.length === 1 ? farms[0].id : null),
         product_id: null,
         bags: form.bags ? Number(form.bags) : null,
+        own_sacks_count: form.own_sacks_count ? Number(form.own_sacks_count) : null,
+        routes_sacks_count: form.routes_sacks_count ? Number(form.routes_sacks_count) : null,
         gross_weight: qty,
         net_weight: qty,
         rate: num(form.rate),
@@ -173,6 +183,7 @@ function PurchaseEntryPage() {
         final_amount: calc.total,
         used_transportation: form.used_transportation === "yes",
         collection_charge: calc.transport,
+        transport_fee_per_kg: selectedFarm?.transportation_fee ?? null,
         payment_status: editingId ? form.payment_status : "pending",
         amount_paid: calc.paid,
         pending_amount: calc.pending,
@@ -182,22 +193,23 @@ function PurchaseEntryPage() {
         raw_qty_kg: qty,
       };
       if (editingId) {
-        const { data, error } = await supabase.from("purchases").update(payload).eq("id", editingId).select("id").single();
+        const { data, error } = await db.from("purchases").update(payload).eq("id", editingId).select("id").single();
         if (error) throw error;
         return data.id as string;
       }
       payload.staff_id = user?.id;
       payload.collection_status = "in_process";
-      const { data, error } = await supabase.from("purchases").insert(payload).select("id").single();
+      const { data, error } = await db.from("purchases").insert(payload).select("id").single();
       if (error) throw error;
       return data.id as string;
     },
-    onSuccess: () => {
+    onSuccess: (id: string) => {
       toast.success(editingId ? "Collection updated" : "Collection saved");
+      // Keep the record id so a follow-up action updates instead of inserting again.
+      setEditingId(id);
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
-      closeAndReset();
     },
     onError: (e: any) => toast.error(e.message),
   });
