@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +50,8 @@ const emptyForm = {
   purchase_date: todayIso(),
   farm_id: "",
   bags: "",
+  own_sacks_count: "",
+  routes_sacks_count: "",
   raw_qty_kg: "",
   rate: "",
   used_transportation: "no",
@@ -86,12 +89,17 @@ function PurchaseEntryPage() {
     queryKey: ["farms", farmer?.id],
     enabled: !!farmer?.id,
     queryFn: async () => {
-      const { data, error } = await supabase.from("farms")
-        .select("id,name,location").eq("farmer_id", farmer!.id).order("name");
+      const { data, error } = await (supabase.from("farms") as any)
+        .select("id,name,location,transportation_fee").eq("farmer_id", farmer!.id).order("name");
       if (error) throw error;
-      return data as { id: string; name: string; location: string | null }[];
+      return data as { id: string; name: string; location: string | null; transportation_fee: number | null }[];
     },
   });
+
+  const selectedFarm = useMemo(
+    () => farms.find((f) => f.id === form.farm_id) ?? (farms.length === 1 ? farms[0] : null),
+    [farms, form.farm_id],
+  );
 
   const filteredFarmers = useMemo(() => {
     const s = farmerSearch.trim().toLowerCase();
@@ -128,11 +136,19 @@ function PurchaseEntryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.payment_status]);
 
+  // Farm-specific transportation fee auto-loads (still editable).
+  useEffect(() => {
+    if (editingId) return;
+    const fee = selectedFarm?.transportation_fee;
+    if (fee != null) setForm((s) => ({ ...s, collection_charge: String(fee) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedFarm?.id]);
+
   const { data: recentEntries = [], isLoading: recentLoading } = useQuery({
     queryKey: ["purchases", "recent"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,collection_charge,updated_at,farmer:farmers(id,name,mobile,whatsapp,district)")
+      const { data, error } = await db.from("purchases")
+        .select("id,order_no,receipt_no,purchase_date,bags,own_sacks_count,routes_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,collection_charge,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
         .order("created_at", { ascending: false }).limit(15);
       if (error) throw error;
       return data as any[];
@@ -159,6 +175,8 @@ function PurchaseEntryPage() {
         farm_id: form.farm_id || (farms.length === 1 ? farms[0].id : null),
         product_id: null,
         bags: form.bags ? Number(form.bags) : null,
+        own_sacks_count: form.own_sacks_count ? Number(form.own_sacks_count) : null,
+        routes_sacks_count: form.routes_sacks_count ? Number(form.routes_sacks_count) : null,
         gross_weight: qty,
         net_weight: qty,
         rate: num(form.rate),
@@ -166,6 +184,7 @@ function PurchaseEntryPage() {
         final_amount: calc.total,
         used_transportation: form.used_transportation === "yes",
         collection_charge: calc.transport,
+        transport_fee_per_kg: selectedFarm?.transportation_fee ?? null,
         payment_status: editingId ? form.payment_status : "pending",
         amount_paid: calc.paid,
         pending_amount: calc.pending,
@@ -175,22 +194,23 @@ function PurchaseEntryPage() {
         raw_qty_kg: qty,
       };
       if (editingId) {
-        const { data, error } = await supabase.from("purchases").update(payload).eq("id", editingId).select("id").single();
+        const { data, error } = await db.from("purchases").update(payload).eq("id", editingId).select("id").single();
         if (error) throw error;
         return data.id as string;
       }
       payload.staff_id = user?.id;
       payload.collection_status = "in_process";
-      const { data, error } = await supabase.from("purchases").insert(payload).select("id").single();
+      const { data, error } = await db.from("purchases").insert(payload).select("id").single();
       if (error) throw error;
       return data.id as string;
     },
-    onSuccess: () => {
+    onSuccess: (id: string) => {
       toast.success(editingId ? "Collection updated" : "Collection saved");
+      // Keep the record id so a follow-up action updates instead of inserting again.
+      setEditingId(id);
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
-      closeAndReset();
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -230,13 +250,27 @@ function PurchaseEntryPage() {
     }));
   };
 
-  const saveAndSend = async () => {
+  /**
+   * Always persists first (insert once, then update), reads the stored row back
+   * so the message carries the real order number, and only then opens WhatsApp.
+   */
+  const persistAndSend = async (closeAfter: boolean) => {
+    if (save.isPending) return;
     try {
       const f = farmer, d = form, c = calc;
-      await save.mutateAsync();
-      sendWhatsApp(f, d, c);
+      const id = await save.mutateAsync();
+      const { data: saved } = await db.from("purchases")
+        .select("order_no,receipt_no,drying_ratio").eq("id", id).single();
+      sendWhatsApp(f, d, c, {
+        order_no: saved?.order_no ?? saved?.receipt_no ?? null,
+        drying_ratio: saved?.drying_ratio ?? null,
+      });
+      if (closeAfter) closeAndReset();
     } catch { /* toast handled */ }
   };
+
+  const saveAndSend = () => persistAndSend(true);
+
 
   const closeAndReset = () => {
     setOpen(false);
@@ -266,6 +300,8 @@ function PurchaseEntryPage() {
       purchase_date: r.purchase_date,
       farm_id: r.farm_id ?? "",
       bags: r.bags?.toString() ?? "",
+      own_sacks_count: r.own_sacks_count?.toString() ?? "",
+      routes_sacks_count: r.routes_sacks_count?.toString() ?? "",
       raw_qty_kg: r.raw_qty_kg?.toString() ?? "",
       rate: r.rate?.toString() ?? "",
       used_transportation: r.used_transportation ? "yes" : "no",
@@ -320,7 +356,7 @@ function PurchaseEntryPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-8">
       {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-background via-background to-muted/40 p-8 shadow-sm">
+      <div className="relative overflow-hidden rounded-3xl border border-border/60 hero-gradient p-8 shadow-sm">
         <div className="absolute -top-24 -right-24 size-64 rounded-full bg-brand/10 blur-3xl" aria-hidden />
         <div className="relative flex flex-wrap items-end justify-between gap-6">
           <div>
@@ -393,7 +429,14 @@ function PurchaseEntryPage() {
                     <div>{fmtDate(r.purchase_date)}</div>
                     {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                   </td>
-                  <td className="px-4 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
+                  <td className="px-4 py-3 font-medium">
+                    <div>{r.farmer?.name ?? "—"}</div>
+                    {r.farm?.name && (
+                      <div className="text-[11px] text-accent-teal">
+                        {r.farm.name}{r.farm.location ? ` · ${r.farm.location}` : ""}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums font-semibold">{inr(r.gross_amount)}</td>
                   <td className="px-4 py-3">
@@ -591,6 +634,16 @@ function PurchaseEntryPage() {
                     <Input className="h-11 rounded-xl tabular-nums text-base" type="number" step="0.01" inputMode="decimal"
                       value={form.rate} onChange={(e) => setF("rate", e.target.value)} />
                   </div>
+                  <div className="space-y-1.5">
+                    <Label>Own Sacks</Label>
+                    <Input className="h-11 rounded-xl tabular-nums" type="number" min="0" value={form.own_sacks_count}
+                      onChange={(e) => setF("own_sacks_count", e.target.value)} placeholder="Farmer's own sacks" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Routes Sacks Used</Label>
+                    <Input className="h-11 rounded-xl tabular-nums" type="number" min="0" value={form.routes_sacks_count}
+                      onChange={(e) => setF("routes_sacks_count", e.target.value)} placeholder="Billed at ₹40 / sack" />
+                  </div>
                   {farms.length > 0 && (
                     <div className="space-y-1.5">
                       <Label>Farm{farms.length > 1 && <span className="text-destructive"> *</span>}</Label>
@@ -602,6 +655,9 @@ function PurchaseEntryPage() {
                           ))}
                         </SelectContent>
                       </Select>
+                      {selectedFarm?.location && (
+                        <p className="text-xs text-accent-teal">Location: {selectedFarm.location}</p>
+                      )}
                       {farms.length > 1 && !form.farm_id && (
                         <p className="text-xs text-destructive">This farmer has multiple farms — select one before saving.</p>
                       )}
@@ -675,9 +731,14 @@ function PurchaseEntryPage() {
                   const disabled = save.isPending || farmMissing;
                   return (
                     <>
-                      <Button variant="ghost" className="rounded-2xl" onClick={() => sendWhatsApp()}>
-                        Preview WhatsApp
-                      </Button>
+                      <ConfirmSave
+                        variant="ghost"
+                        disabled={disabled}
+                        onConfirm={() => persistAndSend(false)}
+                        title="Save entry and preview on WhatsApp?"
+                        description="The entry is saved (or updated) first so the preview shows the real order number. Repeating this never creates a duplicate."
+                        trigger={<><Eye className="size-4 mr-2" />Save & Preview WhatsApp</>}
+                      />
                       <ConfirmSave
                         variant="outline"
                         disabled={disabled}
@@ -688,7 +749,9 @@ function PurchaseEntryPage() {
                       />
                       <ConfirmSave
                         disabled={disabled}
-                        onConfirm={() => save.mutate()}
+                        onConfirm={async () => {
+                          try { await save.mutateAsync(); closeAndReset(); } catch { /* handled */ }
+                        }}
                         title={editingId ? "Update this collection?" : "Save this collection?"}
                         description="Please review the entry before saving. This will write the record to the database."
                         trigger={<><Save className="size-4 mr-2" />{save.isPending ? "Saving..." : editingId ? "Update Collection" : "Save Collection"}</>}
