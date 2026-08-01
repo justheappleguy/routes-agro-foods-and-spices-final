@@ -724,9 +724,14 @@ function PurchaseEntryPage() {
                   const disabled = save.isPending || farmMissing;
                   return (
                     <>
-                      <Button variant="ghost" className="rounded-2xl" onClick={() => sendWhatsApp()}>
-                        Preview WhatsApp
-                      </Button>
+                      <ConfirmSave
+                        variant="ghost"
+                        disabled={disabled}
+                        onConfirm={() => persistAndSend(false)}
+                        title="Save entry and preview on WhatsApp?"
+                        description="The entry is saved (or updated) first so the preview shows the real order number. Repeating this never creates a duplicate."
+                        trigger={<><Eye className="size-4 mr-2" />Save & Preview WhatsApp</>}
+                      />
                       <ConfirmSave
                         variant="outline"
                         disabled={disabled}
@@ -737,7 +742,9 @@ function PurchaseEntryPage() {
                       />
                       <ConfirmSave
                         disabled={disabled}
-                        onConfirm={() => save.mutate()}
+                        onConfirm={async () => {
+                          try { await save.mutateAsync(); closeAndReset(); } catch { /* handled */ }
+                        }}
                         title={editingId ? "Update this collection?" : "Save this collection?"}
                         description="Please review the entry before saving. This will write the record to the database."
                         trigger={<><Save className="size-4 mr-2" />{save.isPending ? "Saving..." : editingId ? "Update Collection" : "Save Collection"}</>}
