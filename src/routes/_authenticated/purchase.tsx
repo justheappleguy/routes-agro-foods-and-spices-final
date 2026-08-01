@@ -88,12 +88,17 @@ function PurchaseEntryPage() {
     queryKey: ["farms", farmer?.id],
     enabled: !!farmer?.id,
     queryFn: async () => {
-      const { data, error } = await supabase.from("farms")
-        .select("id,name,location").eq("farmer_id", farmer!.id).order("name");
+      const { data, error } = await (supabase.from("farms") as any)
+        .select("id,name,location,transportation_fee").eq("farmer_id", farmer!.id).order("name");
       if (error) throw error;
-      return data as { id: string; name: string; location: string | null }[];
+      return data as { id: string; name: string; location: string | null; transportation_fee: number | null }[];
     },
   });
+
+  const selectedFarm = useMemo(
+    () => farms.find((f) => f.id === form.farm_id) ?? (farms.length === 1 ? farms[0] : null),
+    [farms, form.farm_id],
+  );
 
   const filteredFarmers = useMemo(() => {
     const s = farmerSearch.trim().toLowerCase();
@@ -268,6 +273,8 @@ function PurchaseEntryPage() {
       purchase_date: r.purchase_date,
       farm_id: r.farm_id ?? "",
       bags: r.bags?.toString() ?? "",
+      own_sacks_count: r.own_sacks_count?.toString() ?? "",
+      routes_sacks_count: r.routes_sacks_count?.toString() ?? "",
       raw_qty_kg: r.raw_qty_kg?.toString() ?? "",
       rate: r.rate?.toString() ?? "",
       used_transportation: r.used_transportation ? "yes" : "no",
