@@ -49,6 +49,8 @@ const emptyForm = {
   purchase_date: todayIso(),
   farm_id: "",
   bags: "",
+  own_sacks_count: "",
+  routes_sacks_count: "",
   raw_qty_kg: "",
   rate: "",
   used_transportation: "no",
