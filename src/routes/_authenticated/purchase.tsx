@@ -46,22 +46,23 @@ const num = (v: string | number | undefined) => {
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+const DEFAULT_TRANSPORT_RATE = 1;
+
 const emptyForm = {
   purchase_date: todayIso(),
   farm_id: "",
   bags: "",
-  own_sacks_count: "",
-  routes_sacks_count: "",
   raw_qty_kg: "",
   rate: "",
   used_transportation: "no",
-  collection_charge: "",
+  transport_rate: String(DEFAULT_TRANSPORT_RATE),
   payment_status: "pending" as PaymentStatus,
   amount_paid: "",
   additional_charges: "",
   additional_comments: "",
   remarks: "",
 };
+
 
 function PurchaseEntryPage() {
   const qc = useQueryClient();
