@@ -500,7 +500,7 @@ function HistoryPage() {
                       )}
                     </td>
                     <td className="px-3 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
-                    <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm?.name ?? "—"}</td>
+                    <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
