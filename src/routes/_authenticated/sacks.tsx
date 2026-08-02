@@ -41,9 +41,8 @@ type Txn = {
   date: string;
   farmer_id: string;
   farmer: string;
-  type: "Collection (Own Sacks)" | "Drying (Routes Sacks)" | "Return" | "Payment";
+  type: "Drying (Sacks Used)" | "Return" | "Payment";
   reference: string | null;
-  own: number;
   routes: number;
   returned: number;
   amount: number | null;
@@ -83,7 +82,7 @@ function SackSummaryPage() {
     queryFn: async () => {
       const [pur, ret, pay] = await Promise.all([
         db.from("purchases")
-          .select("id, order_no, receipt_no, purchase_date, drying_date, farmer_id, own_sacks_count, routes_sacks_count, bags, dry_sacks_count, farmer:farmers(name)")
+          .select("id, order_no, receipt_no, purchase_date, drying_date, farmer_id, total_sacks_used, dry_sacks_count, farm_name_snapshot, farmer:farmers(name)")
           .order("purchase_date", { ascending: false }).limit(1000),
         db.from("sack_returns")
           .select("id, farmer_id, return_date, sacks_returned, notes, farmer:farmers(name)")
@@ -97,36 +96,30 @@ function SackSummaryPage() {
       if (pay.error) throw pay.error;
 
       const txns: Txn[] = [];
+      // Sacks come only from the processed count captured in Drying & Polishing.
+      const usedSacks = (r: any) => Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0);
       for (const r of (pur.data ?? []) as any[]) {
-        const own = Number(r.own_sacks_count ?? 0);
-        const routes = Number(r.routes_sacks_count ?? 0);
+        const routes = usedSacks(r);
         const ref = r.order_no ?? r.receipt_no ?? null;
-        if (own > 0) {
-          txns.push({
-            id: `own-${r.id}`, date: r.purchase_date, farmer_id: r.farmer_id,
-            farmer: r.farmer?.name ?? "—", type: "Collection (Own Sacks)", reference: ref,
-            own, routes: 0, returned: 0, amount: null, notes: null,
-          });
-        }
         if (routes > 0) {
           txns.push({
             id: `routes-${r.id}`, date: r.drying_date ?? r.purchase_date, farmer_id: r.farmer_id,
-            farmer: r.farmer?.name ?? "—", type: "Drying (Routes Sacks)", reference: ref,
-            own: 0, routes, returned: 0, amount: null, notes: null,
+            farmer: r.farmer?.name ?? "—", type: "Drying (Sacks Used)", reference: ref,
+            routes, returned: 0, amount: null, notes: r.farm_name_snapshot ?? null,
           });
         }
       }
       for (const r of (ret.data ?? []) as any[]) {
         txns.push({
           id: r.id, date: r.return_date, farmer_id: r.farmer_id, farmer: r.farmer?.name ?? "—",
-          type: "Return", reference: null, own: 0, routes: 0, returned: Number(r.sacks_returned ?? 0),
+          type: "Return", reference: null, routes: 0, returned: Number(r.sacks_returned ?? 0),
           amount: null, notes: r.notes ?? null, deletable: "return",
         });
       }
       for (const r of (pay.data ?? []) as any[]) {
         txns.push({
           id: r.id, date: r.payment_date, farmer_id: r.farmer_id, farmer: r.farmer?.name ?? "—",
-          type: "Payment", reference: r.method ?? null, own: 0, routes: 0, returned: 0,
+          type: "Payment", reference: r.method ?? null, routes: 0, returned: 0,
           amount: Number(r.amount ?? 0), notes: r.notes ?? null, deletable: "payment",
         });
       }
@@ -146,8 +139,7 @@ function SackSummaryPage() {
       };
       for (const r of (pur.data ?? []) as any[]) {
         const row = ensure(r.farmer_id, r.farmer?.name ?? "—");
-        row.own_sacks += Number(r.own_sacks_count ?? 0);
-        row.routes_sacks_used += Number(r.routes_sacks_count ?? 0);
+        row.routes_sacks_used += usedSacks(r);
       }
       for (const r of (ret.data ?? []) as any[]) {
         ensure(r.farmer_id, r.farmer?.name ?? "—").returned += Number(r.sacks_returned ?? 0);
@@ -157,8 +149,9 @@ function SackSummaryPage() {
         row.paid_sacks += Number(r.sacks_paid ?? 0);
       }
       const summary = [...map.values()].map((r) => {
-        r.total_sacks = r.own_sacks + r.routes_sacks_used;
-        // Only Routes sacks affect the balance — own sacks are informational.
+        r.total_sacks = r.routes_sacks_used;
+        r.own_sacks = 0;
+        r.sack_cost = r.routes_sacks_used * SACK_RATE;
         r.balance = r.routes_sacks_used - r.returned;
         const billable = Math.max(0, r.balance - r.paid_sacks);
         r.amount_due = billable * SACK_RATE;
@@ -184,7 +177,7 @@ function SackSummaryPage() {
 
   const totals = useMemo(() => ({
     total: filteredSummary.reduce((s, r) => s + r.total_sacks, 0),
-    own: filteredSummary.reduce((s, r) => s + r.own_sacks, 0),
+    cost: filteredSummary.reduce((s, r) => s + r.sack_cost, 0),
     used: filteredSummary.reduce((s, r) => s + r.routes_sacks_used, 0),
     returned: filteredSummary.reduce((s, r) => s + r.returned, 0),
     balance: filteredSummary.reduce((s, r) => s + r.balance, 0),
@@ -284,8 +277,8 @@ function SackSummaryPage() {
             </div>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight">Sack Summary</h1>
             <p className="mt-1.5 text-sm text-muted-foreground max-w-xl">
-              Live sack position per farmer. Own sacks are informational — only Routes sacks affect the
-              balance and are billed at {inr(SACK_RATE)} per sack.
+              Sack counts flow in automatically from Drying &amp; Polishing (Total Number of Sacks Used)
+              and are billed at {inr(SACK_RATE)} per sack.
             </p>
           </div>
           {canWrite && (
@@ -316,8 +309,8 @@ function SackSummaryPage() {
       </Card>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label="Total Sacks" value={String(totals.total)} />
-        <Stat label="Routes Sacks Used" value={String(totals.used)} />
+        <Stat label="Total Sacks Used" value={String(totals.used)} />
+        <Stat label="Total Sack Cost" value={inr(totals.cost)} />
         <Stat label="Sacks Returned" value={String(totals.returned)} />
         <Stat label="Amount Due" value={inr(totals.due)} />
       </div>
@@ -330,7 +323,7 @@ function SackSummaryPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/30 text-left">
               <tr>
-                <H>Farmer</H><H right>Total Sacks</H><H right>Own Sacks</H><H right>Routes Sacks Used</H>
+                <H>Farmer</H><H right>Total Sacks Used</H><H right>Rate / Sack</H><H right>Total Sack Cost</H>
                 <H right>Returned</H><H right>Balance</H><H right>Billed</H><H right>Amount Due</H>
               </tr>
             </thead>
@@ -338,15 +331,15 @@ function SackSummaryPage() {
               {isLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!isLoading && filteredSummary.length === 0 && (
                 <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
-                  No sack activity yet. Sacks flow in automatically from Collection Entry and Drying &amp; Polishing.
+                  No sack activity yet. Sacks flow in automatically from Drying &amp; Polishing.
                 </td></tr>
               )}
               {filteredSummary.map((r) => (
                 <tr key={r.farmer_id} className="hover:bg-muted/30">
                   <td className="px-3 py-3 font-medium">{r.farmer_name}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks}</td>
-                  <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{r.own_sacks}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{r.routes_sacks_used}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{inr(SACK_RATE)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(r.sack_cost)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{r.returned}</td>
                   <td className={`px-3 py-3 text-right tabular-nums font-semibold ${r.balance > 0 ? "text-brand" : ""}`}>{r.balance}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{r.paid_sacks}</td>
@@ -356,9 +349,9 @@ function SackSummaryPage() {
               {filteredSummary.length > 0 && (
                 <tr className="bg-muted/30 font-semibold">
                   <td className="px-3 py-3">Total</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{totals.total}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{totals.own}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.used}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(SACK_RATE)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(totals.cost)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.returned}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.balance}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.paid}</td>
@@ -379,12 +372,12 @@ function SackSummaryPage() {
             <thead className="bg-muted/30 text-left">
               <tr>
                 <H>Date</H><H>Farmer</H><H>Type</H><H>Reference</H>
-                <H right>Own</H><H right>Routes</H><H right>Returned</H><H right>Amount</H><H>Notes</H><H>&nbsp;</H>
+                <H right>Sacks Used</H><H right>Returned</H><H right>Amount</H><H>Notes</H><H>&nbsp;</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {!isLoading && filteredTxns.length === 0 && (
-                <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">No sack movements recorded yet.</td></tr>
+                <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No sack movements recorded yet.</td></tr>
               )}
               {filteredTxns.slice(0, 300).map((t) => (
                 <tr key={`${t.type}-${t.id}`} className="hover:bg-muted/30">
@@ -392,7 +385,6 @@ function SackSummaryPage() {
                   <td className="px-3 py-3 font-medium">{t.farmer}</td>
                   <td className="px-3 py-3 text-xs">{t.type}</td>
                   <td className="px-3 py-3 font-mono text-xs">{t.reference ?? "—"}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{t.own || "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{t.routes || "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{t.returned || "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{t.amount != null ? inr(t.amount) : "—"}</td>
