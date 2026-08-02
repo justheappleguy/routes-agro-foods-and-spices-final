@@ -439,11 +439,12 @@ function PurchaseEntryPage() {
                   </td>
                   <td className="px-4 py-3 font-medium">
                     <div>{r.farmer?.name ?? "—"}</div>
-                    {r.farm?.name && (
+                    {r.farm_name_snapshot && (
                       <div className="text-[11px] text-accent-teal">
-                        {r.farm.name}{r.farm.location ? ` · ${r.farm.location}` : ""}
+                        {r.farm_name_snapshot}{r.farm?.location ? ` · ${r.farm.location}` : ""}
                       </div>
                     )}
+
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums font-semibold">{inr(r.gross_amount)}</td>
