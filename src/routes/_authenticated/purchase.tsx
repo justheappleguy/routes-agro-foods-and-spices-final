@@ -46,22 +46,23 @@ const num = (v: string | number | undefined) => {
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+const DEFAULT_TRANSPORT_RATE = 1;
+
 const emptyForm = {
   purchase_date: todayIso(),
   farm_id: "",
   bags: "",
-  own_sacks_count: "",
-  routes_sacks_count: "",
   raw_qty_kg: "",
   rate: "",
   used_transportation: "no",
-  collection_charge: "",
+  transport_rate: String(DEFAULT_TRANSPORT_RATE),
   payment_status: "pending" as PaymentStatus,
   amount_paid: "",
   additional_charges: "",
   additional_comments: "",
   remarks: "",
 };
+
 
 function PurchaseEntryPage() {
   const qc = useQueryClient();
@@ -96,6 +97,8 @@ function PurchaseEntryPage() {
     },
   });
 
+  // A farmer with zero or one farm is treated as a single default farm — no picker.
+  const multiFarm = farms.length > 1;
   const selectedFarm = useMemo(
     () => farms.find((f) => f.id === form.farm_id) ?? (farms.length === 1 ? farms[0] : null),
     [farms, form.farm_id],
@@ -117,14 +120,16 @@ function PurchaseEntryPage() {
     const rate = num(form.rate);
     const subtotal = qty * rate;
     const extras = num(form.additional_charges);
-    const transport = form.used_transportation === "yes" ? num(form.collection_charge) : 0;
+    const transportRate = num(form.transport_rate);
+    // Transportation Charge = Raw Quantity × Rate per kg
+    const transport = form.used_transportation === "yes" ? qty * transportRate : 0;
     const total = subtotal + extras + transport;
     let paid = 0;
     if (form.payment_status === "paid") paid = total;
     else if (form.payment_status === "partial") paid = Math.min(num(form.amount_paid), total);
     const pending = Math.max(0, total - paid);
-    return { subtotal, extras, transport, total, paid, pending };
-  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges, form.used_transportation, form.collection_charge]);
+    return { subtotal, extras, transportRate, transport, total, paid, pending };
+  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges, form.used_transportation, form.transport_rate]);
 
   useEffect(() => {
     if (form.payment_status === "paid") {
@@ -136,19 +141,20 @@ function PurchaseEntryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.payment_status]);
 
-  // Farm-specific transportation fee auto-loads (still editable).
+  // Farm-specific transportation rate auto-loads (still editable).
   useEffect(() => {
     if (editingId) return;
-    const fee = selectedFarm?.transportation_fee;
-    if (fee != null) setForm((s) => ({ ...s, collection_charge: String(fee) }));
+    const fee = selectedFarm?.transportation_fee ?? DEFAULT_TRANSPORT_RATE;
+    setForm((s) => ({ ...s, transport_rate: String(fee) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFarm?.id]);
+  }, [selectedFarm?.id, farms.length]);
+
 
   const { data: recentEntries = [], isLoading: recentLoading } = useQuery({
     queryKey: ["purchases", "recent"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,own_sacks_count,routes_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,collection_charge,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
+        .select("id,order_no,receipt_no,purchase_date,bags,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
         .order("created_at", { ascending: false }).limit(15);
       if (error) throw error;
       return data as any[];
@@ -160,7 +166,7 @@ function PurchaseEntryPage() {
       if (!farmer) throw new Error("Select a farmer first");
       const qty = num(form.raw_qty_kg);
       if (!qty) throw new Error("Enter Raw Quantity");
-      if (farms.length > 1 && !form.farm_id) throw new Error("Select the farm for this collection");
+      if (multiFarm && !form.farm_id) throw new Error("Select the farm for this collection");
       if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) {
         throw new Error("Please enter remarks for the additional charges.");
       }
@@ -173,10 +179,10 @@ function PurchaseEntryPage() {
         purchase_date: form.purchase_date,
         farmer_id: farmer.id,
         farm_id: form.farm_id || (farms.length === 1 ? farms[0].id : null),
+        // Snapshot so history stays accurate if the farm is renamed later.
+        farm_name_snapshot: multiFarm ? (selectedFarm?.name ?? null) : null,
         product_id: null,
         bags: form.bags ? Number(form.bags) : null,
-        own_sacks_count: form.own_sacks_count ? Number(form.own_sacks_count) : null,
-        routes_sacks_count: form.routes_sacks_count ? Number(form.routes_sacks_count) : null,
         gross_weight: qty,
         net_weight: qty,
         rate: num(form.rate),
@@ -184,7 +190,10 @@ function PurchaseEntryPage() {
         final_amount: calc.total,
         used_transportation: form.used_transportation === "yes",
         collection_charge: calc.transport,
-        transport_fee_per_kg: selectedFarm?.transportation_fee ?? null,
+        transportation_amount: calc.transport,
+        transportation_rate_used: calc.transportRate,
+        transport_fee_per_kg: calc.transportRate,
+
         payment_status: editingId ? form.payment_status : "pending",
         amount_paid: calc.paid,
         pending_amount: calc.pending,
@@ -300,12 +309,11 @@ function PurchaseEntryPage() {
       purchase_date: r.purchase_date,
       farm_id: r.farm_id ?? "",
       bags: r.bags?.toString() ?? "",
-      own_sacks_count: r.own_sacks_count?.toString() ?? "",
-      routes_sacks_count: r.routes_sacks_count?.toString() ?? "",
       raw_qty_kg: r.raw_qty_kg?.toString() ?? "",
       rate: r.rate?.toString() ?? "",
       used_transportation: r.used_transportation ? "yes" : "no",
-      collection_charge: r.collection_charge?.toString() ?? "",
+      transport_rate: (r.transportation_rate_used ?? r.transport_fee_per_kg ?? DEFAULT_TRANSPORT_RATE).toString(),
+
       payment_status: (r.payment_status ?? "pending") as PaymentStatus,
       amount_paid: r.amount_paid?.toString() ?? "",
       additional_charges: r.additional_charges?.toString() ?? "",
@@ -347,7 +355,7 @@ function PurchaseEntryPage() {
       setForm((s) => ({
         ...s,
         rate: s.rate || (f.default_rate_per_kg != null ? String(f.default_rate_per_kg) : ""),
-        collection_charge: s.collection_charge || (f.collection_charge != null ? String(f.collection_charge) : ""),
+        transport_rate: s.transport_rate || String(DEFAULT_TRANSPORT_RATE),
       }));
     }
     setStep("details");
@@ -431,11 +439,12 @@ function PurchaseEntryPage() {
                   </td>
                   <td className="px-4 py-3 font-medium">
                     <div>{r.farmer?.name ?? "—"}</div>
-                    {r.farm?.name && (
+                    {r.farm_name_snapshot && (
                       <div className="text-[11px] text-accent-teal">
-                        {r.farm.name}{r.farm.location ? ` · ${r.farm.location}` : ""}
+                        {r.farm_name_snapshot}{r.farm?.location ? ` · ${r.farm.location}` : ""}
                       </div>
                     )}
+
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums font-semibold">{inr(r.gross_amount)}</td>
@@ -634,19 +643,9 @@ function PurchaseEntryPage() {
                     <Input className="h-11 rounded-xl tabular-nums text-base" type="number" step="0.01" inputMode="decimal"
                       value={form.rate} onChange={(e) => setF("rate", e.target.value)} />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label>Own Sacks</Label>
-                    <Input className="h-11 rounded-xl tabular-nums" type="number" min="0" value={form.own_sacks_count}
-                      onChange={(e) => setF("own_sacks_count", e.target.value)} placeholder="Farmer's own sacks" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Routes Sacks Used</Label>
-                    <Input className="h-11 rounded-xl tabular-nums" type="number" min="0" value={form.routes_sacks_count}
-                      onChange={(e) => setF("routes_sacks_count", e.target.value)} placeholder="Billed at ₹40 / sack" />
-                  </div>
-                  {farms.length > 0 && (
+                  {multiFarm ? (
                     <div className="space-y-1.5">
-                      <Label>Farm{farms.length > 1 && <span className="text-destructive"> *</span>}</Label>
+                      <Label>Farm<span className="text-destructive"> *</span></Label>
                       <Select value={form.farm_id} onValueChange={(v) => setF("farm_id", v)}>
                         <SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Select farm" /></SelectTrigger>
                         <SelectContent>
@@ -655,12 +654,19 @@ function PurchaseEntryPage() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {selectedFarm?.location && (
-                        <p className="text-xs text-accent-teal">Location: {selectedFarm.location}</p>
+                      {selectedFarm && (
+                        <p className="text-xs text-accent-teal">
+                          {selectedFarm.name}{selectedFarm.location ? ` · ${selectedFarm.location}` : ""}
+                        </p>
                       )}
-                      {farms.length > 1 && !form.farm_id && (
+                      {!form.farm_id && (
                         <p className="text-xs text-destructive">This farmer has multiple farms — select one before saving.</p>
                       )}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Label>Farm</Label>
+                      <Input className="h-11 rounded-xl bg-muted/40" readOnly value="Default farm" />
                     </div>
                   )}
                   <div className="space-y-1.5">
@@ -674,13 +680,25 @@ function PurchaseEntryPage() {
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Collection / Delivery Charge (₹)</Label>
+                    <Label>Transportation Rate (₹ / kg)</Label>
                     <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"
                       disabled={form.used_transportation !== "yes"}
-                      value={form.used_transportation === "yes" ? form.collection_charge : ""}
-                      onChange={(e) => setF("collection_charge", e.target.value)}
-                      placeholder={form.used_transportation === "yes" ? "From farmer master" : "Transportation = No"} />
+                      value={form.used_transportation === "yes" ? form.transport_rate : ""}
+                      onChange={(e) => setF("transport_rate", e.target.value)}
+                      placeholder={form.used_transportation === "yes" ? "Auto-loaded from farm" : "Transportation = No"} />
                   </div>
+                  <div className="space-y-1.5">
+                    <Label>Transportation Charge (₹)</Label>
+                    <Input className="h-11 rounded-xl tabular-nums bg-muted/40" readOnly
+                      value={form.used_transportation === "yes" ? calc.transport.toFixed(2) : ""}
+                      placeholder="Raw Qty × Rate" />
+                    {form.used_transportation === "yes" && (
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        {kg(num(form.raw_qty_kg))} × {inr(calc.transportRate)}/kg = {inr(calc.transport)}
+                      </p>
+                    )}
+                  </div>
+
                   <div className="space-y-1.5">
                     <Label>Additional Charges (₹)</Label>
                     <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"

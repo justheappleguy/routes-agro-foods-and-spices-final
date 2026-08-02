@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +35,7 @@ type Row = {
   polishing_time: string | null;
   dry_qty_kg: number | null;
   dry_sacks_count: number | null;
+  total_sacks_used: number | null;
   drying_ratio: number | null;
   dispatch_status: string | null;
   updated_at: string | null;
@@ -68,8 +70,8 @@ function DryingPage() {
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["purchases", "drying"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, drying_ratio, dispatch_status, updated_at, farmer:farmers(name,mobile)")
+      const { data, error } = await db.from("purchases")
+        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, updated_at, farmer:farmers(name,mobile)")
         .order("purchase_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(200);
@@ -110,7 +112,7 @@ function DryingPage() {
       polishing_date: r.polishing_date ?? "",
       polishing_time: r.polishing_time ?? "",
       dry_qty_kg: r.dry_qty_kg?.toString() ?? "",
-      dry_sacks_count: r.dry_sacks_count?.toString() ?? "",
+      dry_sacks_count: (r.total_sacks_used ?? r.dry_sacks_count)?.toString() ?? "",
     });
   };
 
@@ -130,16 +132,18 @@ function DryingPage() {
         polishing_time: form.polishing_time || null,
         dry_qty_kg: form.dry_qty_kg ? Number(form.dry_qty_kg) : null,
         dry_sacks_count: form.dry_sacks_count ? Number(form.dry_sacks_count) : null,
+        total_sacks_used: form.dry_sacks_count ? Number(form.dry_sacks_count) : null,
         drying_ratio: dryingRatio,
         collection_status: "process_completed",
       };
-      const { error } = await supabase.from("purchases").update(payload).eq("id", editing.id);
+      const { error } = await db.from("purchases").update(payload).eq("id", editing.id);
       if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Drying record saved");
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["sacks"] });
       setEditing(null);
     },
     onError: (e: any) => toast.error(e.message),
@@ -254,7 +258,7 @@ function DryingPage() {
             <div className="hidden md:block" />
             <div className="space-y-1.5"><Label>Dry Qty (kg) <span className="text-destructive">*</span></Label>
               <Input type="number" step="0.01" required value={form.dry_qty_kg} onChange={(e) => setF("dry_qty_kg", e.target.value)} aria-invalid={!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0} className={`tabular-nums ${!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0 ? "border-destructive" : ""}`} /></div>
-            <div className="space-y-1.5"><Label>Total Number of Sacks</Label>
+            <div className="space-y-1.5"><Label>Total Number of Sacks Used</Label>
               <Input type="number" min="0" value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Drying Ratio</Label>
               <Input readOnly value={dryingRatio ? dryingRatio.toFixed(2) : ""} placeholder="auto" className="tabular-nums bg-muted/40" /></div>
