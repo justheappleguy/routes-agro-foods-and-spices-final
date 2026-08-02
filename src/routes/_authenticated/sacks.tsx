@@ -130,12 +130,12 @@ function SackSummaryPage() {
         let row = map.get(farmer_id);
         if (!row) {
           row = {
-            farmer_id, farmer_name, total_sacks: 0, own_sacks: 0, routes_sacks_used: 0,
+            farmer_id, farmer_name, total_sacks: 0, own_sacks: 0, routes_sacks_used: 0, sack_cost: 0,
             returned: 0, balance: 0, paid_sacks: 0, amount_due: 0,
           };
           map.set(farmer_id, row);
         }
-        return row;
+        return row as SackSummaryRow;
       };
       for (const r of (pur.data ?? []) as any[]) {
         const row = ensure(r.farmer_id, r.farmer?.name ?? "—");
