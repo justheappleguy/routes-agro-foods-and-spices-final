@@ -35,6 +35,8 @@ type Row = {
   receipt_no: string | null;
   purchase_date: string;
   bags: number | null;
+  total_sacks_used: number | null;
+  farm_name_snapshot: string | null;
   net_weight: number;
   rate: number;
   gross_amount: number;
@@ -100,7 +102,7 @@ function HistoryPage() {
     queryFn: async () => {
       let query = supabase.from("purchases")
         .select(
-          "id, order_no, receipt_no, purchase_date, bags, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
+          "id, order_no, receipt_no, purchase_date, bags, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
           { count: "exact" },
         )
         .order("purchase_date", { ascending: false })
@@ -286,7 +288,7 @@ function HistoryPage() {
         order_no: r.order_no ?? r.receipt_no ?? null,
         date: fmtDate(r.purchase_date),
         farmer: r.farmer?.name ?? "—",
-        bags: r.bags ?? null,
+        bags: r.total_sacks_used ?? null,
         raw_qty_kg: r.raw_qty_kg ?? null,
         dry_qty_kg: r.dry_qty_kg ?? null,
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
@@ -309,7 +311,7 @@ function HistoryPage() {
     if (!data?.rows.length) { toast.error("Nothing to export"); return; }
     const header = [
       "Order #", "Date", "Farmer", "Mobile",
-      "Bags", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
+      "Total Sacks Used", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
       "Transport", "Dryer", "Drying Date", "Polishing Date",
       "Dry Qty (kg)", "Drying Ratio",
       "Collection Status", "Dispatch Status", "Dispatch Type", "Dispatch Date",
@@ -321,7 +323,7 @@ function HistoryPage() {
       return [
         r.order_no ?? r.receipt_no ?? "",
         r.purchase_date, r.farmer?.name ?? "", r.farmer?.mobile ?? "",
-        r.bags ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
+        r.total_sacks_used ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
         r.used_transportation ? "Yes" : "No", r.dryer_no ?? "",
         r.drying_date ?? "", r.polishing_date ?? "", r.dry_qty_kg ?? "", r.drying_ratio ?? "",
         status,
@@ -345,7 +347,7 @@ function HistoryPage() {
       amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0),
       rawQty: rows.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0),
       dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
-      bags: rows.reduce((s, r) => s + Number(r.bags ?? 0), 0),
+      bags: rows.reduce((s, r) => s + Number(r.total_sacks_used ?? 0), 0),
     };
   }, [data?.rows]);
 
@@ -462,7 +464,7 @@ function HistoryPage() {
                 <H>Mobile</H>
                 <H right>Raw Qty</H>
                 <H right>Dry Qty</H>
-                <H right>Total No. of Bags</H>
+                <H right>Total Sacks Used</H>
                 <H right>Total</H>
                 <H>Transport</H>
                 <H>Drying</H>
@@ -502,7 +504,7 @@ function HistoryPage() {
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
 
                     <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
