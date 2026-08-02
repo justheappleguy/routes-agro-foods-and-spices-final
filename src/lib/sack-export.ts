@@ -12,6 +12,7 @@ export type SackSummaryRow = {
   total_sacks: number;
   own_sacks: number;
   routes_sacks_used: number;
+  sack_cost: number;
   returned: number;
   balance: number;
   paid_sacks: number;
@@ -19,19 +20,19 @@ export type SackSummaryRow = {
 };
 
 const HEAD = [
-  "Farmer", "Total Sacks", "Own Sacks", "Routes Sacks Used",
+  "Farmer", "Total Sacks Used", "Rate / Sack (₹)", "Total Sack Cost (₹)",
   "Returned", "Balance", "Billed Sacks", "Amount Due (₹)",
 ];
 
 const body = (rows: SackSummaryRow[]) =>
   rows.map((r) => [
-    r.farmer_name, r.total_sacks, r.own_sacks, r.routes_sacks_used,
+    r.farmer_name, r.routes_sacks_used, SACK_RATE, Number(r.sack_cost.toFixed(2)),
     r.returned, r.balance, r.paid_sacks, Number(r.amount_due.toFixed(2)),
   ]);
 
 const totalsRow = (rows: SackSummaryRow[]) => {
   const s = (k: keyof SackSummaryRow) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
-  return ["Total", s("total_sacks"), s("own_sacks"), s("routes_sacks_used"),
+  return ["Total", s("routes_sacks_used"), SACK_RATE, Number(s("sack_cost").toFixed(2)),
     s("returned"), s("balance"), s("paid_sacks"), Number(s("amount_due").toFixed(2))];
 };
 
