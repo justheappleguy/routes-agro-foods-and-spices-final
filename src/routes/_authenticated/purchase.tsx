@@ -642,19 +642,9 @@ function PurchaseEntryPage() {
                     <Input className="h-11 rounded-xl tabular-nums text-base" type="number" step="0.01" inputMode="decimal"
                       value={form.rate} onChange={(e) => setF("rate", e.target.value)} />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label>Own Sacks</Label>
-                    <Input className="h-11 rounded-xl tabular-nums" type="number" min="0" value={form.own_sacks_count}
-                      onChange={(e) => setF("own_sacks_count", e.target.value)} placeholder="Farmer's own sacks" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Routes Sacks Used</Label>
-                    <Input className="h-11 rounded-xl tabular-nums" type="number" min="0" value={form.routes_sacks_count}
-                      onChange={(e) => setF("routes_sacks_count", e.target.value)} placeholder="Billed at ₹40 / sack" />
-                  </div>
-                  {farms.length > 0 && (
+                  {multiFarm ? (
                     <div className="space-y-1.5">
-                      <Label>Farm{farms.length > 1 && <span className="text-destructive"> *</span>}</Label>
+                      <Label>Farm<span className="text-destructive"> *</span></Label>
                       <Select value={form.farm_id} onValueChange={(v) => setF("farm_id", v)}>
                         <SelectTrigger className="h-11 rounded-xl"><SelectValue placeholder="Select farm" /></SelectTrigger>
                         <SelectContent>
@@ -663,12 +653,19 @@ function PurchaseEntryPage() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {selectedFarm?.location && (
-                        <p className="text-xs text-accent-teal">Location: {selectedFarm.location}</p>
+                      {selectedFarm && (
+                        <p className="text-xs text-accent-teal">
+                          {selectedFarm.name}{selectedFarm.location ? ` · ${selectedFarm.location}` : ""}
+                        </p>
                       )}
-                      {farms.length > 1 && !form.farm_id && (
+                      {!form.farm_id && (
                         <p className="text-xs text-destructive">This farmer has multiple farms — select one before saving.</p>
                       )}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Label>Farm</Label>
+                      <Input className="h-11 rounded-xl bg-muted/40" readOnly value="Default farm" />
                     </div>
                   )}
                   <div className="space-y-1.5">
@@ -682,13 +679,25 @@ function PurchaseEntryPage() {
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Collection / Delivery Charge (₹)</Label>
+                    <Label>Transportation Rate (₹ / kg)</Label>
                     <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"
                       disabled={form.used_transportation !== "yes"}
-                      value={form.used_transportation === "yes" ? form.collection_charge : ""}
-                      onChange={(e) => setF("collection_charge", e.target.value)}
-                      placeholder={form.used_transportation === "yes" ? "From farmer master" : "Transportation = No"} />
+                      value={form.used_transportation === "yes" ? form.transport_rate : ""}
+                      onChange={(e) => setF("transport_rate", e.target.value)}
+                      placeholder={form.used_transportation === "yes" ? "Auto-loaded from farm" : "Transportation = No"} />
                   </div>
+                  <div className="space-y-1.5">
+                    <Label>Transportation Charge (₹)</Label>
+                    <Input className="h-11 rounded-xl tabular-nums bg-muted/40" readOnly
+                      value={form.used_transportation === "yes" ? calc.transport.toFixed(2) : ""}
+                      placeholder="Raw Qty × Rate" />
+                    {form.used_transportation === "yes" && (
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        {kg(num(form.raw_qty_kg))} × {inr(calc.transportRate)}/kg = {inr(calc.transport)}
+                      </p>
+                    )}
+                  </div>
+
                   <div className="space-y-1.5">
                     <Label>Additional Charges (₹)</Label>
                     <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"
