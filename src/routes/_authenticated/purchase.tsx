@@ -166,7 +166,7 @@ function PurchaseEntryPage() {
       if (!farmer) throw new Error("Select a farmer first");
       const qty = num(form.raw_qty_kg);
       if (!qty) throw new Error("Enter Raw Quantity");
-      if (farms.length > 1 && !form.farm_id) throw new Error("Select the farm for this collection");
+      if (multiFarm && !form.farm_id) throw new Error("Select the farm for this collection");
       if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) {
         throw new Error("Please enter remarks for the additional charges.");
       }
@@ -179,10 +179,10 @@ function PurchaseEntryPage() {
         purchase_date: form.purchase_date,
         farmer_id: farmer.id,
         farm_id: form.farm_id || (farms.length === 1 ? farms[0].id : null),
+        // Snapshot so history stays accurate if the farm is renamed later.
+        farm_name_snapshot: multiFarm ? (selectedFarm?.name ?? null) : null,
         product_id: null,
         bags: form.bags ? Number(form.bags) : null,
-        own_sacks_count: form.own_sacks_count ? Number(form.own_sacks_count) : null,
-        routes_sacks_count: form.routes_sacks_count ? Number(form.routes_sacks_count) : null,
         gross_weight: qty,
         net_weight: qty,
         rate: num(form.rate),
@@ -190,7 +190,10 @@ function PurchaseEntryPage() {
         final_amount: calc.total,
         used_transportation: form.used_transportation === "yes",
         collection_charge: calc.transport,
-        transport_fee_per_kg: selectedFarm?.transportation_fee ?? null,
+        transportation_amount: calc.transport,
+        transportation_rate_used: calc.transportRate,
+        transport_fee_per_kg: calc.transportRate,
+
         payment_status: editingId ? form.payment_status : "pending",
         amount_paid: calc.paid,
         pending_amount: calc.pending,
