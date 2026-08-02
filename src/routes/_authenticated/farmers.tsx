@@ -41,15 +41,19 @@ type Farmer = {
   collection_charge: number | null;
 };
 
-type FarmRow = { id?: string; name: string; location: string | null };
+type FarmRow = { id?: string; name: string; location: string | null; transportation_fee: number | null };
 
 type FarmerDraft = Partial<Farmer> & { _farms?: FarmRow[] };
+
+/** Farmers with no explicit farms are treated as a single default farm. */
+export const DEFAULT_TRANSPORT_FEE = 1;
 
 const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
   farm_location: "", address: "", bank_name: "", account_number: "", ifsc_code: "", notes: "",
   default_rate_per_kg: null, collection_charge: null, _farms: [],
 };
+
 
 
 function FarmersPage() {
