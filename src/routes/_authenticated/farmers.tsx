@@ -432,10 +432,8 @@ function FarmerFormDialog({
           <FarmerField label="Farmer Name" name="name" required value={v("name")} onChange={(x) => set("name", x)} />
           <FarmerField label="Mobile" name="mobile" required value={v("mobile")} onChange={(x) => set("mobile", x)} />
           <FarmerField label="WhatsApp Number" name="whatsapp" value={v("whatsapp")} onChange={(x) => set("whatsapp", x)} />
-          
           <FarmerField label="Panchayat" name="panchayat" value={v("panchayat")} onChange={(x) => set("panchayat", x)} />
           <FarmerField label="District" name="district" value={v("district")} onChange={(x) => set("district", x)} />
-          <FarmerField label="Farm Location" name="farm_location" value={v("farm_location")} onChange={(x) => set("farm_location", x)} />
         </div>
         <div className="space-y-1.5">
           <Label>Address</Label>
@@ -453,32 +451,33 @@ function FarmerFormDialog({
               onChange={(e) => onChange({ ...value, default_rate_per_kg: e.target.value === "" ? null : Number(e.target.value) })} />
             <p className="text-[11px] text-muted-foreground">Auto-fills the rate in Collection Entry.</p>
           </div>
-          <div className="space-y-1.5">
-            <Label>Delivery / Collection Charge (₹)</Label>
-            <Input type="number" step="0.01" min="0" value={value.collection_charge ?? ""}
-              onChange={(e) => onChange({ ...value, collection_charge: e.target.value === "" ? null : Number(e.target.value) })} />
-            <p className="text-[11px] text-muted-foreground">Applied only when Transportation = Yes.</p>
-          </div>
         </div>
 
-        <div className="space-y-2">
+        <div className="space-y-2 rounded-xl border border-border/60 p-3">
           <div className="flex items-center justify-between">
-            <Label>Farms</Label>
+            <div>
+              <Label>Farms</Label>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Leave empty for a single farm — the system uses a default farm at ₹{DEFAULT_TRANSPORT_FEE}/kg
+                transportation. Add farms only when this farmer has more than one.
+              </p>
+            </div>
             <Button type="button" variant="outline" size="sm"
-              onClick={() => setFarms([...farms, { name: "", location: "" }])}>
+              onClick={() => setFarms([...farms, { name: "", location: "", transportation_fee: DEFAULT_TRANSPORT_FEE }])}>
               <Plus className="size-3.5 mr-1" />Add Farm
             </Button>
           </div>
-          {farms.length === 0 && (
-            <p className="text-xs text-muted-foreground">No farms added. A farmer can have multiple farms under the same phone number.</p>
-          )}
           <div className="space-y-2">
             {farms.map((f, i) => (
-              <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
+              <div key={i} className="grid grid-cols-[1fr_1fr_130px_auto] gap-2 items-center">
                 <Input placeholder="Farm name" value={f.name}
                   onChange={(e) => setFarms(farms.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
                 <Input placeholder="Location" value={f.location ?? ""}
                   onChange={(e) => setFarms(farms.map((x, j) => j === i ? { ...x, location: e.target.value } : x))} />
+                <Input type="number" step="0.01" min="0" placeholder="₹ / kg"
+                  value={f.transportation_fee ?? ""}
+                  onChange={(e) => setFarms(farms.map((x, j) => j === i
+                    ? { ...x, transportation_fee: e.target.value === "" ? null : Number(e.target.value) } : x))} />
                 <Button type="button" variant="ghost" size="icon" className="text-destructive"
                   onClick={() => setFarms(farms.filter((_, j) => j !== i))}>
                   <Trash2 className="size-4" />
@@ -487,6 +486,7 @@ function FarmerFormDialog({
             ))}
           </div>
         </div>
+
 
         <div className="space-y-1.5">
           <Label>Notes</Label>
