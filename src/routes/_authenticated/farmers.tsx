@@ -160,8 +160,10 @@ function FarmersPage() {
   const openEdit = async (f: Farmer) => {
     setEditing({ ...f, _farms: [] });
     setDialogOpen(true);
-    const { data } = await supabase.from("farms").select("id, name, location").eq("farmer_id", f.id).order("name");
+    const { data } = await (supabase.from("farms") as any)
+      .select("id, name, location, transportation_fee").eq("farmer_id", f.id).order("name");
     setEditing({ ...f, _farms: (data ?? []) as FarmRow[] });
+
   };
 
   return (
