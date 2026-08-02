@@ -97,6 +97,8 @@ function PurchaseEntryPage() {
     },
   });
 
+  // A farmer with zero or one farm is treated as a single default farm — no picker.
+  const multiFarm = farms.length > 1;
   const selectedFarm = useMemo(
     () => farms.find((f) => f.id === form.farm_id) ?? (farms.length === 1 ? farms[0] : null),
     [farms, form.farm_id],
@@ -118,14 +120,16 @@ function PurchaseEntryPage() {
     const rate = num(form.rate);
     const subtotal = qty * rate;
     const extras = num(form.additional_charges);
-    const transport = form.used_transportation === "yes" ? num(form.collection_charge) : 0;
+    const transportRate = num(form.transport_rate);
+    // Transportation Charge = Raw Quantity × Rate per kg
+    const transport = form.used_transportation === "yes" ? qty * transportRate : 0;
     const total = subtotal + extras + transport;
     let paid = 0;
     if (form.payment_status === "paid") paid = total;
     else if (form.payment_status === "partial") paid = Math.min(num(form.amount_paid), total);
     const pending = Math.max(0, total - paid);
-    return { subtotal, extras, transport, total, paid, pending };
-  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges, form.used_transportation, form.collection_charge]);
+    return { subtotal, extras, transportRate, transport, total, paid, pending };
+  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges, form.used_transportation, form.transport_rate]);
 
   useEffect(() => {
     if (form.payment_status === "paid") {
@@ -137,13 +141,14 @@ function PurchaseEntryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.payment_status]);
 
-  // Farm-specific transportation fee auto-loads (still editable).
+  // Farm-specific transportation rate auto-loads (still editable).
   useEffect(() => {
     if (editingId) return;
-    const fee = selectedFarm?.transportation_fee;
-    if (fee != null) setForm((s) => ({ ...s, collection_charge: String(fee) }));
+    const fee = selectedFarm?.transportation_fee ?? DEFAULT_TRANSPORT_RATE;
+    setForm((s) => ({ ...s, transport_rate: String(fee) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFarm?.id]);
+  }, [selectedFarm?.id, farms.length]);
+
 
   const { data: recentEntries = [], isLoading: recentLoading } = useQuery({
     queryKey: ["purchases", "recent"],
