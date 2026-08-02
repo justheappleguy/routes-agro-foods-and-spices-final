@@ -116,19 +116,23 @@ function FarmersPage() {
         if (error) throw error;
       }
       for (const f of named) {
+        const fields: any = {
+          name: f.name.trim(),
+          location: f.location || null,
+          transportation_fee: f.transportation_fee == null ? DEFAULT_TRANSPORT_FEE : Number(f.transportation_fee),
+        };
         if (f.id) {
-          const { error } = await supabase.from("farms")
-            .update({ name: f.name.trim(), location: f.location || null }).eq("id", f.id);
+          const { error } = await (supabase.from("farms") as any).update(fields).eq("id", f.id);
           if (error) throw error;
         } else {
-          const { error } = await supabase.from("farms")
-            .insert({ farmer_id: farmerId!, name: f.name.trim(), location: f.location || null });
+          const { error } = await (supabase.from("farms") as any).insert({ farmer_id: farmerId!, ...fields });
           if (error) throw error;
         }
       }
     },
     onSuccess: () => {
       toast.success("Farmer saved");
+
       qc.invalidateQueries({ queryKey: ["farmers"] });
       qc.invalidateQueries({ queryKey: ["farms"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
