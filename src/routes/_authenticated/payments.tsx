@@ -46,6 +46,7 @@ type Receivable = {
   pending: number;
   status: PaymentStatus;
   reference: string | null;
+  weight?: number;
 };
 
 type PaymentRow = {
