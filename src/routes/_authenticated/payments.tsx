@@ -611,11 +611,43 @@ function PaymentsPage() {
         </div>
       </div>
 
+      {/* Financial dashboard */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <KPI label="Total Billed" value={inr(totals.total)} icon={IndianRupee} tone="text-brand" />
-        <KPI label="Collected" value={inr(totals.paid)} icon={ArrowDownCircle} tone="text-emerald-600 dark:text-emerald-400" />
-        <KPI label="Pending" value={inr(totals.pending)} icon={ArrowUpCircle} tone="text-rose-600 dark:text-rose-400" />
+        <KPI label={farmerSummary ? `${farmerSummary.name} — Total Payable` : "Overall Total Payable"}
+          value={inr(overall.payable)} icon={IndianRupee} tone="text-brand" />
+        <KPI label="Total Paid" value={inr(overall.paid)} icon={ArrowDownCircle} tone="text-emerald-600 dark:text-emerald-400" />
+        <KPI label="Total Pending" value={inr(overall.pending)} icon={ArrowUpCircle} tone="text-rose-600 dark:text-rose-400" />
       </div>
+
+      {farmerSummary && (
+        <Card className="border-brand/30">
+          <CardHeader><CardTitle className="text-base">Farmer Summary — {farmerSummary.name}</CardTitle></CardHeader>
+          <CardContent className="grid grid-cols-2 md:grid-cols-6 gap-4 text-sm">
+            <Stat label="Total Purchase" value={inr(farmerSummary.purchases)} />
+            <Stat label="Total Paid" value={inr(farmerSummary.paid)} tone="text-emerald-600 dark:text-emerald-400" />
+            <Stat label="Pending Balance" value={inr(farmerSummary.pending)} tone="text-rose-600 dark:text-rose-400" />
+            <Stat label="No. of Payments" value={String(farmerSummary.paymentsCount)} />
+            <Stat label="Last Payment" value={farmerSummary.lastPaymentDate ? fmtDate(farmerSummary.lastPaymentDate) : "—"} />
+            <Stat label="Collection Weight" value={`${farmerSummary.weight.toFixed(2)} kg`} />
+          </CardContent>
+        </Card>
+      )}
+
+      {monthly && (
+        <Card className="border-amber-500/30">
+          <CardHeader>
+            <CardTitle className="text-base">Monthly Statement — {monthly.label}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
+            <Stat label={`Opening Balance (till ${monthly.prevLabel})`} value={inr(monthly.opening)} tone="text-amber-600 dark:text-amber-400" />
+            <Stat label="Purchases This Month" value={inr(monthly.purchases)} />
+            <Stat label="Payments This Month" value={inr(monthly.payments)} tone="text-emerald-600 dark:text-emerald-400" />
+            <Stat label="Pending This Month" value={inr(monthly.pending)} tone="text-rose-600 dark:text-rose-400" />
+            <Stat label="Closing Balance" value={inr(monthly.closing)} tone="text-rose-600 dark:text-rose-400" />
+          </CardContent>
+        </Card>
+      )}
+
 
       <Card>
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-5 gap-3">
