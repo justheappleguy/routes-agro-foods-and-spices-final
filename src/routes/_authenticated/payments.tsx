@@ -99,6 +99,9 @@ function PaymentsPage() {
 
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [farmerFilter, setFarmerFilter] = useState<string>("all");
+  const [monthFilter, setMonthFilter] = useState<string>("all");
+  const [yearFilter, setYearFilter] = useState<string>(String(new Date().getFullYear()));
   const [sortBy, setSortBy] = useState<string>("date_desc");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -110,6 +113,11 @@ function PaymentsPage() {
     return next;
   });
 
+  // Live updates: any change in the source tables refreshes every derived figure.
+  useRealtimeInvalidate(
+    ["purchases", "payments", "sorting", "warehousing"],
+    [["receivables"], ["payments"], ["dashboard"]],
+  );
 
   const { data: farmers = [] } = useQuery({
     queryKey: ["farmers", "min"],
@@ -125,14 +133,14 @@ function PaymentsPage() {
     queryFn: async () => {
       const [pur, sor, wh] = await Promise.all([
         supabase.from("purchases")
-          .select("id,purchase_date,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,farmer:farmers(name)")
-          .order("purchase_date", { ascending: false }).limit(500),
+          .select("id,purchase_date,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,raw_qty_kg,net_weight,farmer:farmers(name)")
+          .order("purchase_date", { ascending: false }).limit(2000),
         supabase.from("sorting")
           .select("id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes")
-          .order("sort_date", { ascending: false }).limit(500),
+          .order("sort_date", { ascending: false }).limit(2000),
         supabase.from("warehousing")
           .select("id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status")
-          .order("entry_date", { ascending: false }).limit(500),
+          .order("entry_date", { ascending: false }).limit(2000),
       ]);
       if (pur.error) throw pur.error;
       if (sor.error) throw sor.error;
@@ -148,6 +156,7 @@ function PaymentsPage() {
         pending: Number(r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0))),
         status: (r.payment_status ?? "pending") as PaymentStatus,
         reference: r.receipt_no ?? null,
+        weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0),
       }));
       const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
         source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
@@ -160,6 +169,7 @@ function PaymentsPage() {
         pending: Number(r.pending_amount ?? Math.max(0, Number(r.amount ?? 0) - Number(r.amount_paid ?? 0))),
         status: (r.payment_status ?? "pending") as PaymentStatus,
         reference: r.receipt_no ?? null,
+        weight: 0,
       }));
       const warehouses: Receivable[] = (wh.data ?? []).map((r: any) => {
         const total = Number(r.total_amount ?? r.warehouse_charge ?? 0);
@@ -175,6 +185,7 @@ function PaymentsPage() {
           pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
           status: (r.payment_status ?? "pending") as PaymentStatus,
           reference: r.reference_no ?? null,
+          weight: 0,
         };
       });
       return [...purchases, ...sortings, ...warehouses];
@@ -192,11 +203,65 @@ function PaymentsPage() {
     },
   });
 
+  // Lightweight aggregate feed for month / farmer maths (no joins, no extra columns).
+  const { data: paymentFacts = [] } = useQuery({
+    queryKey: ["payments", "facts"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("payments")
+        .select("id,payment_date,amount,direction,farmer_id,party_name")
+        .order("payment_date", { ascending: false }).limit(5000);
+      if (error) throw error;
+      return (data ?? []) as unknown as {
+        id: string; payment_date: string; amount: number;
+        direction: "in" | "out"; farmer_id: string | null; party_name: string | null;
+      }[];
+    },
+  });
+
+  const selectedFarmer = useMemo(
+    () => farmers.find((f) => f.id === farmerFilter) ?? null,
+    [farmers, farmerFilter],
+  );
+
+  const matchesFarmer = useMemo(() => {
+    if (farmerFilter === "all" || !selectedFarmer) return () => true;
+    const name = selectedFarmer.name.trim().toLowerCase();
+    return (r: { farmer_id: string | null; party: string }) =>
+      r.farmer_id === selectedFarmer.id || r.party.trim().toLowerCase() === name;
+  }, [farmerFilter, selectedFarmer]);
+
+  const period = useMemo(() => {
+    if (monthFilter === "all") return null;
+    const y = Number(yearFilter);
+    const m = Number(monthFilter);
+    const start = `${y}-${String(m).padStart(2, "0")}-01`;
+    const endDate = new Date(y, m, 0);
+    const end = `${y}-${String(m).padStart(2, "0")}-${String(endDate.getDate()).padStart(2, "0")}`;
+    const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
+    const prevLabel = new Date(y, m - 2, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
+    return { start, end, label, prevLabel };
+  }, [monthFilter, yearFilter]);
+
+  // Farmer-scoped universe (all time), used by summaries and opening balances.
+  const scopedReceivables = useMemo(
+    () => receivables.filter((r) => matchesFarmer(r)),
+    [receivables, matchesFarmer],
+  );
+
+  const scopedPayments = useMemo(() => {
+    if (farmerFilter === "all" || !selectedFarmer) return paymentFacts;
+    const name = selectedFarmer.name.trim().toLowerCase();
+    return paymentFacts.filter(
+      (p) => p.farmer_id === selectedFarmer.id || (p.party_name ?? "").trim().toLowerCase() === name,
+    );
+  }, [paymentFacts, farmerFilter, selectedFarmer]);
+
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    let list = receivables.filter((r) => {
+    const list = scopedReceivables.filter((r) => {
       if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
       if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (period && !(r.date >= period.start && r.date <= period.end)) return false;
       if (s && !(r.party.toLowerCase().includes(s) || (r.reference ?? "").toLowerCase().includes(s))) return false;
       return true;
     });
@@ -208,13 +273,59 @@ function PaymentsPage() {
       case "paid_desc": list.sort((a, b) => b.paid - a.paid); break;
     }
     return list;
-  }, [receivables, sourceFilter, statusFilter, q, sortBy]);
+  }, [scopedReceivables, sourceFilter, statusFilter, q, sortBy, period]);
 
   const totals = useMemo(() => ({
     total: filtered.reduce((s, r) => s + r.total, 0),
     paid: filtered.reduce((s, r) => s + r.paid, 0),
     pending: filtered.reduce((s, r) => s + r.pending, 0),
   }), [filtered]);
+
+  // Overall (unfiltered by source/status/search) financial dashboard.
+  const overall = useMemo(() => {
+    const payable = scopedReceivables.reduce((s, r) => s + r.total, 0);
+    const paid = scopedReceivables.reduce((s, r) => s + r.paid, 0);
+    return { payable, paid, pending: Math.max(0, payable - paid) };
+  }, [scopedReceivables]);
+
+  const farmerSummary = useMemo(() => {
+    if (farmerFilter === "all" || !selectedFarmer) return null;
+    const out = scopedPayments.filter((p) => p.direction === "out");
+    const dates = out.map((p) => p.payment_date).sort();
+    return {
+      name: selectedFarmer.name,
+      purchases: scopedReceivables.reduce((s, r) => s + r.total, 0),
+      paid: scopedReceivables.reduce((s, r) => s + r.paid, 0),
+      pending: scopedReceivables.reduce((s, r) => s + r.pending, 0),
+      paymentsCount: out.length,
+      lastPaymentDate: dates.length ? dates[dates.length - 1] : null,
+      weight: scopedReceivables.reduce((s, r) => s + (r.weight ?? 0), 0),
+    };
+  }, [farmerFilter, selectedFarmer, scopedReceivables, scopedPayments]);
+
+  // Month-based reporting: opening (carried forward) → closing balance.
+  const monthly = useMemo(() => {
+    if (!period) return null;
+    const before = scopedReceivables.filter((r) => r.date < period.start);
+    const openingBilled = before.reduce((s, r) => s + r.total, 0);
+    const openingPaid = before.reduce((s, r) => s + r.paid, 0);
+    const opening = Math.max(0, openingBilled - openingPaid);
+    const inMonth = scopedReceivables.filter((r) => r.date >= period.start && r.date <= period.end);
+    const purchases = inMonth.reduce((s, r) => s + r.total, 0);
+    const payments = scopedPayments
+      .filter((p) => p.direction === "out" && p.payment_date >= period.start && p.payment_date <= period.end)
+      .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+    return {
+      opening,
+      purchases,
+      payments,
+      pending: inMonth.reduce((s, r) => s + r.pending, 0),
+      closing: opening + purchases - payments,
+      label: period.label,
+      prevLabel: period.prevLabel,
+    };
+  }, [period, scopedReceivables, scopedPayments]);
+
 
   const sendReminders = () => {
     const chosen = filtered.filter((r) => selected.has(rowKey(r)) && r.pending > 0);
