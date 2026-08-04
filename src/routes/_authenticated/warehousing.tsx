@@ -22,6 +22,8 @@ import { inr, kg, fmtDate } from "@/lib/format";
 import { openWhatsApp, warehouseMessage } from "@/lib/whatsapp";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { ConfirmSave } from "@/components/ui/confirm-save";
+import { AutoGodown } from "@/components/godown/AutoGodown";
+
 
 export const Route = createFileRoute("/_authenticated/warehousing")({
   component: WarehousingPage,
@@ -273,16 +275,26 @@ function WarehousingPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-            <Warehouse className="size-6 text-primary" /> Warehousing
+            <Warehouse className="size-6 text-primary" /> Godown
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">Track commodities in storage and daily charges.</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Godown records are generated automatically from processed collections. Manual entries stay available below.
+          </p>
         </div>
         {canWrite && (
           <Button onClick={() => { setForm({ ...empty }); setOpen(true); }}>
-            <Plus className="size-4 mr-1" /> New Entry
+            <Plus className="size-4 mr-1" /> New Manual Entry
           </Button>
         )}
       </div>
+
+      <AutoGodown />
+
+      <div className="pt-2 border-t">
+        <h2 className="text-lg font-semibold tracking-tight mt-4">Manual Godown Entries</h2>
+      </div>
+
+
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <SummaryCard icon={Package} label="Active Stock" value={kg(summary.totalStock)} />

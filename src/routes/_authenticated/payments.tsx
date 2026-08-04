@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,7 @@ export const Route = createFileRoute("/_authenticated/payments")({
 type Farmer = { id: string; name: string; mobile: string };
 
 type Receivable = {
-  source: "collection" | "drying" | "sorting" | "grading" | "warehouse";
+  source: "collection" | "drying" | "sorting" | "grading" | "warehouse" | "godown";
   id: string;
   date: string;
   party: string;
@@ -102,8 +103,9 @@ function PaymentsPage() {
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [farmerFilter, setFarmerFilter] = useState<string>("all");
-  const [monthFilter, setMonthFilter] = useState<string>("all");
-  const [yearFilter, setYearFilter] = useState<string>(String(new Date().getFullYear()));
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
+
   const [sortBy, setSortBy] = useState<string>("date_desc");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -190,7 +192,29 @@ function PaymentsPage() {
           weight: 0,
         };
       });
-      return [...purchases, ...sortings, ...warehouses];
+      // Automatic godown records (released lots carry the final storage charge).
+      const lotRes = await db.from("warehouse_lots")
+        .select("id,release_date,last_collection_date,farmer_id,farmer_name,final_charge,amount_received,pending_amount,payment_status,total_weight,status")
+        .eq("status", "released");
+      const godown: Receivable[] = (lotRes.data ?? []).map((r: any) => {
+        const total = Number(r.final_charge ?? 0);
+        const paid = Number(r.amount_received ?? 0);
+        return {
+          source: "godown" as const,
+          id: r.id,
+          date: r.release_date ?? r.last_collection_date,
+          party: r.farmer_name,
+          farmer_id: r.farmer_id ?? null,
+          total,
+          paid,
+          pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
+          status: (r.payment_status ?? "pending") as PaymentStatus,
+          reference: null,
+          weight: Number(r.total_weight ?? 0),
+        };
+      });
+      return [...purchases, ...sortings, ...warehouses, ...godown];
+
     },
   });
 
@@ -233,16 +257,13 @@ function PaymentsPage() {
   }, [farmerFilter, selectedFarmer]);
 
   const period = useMemo(() => {
-    if (monthFilter === "all") return null;
-    const y = Number(yearFilter);
-    const m = Number(monthFilter);
-    const start = `${y}-${String(m).padStart(2, "0")}-01`;
-    const endDate = new Date(y, m, 0);
-    const end = `${y}-${String(m).padStart(2, "0")}-${String(endDate.getDate()).padStart(2, "0")}`;
-    const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
-    const prevLabel = new Date(y, m - 2, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
-    return { start, end, label, prevLabel };
-  }, [monthFilter, yearFilter]);
+    if (!fromDate && !toDate) return null;
+    const start = fromDate || "0000-01-01";
+    const end = toDate || "9999-12-31";
+    const label = `${fromDate ? fmtDate(fromDate) : "Beginning"} – ${toDate ? fmtDate(toDate) : "Today"}`;
+    return { start, end, label, prevLabel: `Before ${fromDate ? fmtDate(fromDate) : "start"}` };
+  }, [fromDate, toDate]);
+
 
   // Farmer-scoped universe (all time), used by summaries and opening balances.
   const scopedReceivables = useMemo(
@@ -402,11 +423,13 @@ function PaymentsPage() {
       const newPending = Math.max(0, payTarget.total - newPaid);
       const newStatus: PaymentStatus = newPending <= 0 ? "paid" : "partial";
 
-      const table = payTarget.source === "warehouse"
+      const table = payTarget.source === "godown"
+        ? "warehouse_lots"
+        : payTarget.source === "warehouse"
         ? "warehousing"
         : (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "purchases";
-      const paidField = payTarget.source === "warehouse" ? "amount_received" : "amount_paid";
-      const upd = await supabase.from(table)
+      const paidField = (payTarget.source === "warehouse" || payTarget.source === "godown") ? "amount_received" : "amount_paid";
+      const upd = await db.from(table)
         .update({ [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus } as any)
         .eq("id", payTarget.id);
       if (upd.error) throw upd.error;
@@ -469,11 +492,13 @@ function PaymentsPage() {
       for (const r of bulkSelected) {
         const capped = r.pending;
         const newPaid = r.paid + capped;
-        const table = r.source === "warehouse"
+        const table = r.source === "godown"
+          ? "warehouse_lots"
+          : r.source === "warehouse"
           ? "warehousing"
           : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
-        const paidField = r.source === "warehouse" ? "amount_received" : "amount_paid";
-        const upd = await supabase.from(table)
+        const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
+        const upd = await db.from(table)
           .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
           .eq("id", r.id);
         if (upd.error) throw upd.error;
@@ -662,30 +687,14 @@ function PaymentsPage() {
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label>Month</Label>
-            <Select value={monthFilter} onValueChange={setMonthFilter}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All months</SelectItem>
-                {Array.from({ length: 12 }, (_, i) => (
-                  <SelectItem key={i + 1} value={String(i + 1)}>
-                    {new Date(2000, i, 1).toLocaleString("en-IN", { month: "long" })}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label>From Date</Label>
+            <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label>Year</Label>
-            <Select value={yearFilter} onValueChange={setYearFilter}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {Array.from({ length: 7 }, (_, i) => String(new Date().getFullYear() - 4 + i)).map((y) => (
-                  <SelectItem key={y} value={y}>{y}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label>To Date</Label>
+            <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
           </div>
+
           <div className="space-y-1.5">
 
             <Label>Source</Label>
@@ -697,7 +706,8 @@ function PaymentsPage() {
                 <SelectItem value="drying">Drying</SelectItem>
                 <SelectItem value="sorting">Sorting</SelectItem>
                 <SelectItem value="grading">Grading</SelectItem>
-                <SelectItem value="warehouse">Warehouse</SelectItem>
+                <SelectItem value="warehouse">Godown (Manual)</SelectItem>
+                <SelectItem value="godown">Godown (Auto)</SelectItem>
               </SelectContent>
             </Select>
           </div>
