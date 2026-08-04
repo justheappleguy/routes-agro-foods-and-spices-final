@@ -438,9 +438,10 @@ function PaymentsPage() {
     }
     const asOf = fmtDate(new Date());
     const serviceOf = (source: string) =>
-      source === "collection" || source === "drying" ? "Cardamom Drying"
+      source === "collection" || source === "drying" ? "Cardamom Collection"
         : source === "sorting" ? "Cardamom Sorting"
         : source === "grading" ? "Cardamom Grading"
+        : source === "sack" ? "Sack Charges"
         : "Cardamom Warehousing";
     const list = [...groups.values()];
 
@@ -531,7 +532,7 @@ function PaymentsPage() {
         amount: capped,
         method: payMethod || null,
         reference_no: payRef || payTarget.reference || null,
-        notes: payNotes || `Payment against ${payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`,
+        notes: payNotes || `Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`,
         created_by: user?.id ?? null,
       });
       if (ins.error) throw ins.error;
@@ -542,6 +543,7 @@ function PaymentsPage() {
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["sorting"] });
+      qc.invalidateQueries({ queryKey: ["sacks"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setPayOpen(false);
     },
@@ -613,7 +615,7 @@ function PaymentsPage() {
           amount: capped,
           method: bulkMethod || null,
           reference_no: bulkRef || r.reference || null,
-          notes: bulkNotes || `Bulk payment against ${r.source} #${r.reference ?? r.id.slice(0, 8)}`,
+          notes: bulkNotes || `Bulk payment against ${SOURCE_LABEL[r.source] ?? r.source} #${r.reference ?? r.id.slice(0, 8)}`,
           created_by: user?.id ?? null,
         });
         if (ins.error) throw ins.error;
@@ -625,6 +627,7 @@ function PaymentsPage() {
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["sorting"] });
+      qc.invalidateQueries({ queryKey: ["sacks"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setBulkOpen(false);
       setSelected(new Set());
@@ -694,9 +697,9 @@ function PaymentsPage() {
   const exportCsv = () => {
     const rows = filtered;
     if (!rows.length && !ledgerRows.length) { toast.error("Nothing to export"); return; }
-    const recHeader = ["Section","Source","Date","Party","Receipt","Total","Paid","Pending","Status"];
+    const recHeader = ["Section","Source","Date","Party","Farm","Receipt","Total","Paid","Pending","Status"];
     const recLines = rows.map((r) => [
-      "Receivable", r.source, r.date, r.party, r.reference ?? "", r.total, r.paid, r.pending, r.status,
+      "Receivable", SOURCE_LABEL[r.source] ?? r.source, r.date, r.party, r.farm ?? "", r.reference ?? "", r.total, r.paid, r.pending, r.status,
     ]);
     const ledHeader = ["Section","Date","Kind","Direction","Party","Method","Reference","Amount","Notes"];
     const ledLines = ledgerRows.map((r) => [
@@ -722,7 +725,7 @@ function PaymentsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Payments</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Auto-loaded receivables from Collections, Drying &amp; Sorting. Record partial or full payments.
+            Auto-loaded receivables from Collections, Sorting, Godown and Sack Charges. Record partial or full payments.
           </p>
         </div>
         <div className="flex gap-2">
@@ -804,7 +807,7 @@ function PaymentsPage() {
               <SelectContent>
                 <SelectItem value="all">All sources</SelectItem>
                 <SelectItem value="collection">Collection</SelectItem>
-                <SelectItem value="drying">Drying</SelectItem>
+                <SelectItem value="sack">Sack Charges</SelectItem>
                 <SelectItem value="sorting">Sorting</SelectItem>
                 <SelectItem value="grading">Grading</SelectItem>
                 <SelectItem value="warehouse">Godown (Manual)</SelectItem>
@@ -913,11 +916,14 @@ function PaymentsPage() {
                       aria-label="Select row"
                     />
                   </td>
-                  <td className="px-3 py-3 capitalize">
-                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{r.source}</span>
+                  <td className="px-3 py-3">
+                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{SOURCE_LABEL[r.source] ?? r.source}</span>
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">{fmtDate(r.date)}</td>
-                  <td className="px-3 py-3 font-medium">{r.party}</td>
+                  <td className="px-3 py-3 font-medium">
+                    <div>{r.party}</div>
+                    {r.farm && <div className="text-[11px] font-normal text-muted-foreground">{r.farm}</div>}
+                  </td>
                   <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.reference ?? "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.total)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(r.paid)}</td>
