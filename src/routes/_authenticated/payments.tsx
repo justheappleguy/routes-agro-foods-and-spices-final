@@ -660,30 +660,14 @@ function PaymentsPage() {
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label>Month</Label>
-            <Select value={monthFilter} onValueChange={setMonthFilter}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All months</SelectItem>
-                {Array.from({ length: 12 }, (_, i) => (
-                  <SelectItem key={i + 1} value={String(i + 1)}>
-                    {new Date(2000, i, 1).toLocaleString("en-IN", { month: "long" })}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label>From Date</Label>
+            <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label>Year</Label>
-            <Select value={yearFilter} onValueChange={setYearFilter}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {Array.from({ length: 7 }, (_, i) => String(new Date().getFullYear() - 4 + i)).map((y) => (
-                  <SelectItem key={y} value={y}>{y}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label>To Date</Label>
+            <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
           </div>
+
           <div className="space-y-1.5">
 
             <Label>Source</Label>
