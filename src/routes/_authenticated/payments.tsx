@@ -37,10 +37,11 @@ export const Route = createFileRoute("/_authenticated/payments")({
 type Farmer = { id: string; name: string; mobile: string };
 
 type Receivable = {
-  source: "collection" | "drying" | "sorting" | "grading" | "warehouse" | "godown";
+  source: "collection" | "drying" | "sorting" | "grading" | "warehouse" | "godown" | "sack";
   id: string;
   date: string;
   party: string;
+  farm?: string | null;
   farmer_id: string | null;
   total: number;
   paid: number;
@@ -48,6 +49,16 @@ type Receivable = {
   status: PaymentStatus;
   reference: string | null;
   weight?: number;
+};
+
+export const SOURCE_LABEL: Record<string, string> = {
+  collection: "Collection",
+  drying: "Collection",
+  sorting: "Sorting",
+  grading: "Grading",
+  warehouse: "Godown (Manual)",
+  godown: "Godown (Auto)",
+  sack: "Sack Charges",
 };
 
 type PaymentRow = {
