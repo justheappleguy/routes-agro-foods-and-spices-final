@@ -191,7 +191,29 @@ function PaymentsPage() {
           weight: 0,
         };
       });
-      return [...purchases, ...sortings, ...warehouses];
+      // Automatic godown records (released lots carry the final storage charge).
+      const lotRes = await db.from("warehouse_lots")
+        .select("id,release_date,last_collection_date,farmer_id,farmer_name,final_charge,amount_received,pending_amount,payment_status,total_weight,status")
+        .eq("status", "released");
+      const godown: Receivable[] = (lotRes.data ?? []).map((r: any) => {
+        const total = Number(r.final_charge ?? 0);
+        const paid = Number(r.amount_received ?? 0);
+        return {
+          source: "godown" as const,
+          id: r.id,
+          date: r.release_date ?? r.last_collection_date,
+          party: r.farmer_name,
+          farmer_id: r.farmer_id ?? null,
+          total,
+          paid,
+          pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
+          status: (r.payment_status ?? "pending") as PaymentStatus,
+          reference: null,
+          weight: Number(r.total_weight ?? 0),
+        };
+      });
+      return [...purchases, ...sortings, ...warehouses, ...godown];
+
     },
   });
 
