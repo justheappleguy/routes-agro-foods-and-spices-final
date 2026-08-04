@@ -234,16 +234,13 @@ function PaymentsPage() {
   }, [farmerFilter, selectedFarmer]);
 
   const period = useMemo(() => {
-    if (monthFilter === "all") return null;
-    const y = Number(yearFilter);
-    const m = Number(monthFilter);
-    const start = `${y}-${String(m).padStart(2, "0")}-01`;
-    const endDate = new Date(y, m, 0);
-    const end = `${y}-${String(m).padStart(2, "0")}-${String(endDate.getDate()).padStart(2, "0")}`;
-    const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
-    const prevLabel = new Date(y, m - 2, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
-    return { start, end, label, prevLabel };
-  }, [monthFilter, yearFilter]);
+    if (!fromDate && !toDate) return null;
+    const start = fromDate || "0000-01-01";
+    const end = toDate || "9999-12-31";
+    const label = `${fromDate ? fmtDate(fromDate) : "Beginning"} – ${toDate ? fmtDate(toDate) : "Today"}`;
+    return { start, end, label, prevLabel: `Before ${fromDate ? fmtDate(fromDate) : "start"}` };
+  }, [fromDate, toDate]);
+
 
   // Farmer-scoped universe (all time), used by summaries and opening balances.
   const scopedReceivables = useMemo(
