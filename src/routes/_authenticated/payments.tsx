@@ -148,7 +148,7 @@ function PaymentsPage() {
     queryFn: async () => {
       const [pur, sor, wh] = await Promise.all([
         supabase.from("purchases")
-          .select("id,purchase_date,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,raw_qty_kg,net_weight,farmer:farmers(name)")
+          .select("id,purchase_date,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,farm:farms(name),farmer:farmers(name)")
           .order("purchase_date", { ascending: false }).limit(2000),
         supabase.from("sorting")
           .select("id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes")
@@ -161,10 +161,11 @@ function PaymentsPage() {
       if (sor.error) throw sor.error;
       if (wh.error) throw wh.error;
       const purchases: Receivable[] = (pur.data ?? []).map((r: any) => ({
-        source: r.dry_qty_kg != null ? "drying" : "collection",
+        source: "collection" as const,
         id: r.id,
         date: r.purchase_date,
         party: r.farmer?.name ?? "—",
+        farm: r.farm_name_snapshot ?? r.farm?.name ?? null,
         farmer_id: r.farmer_id ?? null,
         total: Number(r.gross_amount ?? 0),
         paid: Number(r.amount_paid ?? 0),
