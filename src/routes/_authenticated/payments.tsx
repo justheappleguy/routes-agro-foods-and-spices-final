@@ -498,16 +498,29 @@ function PaymentsPage() {
       const newPending = Math.max(0, payTarget.total - newPaid);
       const newStatus: PaymentStatus = newPending <= 0 ? "paid" : "partial";
 
-      const table = payTarget.source === "godown"
-        ? "warehouse_lots"
-        : payTarget.source === "warehouse"
-        ? "warehousing"
-        : (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "purchases";
-      const paidField = (payTarget.source === "warehouse" || payTarget.source === "godown") ? "amount_received" : "amount_paid";
-      const upd = await db.from(table)
-        .update({ [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus } as any)
-        .eq("id", payTarget.id);
-      if (upd.error) throw upd.error;
+      if (payTarget.source === "sack") {
+        const insSack = await db.from("sack_payments").insert({
+          farmer_id: payTarget.farmer_id,
+          payment_date: payDate,
+          sacks_paid: Math.round(capped / SACK_RATE),
+          rate_per_sack: SACK_RATE,
+          amount: capped,
+          method: payMethod || null,
+          notes: payNotes || "Sack charges payment",
+        } as any);
+        if (insSack.error) throw insSack.error;
+      } else {
+        const table = payTarget.source === "godown"
+          ? "warehouse_lots"
+          : payTarget.source === "warehouse"
+          ? "warehousing"
+          : (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "purchases";
+        const paidField = (payTarget.source === "warehouse" || payTarget.source === "godown") ? "amount_received" : "amount_paid";
+        const upd = await db.from(table)
+          .update({ [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus } as any)
+          .eq("id", payTarget.id);
+        if (upd.error) throw upd.error;
+      }
 
       const kind = (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "collection";
       const ins = await supabase.from("payments").insert({
