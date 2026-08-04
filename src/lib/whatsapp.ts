@@ -292,3 +292,34 @@ export function collectionsSummaryMessage(v: {
     BRAND_SIGN
   );
 }
+
+/** Godown (warehouse) storage reminder for an automatically created record. */
+export function godownReminderMessage(v: {
+  farmer_name: string;
+  commodity?: string;
+  net_weight: string | number;
+  approval_date?: string | null;
+  storage_days: string | number;
+  rate_per_kg_per_day: string | number;
+  charge: string | number;
+  released?: boolean;
+  release_date?: string | null;
+}) {
+  const line = (label: string, value: string | number | null | undefined) =>
+    value === null || value === undefined || value === "" ? "" : `${label}: ${value}\n`;
+  return (
+    `Dear ${v.farmer_name},\n\n` +
+    `Entry Type: Godown Storage\n` +
+    line("Commodity", v.commodity ?? "Cardamom") +
+    line("Net Weight (kg)", v.net_weight) +
+    (v.approval_date ? line("Storage Start", v.approval_date) : "") +
+    (v.released && v.release_date ? line("Released On", v.release_date) : "") +
+    line("Storage Days", v.storage_days) +
+    line("Rate", `₹${v.rate_per_kg_per_day} per kg per day`) +
+    line("Storage Charge", `₹${v.charge}`) +
+    (v.released
+      ? `\nYour stock has been released from our godown.\n`
+      : `\nYour stock is currently in our godown and charges accrue daily.\n`) +
+    `\n${BRAND_SIGN}`
+  );
+}
