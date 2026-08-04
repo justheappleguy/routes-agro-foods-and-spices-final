@@ -719,6 +719,59 @@ function PaymentsPage() {
     URL.revokeObjectURL(url);
   };
 
+  /* ----------------------- Farmer statement (PDF/JPEG/Excel) ---------------------- */
+  const buildStatement = () => {
+    if (!selectedFarmer) return null;
+    const rows: StatementRow[] = filtered.map((r) => ({
+      date: fmtDate(r.date),
+      source: SOURCE_LABEL[r.source] ?? r.source,
+      farm: r.farm ?? "—",
+      reference: r.reference ?? "—",
+      total: r.total,
+      paid: r.paid,
+      pending: r.pending,
+      status: paymentStatusLabel(r.status),
+    }));
+    const filters: string[] = [];
+    if (sourceFilter !== "all") filters.push(`Source: ${SOURCE_LABEL[sourceFilter] ?? sourceFilter}`);
+    if (statusFilter !== "all") filters.push(`Status: ${paymentStatusLabel(statusFilter as PaymentStatus)}`);
+    return {
+      farmer_name: selectedFarmer.name,
+      mobile: selectedFarmer.mobile,
+      period_label: period ? period.label : "All time",
+      filters,
+      opening_balance: monthly?.opening ?? 0,
+      rows,
+    };
+  };
+
+  const runStatement = async (fn: (d: any) => void | Promise<void>) => {
+    const d = buildStatement();
+    if (!d) { toast.error("Select a farmer first"); return; }
+    if (!d.rows.length) { toast.error("No records for this farmer"); return; }
+    try { await fn(d); } catch (e: any) { toast.error(e?.message ?? "Export failed"); }
+  };
+
+  const sendFarmerReminder = () => {
+    if (!selectedFarmer) { toast.error("Select a farmer first"); return; }
+    const items = scopedReceivables.filter((r) => r.pending > 0);
+    if (!items.length) { toast.success("No pending balance for this farmer"); return; }
+    const phone = (selectedFarmer.mobile ?? "").trim();
+    if (!phone) { toast.error(`No phone number for ${selectedFarmer.name}`); return; }
+    openWhatsApp(phone, paymentReminderMessage({
+      party_name: selectedFarmer.name,
+      as_of_date: fmtDate(new Date()),
+      items: items.map((r) => ({
+        service: SOURCE_LABEL[r.source] ?? r.source,
+        reference: r.reference,
+        pending: r.pending,
+        total: r.total,
+      })),
+      total_outstanding: items.reduce((s, r) => s + r.pending, 0),
+    }));
+    toast.success("Opened WhatsApp reminder");
+  };
+
   return (
     <div className="max-w-[100rem] mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -728,7 +781,7 @@ function PaymentsPage() {
             Auto-loaded receivables from Collections, Sorting, Godown and Sack Charges. Record partial or full payments.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button onClick={exportCsv} variant="outline" className="h-11 rounded-2xl">
             <Download className="size-4 mr-1.5" />Export CSV
           </Button>
@@ -739,6 +792,37 @@ function PaymentsPage() {
           )}
         </div>
       </div>
+
+      {selectedFarmer && (
+        <Card className="border-brand/30">
+          <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm">
+              <div className="font-medium">Farmer Export — {selectedFarmer.name}</div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Full statement with previous balance, billed, paid and total balance due.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" className="rounded-xl"
+                onClick={() => runStatement(exportStatementPdf)}>
+                <Download className="size-4 mr-1.5" />PDF
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-xl"
+                onClick={() => runStatement(exportStatementJpeg)}>
+                <Download className="size-4 mr-1.5" />JPEG
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-xl"
+                onClick={() => runStatement(exportStatementExcel)}>
+                <Download className="size-4 mr-1.5" />Excel
+              </Button>
+              <Button size="sm" className="rounded-xl" onClick={sendFarmerReminder}>
+                <MessageCircle className="size-4 mr-1.5" />Send Payment Reminder
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
 
       {/* Financial dashboard */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
