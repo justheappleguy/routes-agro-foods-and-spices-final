@@ -429,7 +429,7 @@ function PaymentsPage() {
         ? "warehousing"
         : (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "purchases";
       const paidField = (payTarget.source === "warehouse" || payTarget.source === "godown") ? "amount_received" : "amount_paid";
-      const upd = await supabase.from(table)
+      const upd = await db.from(table)
         .update({ [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus } as any)
         .eq("id", payTarget.id);
       if (upd.error) throw upd.error;
@@ -498,7 +498,7 @@ function PaymentsPage() {
           ? "warehousing"
           : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
         const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
-        const upd = await supabase.from(table)
+        const upd = await db.from(table)
           .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
           .eq("id", r.id);
         if (upd.error) throw upd.error;
