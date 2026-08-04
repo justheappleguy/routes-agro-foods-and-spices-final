@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,7 @@ export const Route = createFileRoute("/_authenticated/payments")({
 type Farmer = { id: string; name: string; mobile: string };
 
 type Receivable = {
-  source: "collection" | "drying" | "sorting" | "grading" | "warehouse";
+  source: "collection" | "drying" | "sorting" | "grading" | "warehouse" | "godown";
   id: string;
   date: string;
   party: string;
@@ -422,10 +423,12 @@ function PaymentsPage() {
       const newPending = Math.max(0, payTarget.total - newPaid);
       const newStatus: PaymentStatus = newPending <= 0 ? "paid" : "partial";
 
-      const table = payTarget.source === "warehouse"
+      const table = payTarget.source === "godown"
+        ? "warehouse_lots"
+        : payTarget.source === "warehouse"
         ? "warehousing"
         : (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "purchases";
-      const paidField = payTarget.source === "warehouse" ? "amount_received" : "amount_paid";
+      const paidField = (payTarget.source === "warehouse" || payTarget.source === "godown") ? "amount_received" : "amount_paid";
       const upd = await supabase.from(table)
         .update({ [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus } as any)
         .eq("id", payTarget.id);
@@ -489,10 +492,12 @@ function PaymentsPage() {
       for (const r of bulkSelected) {
         const capped = r.pending;
         const newPaid = r.paid + capped;
-        const table = r.source === "warehouse"
+        const table = r.source === "godown"
+          ? "warehouse_lots"
+          : r.source === "warehouse"
           ? "warehousing"
           : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
-        const paidField = r.source === "warehouse" ? "amount_received" : "amount_paid";
+        const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
         const upd = await supabase.from(table)
           .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
           .eq("id", r.id);
@@ -701,7 +706,8 @@ function PaymentsPage() {
                 <SelectItem value="drying">Drying</SelectItem>
                 <SelectItem value="sorting">Sorting</SelectItem>
                 <SelectItem value="grading">Grading</SelectItem>
-                <SelectItem value="warehouse">Warehouse</SelectItem>
+                <SelectItem value="warehouse">Godown (Manual)</SelectItem>
+                <SelectItem value="godown">Godown (Auto)</SelectItem>
               </SelectContent>
             </Select>
           </div>
