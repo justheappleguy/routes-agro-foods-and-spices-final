@@ -225,7 +225,66 @@ function PaymentsPage() {
           weight: Number(r.total_weight ?? 0),
         };
       });
-      return [...purchases, ...sortings, ...warehouses, ...godown];
+      // Sack charges (₹40 per Routes sack used in Drying & Polishing).
+      // Sacks the farmer returns are deducted before billing.
+      const [sackUse, sackRet, sackPay] = await Promise.all([
+        db.from("purchases")
+          .select("farmer_id,purchase_date,drying_date,total_sacks_used,dry_sacks_count,farm_name_snapshot,farmer:farmers(name)")
+          .limit(2000),
+        db.from("sack_returns").select("farmer_id,return_date,sacks_returned").limit(2000),
+        db.from("sack_payments").select("farmer_id,payment_date,sacks_paid,amount").limit(2000),
+      ]);
+      const sackMap = new Map<string, {
+        name: string; farm: string | null; used: number; returned: number; paid: number; date: string;
+      }>();
+      const ensureSack = (id: string, name: string) => {
+        let row = sackMap.get(id);
+        if (!row) { row = { name, farm: null, used: 0, returned: 0, paid: 0, date: "" }; sackMap.set(id, row); }
+        return row;
+      };
+      for (const r of (sackUse.data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+        const used = Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0);
+        if (used <= 0) continue;
+        const row = ensureSack(r.farmer_id, r.farmer?.name ?? "—");
+        row.used += used;
+        row.farm = row.farm ?? r.farm_name_snapshot ?? null;
+        const d = r.drying_date ?? r.purchase_date ?? "";
+        if (d > row.date) row.date = d;
+      }
+      for (const r of (sackRet.data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+        ensureSack(r.farmer_id, "—").returned += Number(r.sacks_returned ?? 0);
+      }
+      for (const r of (sackPay.data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+        ensureSack(r.farmer_id, "—").paid += Number(r.amount ?? Number(r.sacks_paid ?? 0) * SACK_RATE);
+      }
+      const sacks: Receivable[] = [...sackMap.entries()]
+        .map(([farmer_id, s]) => {
+          const billableSacks = Math.max(0, s.used - s.returned);
+          const total = billableSacks * SACK_RATE;
+          const paid = Math.min(s.paid, total);
+          const pending = Math.max(0, total - paid);
+          return {
+            source: "sack" as const,
+            id: farmer_id,
+            date: s.date || new Date().toISOString().slice(0, 10),
+            party: s.name,
+            farm: s.farm,
+            farmer_id,
+            total,
+            paid,
+            pending,
+            status: (pending <= 0 ? (total > 0 ? "paid" : "pending") : paid > 0 ? "partial" : "pending") as PaymentStatus,
+            reference: `${billableSacks} sacks @ ₹${SACK_RATE}`,
+            weight: 0,
+          };
+        })
+        .filter((r) => r.total > 0);
+
+      return [...purchases, ...sortings, ...warehouses, ...godown, ...sacks];
+
 
     },
   });
