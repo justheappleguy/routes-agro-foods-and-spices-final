@@ -102,8 +102,9 @@ function PaymentsPage() {
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [farmerFilter, setFarmerFilter] = useState<string>("all");
-  const [monthFilter, setMonthFilter] = useState<string>("all");
-  const [yearFilter, setYearFilter] = useState<string>(String(new Date().getFullYear()));
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
+
   const [sortBy, setSortBy] = useState<string>("date_desc");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
