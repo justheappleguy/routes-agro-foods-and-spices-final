@@ -198,9 +198,14 @@ function DryingPage() {
                       <div>{fmtDate(r.purchase_date)}</div>
                       {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                     </td>
-                    <td className="px-3 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
+                    <td className="px-3 py-3 font-medium">
+                      <div>{r.farmer?.name ?? "—"}</div>
+                      {(r.farm_name_snapshot ?? r.farm?.name) && (
+                        <div className="text-[11px] font-normal text-muted-foreground">{r.farm_name_snapshot ?? r.farm?.name}</div>
+                      )}
+                    </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.sacks_count ?? "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? r.dry_sacks_count ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-3">{r.dryer_no ?? "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
