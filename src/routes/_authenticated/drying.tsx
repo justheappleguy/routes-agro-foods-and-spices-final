@@ -243,7 +243,9 @@ function DryingPage() {
 
           <DialogHeader>
             <DialogTitle>
-              Drying &amp; Polishing — {editing?.farmer?.name} · Order {editing?.order_no ?? editing?.receipt_no ?? "—"}
+              Drying &amp; Polishing — {editing?.farmer?.name}
+              {(editing?.farm_name_snapshot ?? editing?.farm?.name) ? ` (${editing?.farm_name_snapshot ?? editing?.farm?.name})` : ""}
+              {" "}· Order {editing?.order_no ?? editing?.receipt_no ?? "—"}
             </DialogTitle>
           </DialogHeader>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
