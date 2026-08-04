@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Download, Printer, Search } from "lucide-react";
 import { inr, kg, fmtDate } from "@/lib/format";
+import { fetchWarehouseLots, type WarehouseLot } from "@/lib/godown";
 
 export const Route = createFileRoute("/_authenticated/warehouse-history")({
   component: WarehouseHistory,
 });
+
 
 type Row = {
   id: string; entry_no: string | null; entry_date: string; farmer_name: string;
