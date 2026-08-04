@@ -28,6 +28,8 @@ type StockRow = {
   raw_qty_kg: number | null;
   dispatch_status: string | null;
   collection_status: string | null;
+  farm_name_snapshot: string | null;
+  farm: { name: string } | null;
   farmer: { name: string } | null;
 };
 
@@ -36,7 +38,7 @@ function WarehouseStockPage() {
     queryKey: ["warehouse-stock"],
     queryFn: async () => {
       const { data, error } = await supabase.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, polishing_date, drying_date, dry_qty_kg, raw_qty_kg, dispatch_status, collection_status, farmer:farmers(name)")
+        .select("id, order_no, receipt_no, purchase_date, polishing_date, drying_date, dry_qty_kg, raw_qty_kg, dispatch_status, collection_status, farm_name_snapshot, farm:farms(name), farmer:farmers(name)")
         .not("dry_qty_kg", "is", null)
         .neq("dispatch_status", "dispatched")
         .order("polishing_date", { ascending: false, nullsFirst: false });
@@ -97,8 +99,13 @@ function WarehouseStockPage() {
               {data.map((r) => (
                 <tr key={r.id} className="hover:bg-muted/30">
                   <td className="px-3 py-3 font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
-                  <td className="px-3 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
-                  <td className="px-3 py-3">{r.polishing_date ? "Polishing" : r.drying_date ? "Drying" : "—"}</td>
+                  <td className="px-3 py-3 font-medium">
+                    <div>{r.farmer?.name ?? "—"}</div>
+                    {(r.farm_name_snapshot ?? r.farm?.name) && (
+                      <div className="text-[11px] font-normal text-muted-foreground">{r.farm_name_snapshot ?? r.farm?.name}</div>
+                    )}
+                  </td>
+                  <td className="px-3 py-3">{r.polishing_date && r.drying_date ? "Drying & Polishing" : r.polishing_date ? "Polishing" : r.drying_date ? "Drying" : "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
                   <td className="px-3 py-3 whitespace-nowrap">{fmtDate(r.polishing_date ?? r.drying_date ?? r.purchase_date)}</td>
                   <td className="px-3 py-3"><StatusBadge status="process_completed" /></td>
