@@ -87,6 +87,9 @@ function FarmersPage() {
 
   const save = useMutation({
     mutationFn: async (payload: FarmerDraft) => {
+      if (payload.default_rate_per_kg == null || Number(payload.default_rate_per_kg) <= 0) {
+        throw new Error("Default Rate per Kg is required");
+      }
       const { _farms = [], ...rest } = payload;
       const clean: any = { ...rest };
       // Strip empty strings for nullable fields
