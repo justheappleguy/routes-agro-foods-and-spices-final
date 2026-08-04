@@ -71,11 +71,21 @@ export const lotStatusTone: Record<LotStatus, string> = {
 
 /** Rebuilds hidden lots then returns every lot ordered newest first. */
 export async function fetchWarehouseLots(): Promise<WarehouseLot[]> {
-  await db.rpc("sync_warehouse_lots").catch(() => undefined);
-  const { data, error } = await db
+  const rpc = await db.rpc("sync_warehouse_lots");
+
+  console.log("RPC RESULT", rpc);
+
+  const result = await db
     .from("warehouse_lots")
     .select("*")
     .order("last_collection_date", { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as WarehouseLot[];
+
+  console.log("WAREHOUSE RESULT", result);
+
+  if (result.error) {
+    console.error(result.error);
+    throw result.error;
+  }
+
+  return (result.data ?? []) as WarehouseLot[];
 }
