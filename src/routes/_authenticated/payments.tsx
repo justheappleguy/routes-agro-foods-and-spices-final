@@ -28,6 +28,10 @@ import { cn } from "@/lib/utils";
 import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+import { SACK_RATE } from "@/lib/sack-export";
+import {
+  exportStatementExcel, exportStatementPdf, exportStatementJpeg, type StatementRow,
+} from "@/lib/farmer-statement";
 
 
 export const Route = createFileRoute("/_authenticated/payments")({
@@ -37,10 +41,11 @@ export const Route = createFileRoute("/_authenticated/payments")({
 type Farmer = { id: string; name: string; mobile: string };
 
 type Receivable = {
-  source: "collection" | "drying" | "sorting" | "grading" | "warehouse" | "godown";
+  source: "collection" | "drying" | "sorting" | "grading" | "warehouse" | "godown" | "sack";
   id: string;
   date: string;
   party: string;
+  farm?: string | null;
   farmer_id: string | null;
   total: number;
   paid: number;
@@ -48,6 +53,16 @@ type Receivable = {
   status: PaymentStatus;
   reference: string | null;
   weight?: number;
+};
+
+export const SOURCE_LABEL: Record<string, string> = {
+  collection: "Collection",
+  drying: "Collection",
+  sorting: "Sorting",
+  grading: "Grading",
+  warehouse: "Godown (Manual)",
+  godown: "Godown (Auto)",
+  sack: "Sack Charges",
 };
 
 type PaymentRow = {
@@ -137,7 +152,7 @@ function PaymentsPage() {
     queryFn: async () => {
       const [pur, sor, wh] = await Promise.all([
         supabase.from("purchases")
-          .select("id,purchase_date,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,raw_qty_kg,net_weight,farmer:farmers(name)")
+          .select("id,purchase_date,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,farm:farms(name),farmer:farmers(name)")
           .order("purchase_date", { ascending: false }).limit(2000),
         supabase.from("sorting")
           .select("id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes")
@@ -150,10 +165,11 @@ function PaymentsPage() {
       if (sor.error) throw sor.error;
       if (wh.error) throw wh.error;
       const purchases: Receivable[] = (pur.data ?? []).map((r: any) => ({
-        source: r.dry_qty_kg != null ? "drying" : "collection",
+        source: "collection" as const,
         id: r.id,
         date: r.purchase_date,
         party: r.farmer?.name ?? "—",
+        farm: r.farm_name_snapshot ?? r.farm?.name ?? null,
         farmer_id: r.farmer_id ?? null,
         total: Number(r.gross_amount ?? 0),
         paid: Number(r.amount_paid ?? 0),
@@ -213,7 +229,66 @@ function PaymentsPage() {
           weight: Number(r.total_weight ?? 0),
         };
       });
-      return [...purchases, ...sortings, ...warehouses, ...godown];
+      // Sack charges (₹40 per Routes sack used in Drying & Polishing).
+      // Sacks the farmer returns are deducted before billing.
+      const [sackUse, sackRet, sackPay] = await Promise.all([
+        db.from("purchases")
+          .select("farmer_id,purchase_date,drying_date,total_sacks_used,dry_sacks_count,farm_name_snapshot,farmer:farmers(name)")
+          .limit(2000),
+        db.from("sack_returns").select("farmer_id,return_date,sacks_returned").limit(2000),
+        db.from("sack_payments").select("farmer_id,payment_date,sacks_paid,amount").limit(2000),
+      ]);
+      const sackMap = new Map<string, {
+        name: string; farm: string | null; used: number; returned: number; paid: number; date: string;
+      }>();
+      const ensureSack = (id: string, name: string) => {
+        let row = sackMap.get(id);
+        if (!row) { row = { name, farm: null, used: 0, returned: 0, paid: 0, date: "" }; sackMap.set(id, row); }
+        return row;
+      };
+      for (const r of (sackUse.data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+        const used = Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0);
+        if (used <= 0) continue;
+        const row = ensureSack(r.farmer_id, r.farmer?.name ?? "—");
+        row.used += used;
+        row.farm = row.farm ?? r.farm_name_snapshot ?? null;
+        const d = r.drying_date ?? r.purchase_date ?? "";
+        if (d > row.date) row.date = d;
+      }
+      for (const r of (sackRet.data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+        ensureSack(r.farmer_id, "—").returned += Number(r.sacks_returned ?? 0);
+      }
+      for (const r of (sackPay.data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+        ensureSack(r.farmer_id, "—").paid += Number(r.amount ?? Number(r.sacks_paid ?? 0) * SACK_RATE);
+      }
+      const sacks: Receivable[] = [...sackMap.entries()]
+        .map(([farmer_id, s]) => {
+          const billableSacks = Math.max(0, s.used - s.returned);
+          const total = billableSacks * SACK_RATE;
+          const paid = Math.min(s.paid, total);
+          const pending = Math.max(0, total - paid);
+          return {
+            source: "sack" as const,
+            id: farmer_id,
+            date: s.date || new Date().toISOString().slice(0, 10),
+            party: s.name,
+            farm: s.farm,
+            farmer_id,
+            total,
+            paid,
+            pending,
+            status: (pending <= 0 ? (total > 0 ? "paid" : "pending") : paid > 0 ? "partial" : "pending") as PaymentStatus,
+            reference: `${billableSacks} sacks @ ₹${SACK_RATE}`,
+            weight: 0,
+          };
+        })
+        .filter((r) => r.total > 0);
+
+      return [...purchases, ...sortings, ...warehouses, ...godown, ...sacks];
+
 
     },
   });
@@ -363,9 +438,10 @@ function PaymentsPage() {
     }
     const asOf = fmtDate(new Date());
     const serviceOf = (source: string) =>
-      source === "collection" || source === "drying" ? "Cardamom Drying"
+      source === "collection" || source === "drying" ? "Cardamom Collection"
         : source === "sorting" ? "Cardamom Sorting"
         : source === "grading" ? "Cardamom Grading"
+        : source === "sack" ? "Sack Charges"
         : "Cardamom Warehousing";
     const list = [...groups.values()];
 
@@ -423,16 +499,29 @@ function PaymentsPage() {
       const newPending = Math.max(0, payTarget.total - newPaid);
       const newStatus: PaymentStatus = newPending <= 0 ? "paid" : "partial";
 
-      const table = payTarget.source === "godown"
-        ? "warehouse_lots"
-        : payTarget.source === "warehouse"
-        ? "warehousing"
-        : (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "purchases";
-      const paidField = (payTarget.source === "warehouse" || payTarget.source === "godown") ? "amount_received" : "amount_paid";
-      const upd = await db.from(table)
-        .update({ [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus } as any)
-        .eq("id", payTarget.id);
-      if (upd.error) throw upd.error;
+      if (payTarget.source === "sack") {
+        const insSack = await db.from("sack_payments").insert({
+          farmer_id: payTarget.farmer_id,
+          payment_date: payDate,
+          sacks_paid: Math.round(capped / SACK_RATE),
+          rate_per_sack: SACK_RATE,
+          amount: capped,
+          method: payMethod || null,
+          notes: payNotes || "Sack charges payment",
+        } as any);
+        if (insSack.error) throw insSack.error;
+      } else {
+        const table = payTarget.source === "godown"
+          ? "warehouse_lots"
+          : payTarget.source === "warehouse"
+          ? "warehousing"
+          : (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "purchases";
+        const paidField = (payTarget.source === "warehouse" || payTarget.source === "godown") ? "amount_received" : "amount_paid";
+        const upd = await db.from(table)
+          .update({ [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus } as any)
+          .eq("id", payTarget.id);
+        if (upd.error) throw upd.error;
+      }
 
       const kind = (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "collection";
       const ins = await supabase.from("payments").insert({
@@ -443,7 +532,7 @@ function PaymentsPage() {
         amount: capped,
         method: payMethod || null,
         reference_no: payRef || payTarget.reference || null,
-        notes: payNotes || `Payment against ${payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`,
+        notes: payNotes || `Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`,
         created_by: user?.id ?? null,
       });
       if (ins.error) throw ins.error;
@@ -454,6 +543,7 @@ function PaymentsPage() {
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["sorting"] });
+      qc.invalidateQueries({ queryKey: ["sacks"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setPayOpen(false);
     },
@@ -492,16 +582,29 @@ function PaymentsPage() {
       for (const r of bulkSelected) {
         const capped = r.pending;
         const newPaid = r.paid + capped;
-        const table = r.source === "godown"
-          ? "warehouse_lots"
-          : r.source === "warehouse"
-          ? "warehousing"
-          : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
-        const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
-        const upd = await db.from(table)
-          .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
-          .eq("id", r.id);
-        if (upd.error) throw upd.error;
+        if (r.source === "sack") {
+          const insSack = await db.from("sack_payments").insert({
+            farmer_id: r.farmer_id,
+            payment_date: bulkDate,
+            sacks_paid: Math.round(capped / SACK_RATE),
+            rate_per_sack: SACK_RATE,
+            amount: capped,
+            method: bulkMethod || null,
+            notes: bulkNotes || "Sack charges payment",
+          } as any);
+          if (insSack.error) throw insSack.error;
+        } else {
+          const table = r.source === "godown"
+            ? "warehouse_lots"
+            : r.source === "warehouse"
+            ? "warehousing"
+            : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
+          const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
+          const upd = await db.from(table)
+            .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
+            .eq("id", r.id);
+          if (upd.error) throw upd.error;
+        }
 
         const kind = (r.source === "sorting" || r.source === "grading") ? "sorting" : "collection";
         const ins = await supabase.from("payments").insert({
@@ -512,7 +615,7 @@ function PaymentsPage() {
           amount: capped,
           method: bulkMethod || null,
           reference_no: bulkRef || r.reference || null,
-          notes: bulkNotes || `Bulk payment against ${r.source} #${r.reference ?? r.id.slice(0, 8)}`,
+          notes: bulkNotes || `Bulk payment against ${SOURCE_LABEL[r.source] ?? r.source} #${r.reference ?? r.id.slice(0, 8)}`,
           created_by: user?.id ?? null,
         });
         if (ins.error) throw ins.error;
@@ -524,6 +627,7 @@ function PaymentsPage() {
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["sorting"] });
+      qc.invalidateQueries({ queryKey: ["sacks"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setBulkOpen(false);
       setSelected(new Set());
@@ -593,9 +697,9 @@ function PaymentsPage() {
   const exportCsv = () => {
     const rows = filtered;
     if (!rows.length && !ledgerRows.length) { toast.error("Nothing to export"); return; }
-    const recHeader = ["Section","Source","Date","Party","Receipt","Total","Paid","Pending","Status"];
+    const recHeader = ["Section","Source","Date","Party","Farm","Receipt","Total","Paid","Pending","Status"];
     const recLines = rows.map((r) => [
-      "Receivable", r.source, r.date, r.party, r.reference ?? "", r.total, r.paid, r.pending, r.status,
+      "Receivable", SOURCE_LABEL[r.source] ?? r.source, r.date, r.party, r.farm ?? "", r.reference ?? "", r.total, r.paid, r.pending, r.status,
     ]);
     const ledHeader = ["Section","Date","Kind","Direction","Party","Method","Reference","Amount","Notes"];
     const ledLines = ledgerRows.map((r) => [
@@ -615,16 +719,69 @@ function PaymentsPage() {
     URL.revokeObjectURL(url);
   };
 
+  /* ----------------------- Farmer statement (PDF/JPEG/Excel) ---------------------- */
+  const buildStatement = () => {
+    if (!selectedFarmer) return null;
+    const rows: StatementRow[] = filtered.map((r) => ({
+      date: fmtDate(r.date),
+      source: SOURCE_LABEL[r.source] ?? r.source,
+      farm: r.farm ?? "—",
+      reference: r.reference ?? "—",
+      total: r.total,
+      paid: r.paid,
+      pending: r.pending,
+      status: paymentStatusLabel(r.status),
+    }));
+    const filters: string[] = [];
+    if (sourceFilter !== "all") filters.push(`Source: ${SOURCE_LABEL[sourceFilter] ?? sourceFilter}`);
+    if (statusFilter !== "all") filters.push(`Status: ${paymentStatusLabel(statusFilter as PaymentStatus)}`);
+    return {
+      farmer_name: selectedFarmer.name,
+      mobile: selectedFarmer.mobile,
+      period_label: period ? period.label : "All time",
+      filters,
+      opening_balance: monthly?.opening ?? 0,
+      rows,
+    };
+  };
+
+  const runStatement = async (fn: (d: any) => void | Promise<void>) => {
+    const d = buildStatement();
+    if (!d) { toast.error("Select a farmer first"); return; }
+    if (!d.rows.length) { toast.error("No records for this farmer"); return; }
+    try { await fn(d); } catch (e: any) { toast.error(e?.message ?? "Export failed"); }
+  };
+
+  const sendFarmerReminder = () => {
+    if (!selectedFarmer) { toast.error("Select a farmer first"); return; }
+    const items = scopedReceivables.filter((r) => r.pending > 0);
+    if (!items.length) { toast.success("No pending balance for this farmer"); return; }
+    const phone = (selectedFarmer.mobile ?? "").trim();
+    if (!phone) { toast.error(`No phone number for ${selectedFarmer.name}`); return; }
+    openWhatsApp(phone, paymentReminderMessage({
+      party_name: selectedFarmer.name,
+      as_of_date: fmtDate(new Date()),
+      items: items.map((r) => ({
+        service: SOURCE_LABEL[r.source] ?? r.source,
+        reference: r.reference,
+        pending: r.pending,
+        total: r.total,
+      })),
+      total_outstanding: items.reduce((s, r) => s + r.pending, 0),
+    }));
+    toast.success("Opened WhatsApp reminder");
+  };
+
   return (
     <div className="max-w-[100rem] mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Payments</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Auto-loaded receivables from Collections, Drying &amp; Sorting. Record partial or full payments.
+            Auto-loaded receivables from Collections, Sorting, Godown and Sack Charges. Record partial or full payments.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button onClick={exportCsv} variant="outline" className="h-11 rounded-2xl">
             <Download className="size-4 mr-1.5" />Export CSV
           </Button>
@@ -635,6 +792,37 @@ function PaymentsPage() {
           )}
         </div>
       </div>
+
+      {selectedFarmer && (
+        <Card className="border-brand/30">
+          <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm">
+              <div className="font-medium">Farmer Export — {selectedFarmer.name}</div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Full statement with previous balance, billed, paid and total balance due.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" className="rounded-xl"
+                onClick={() => runStatement(exportStatementPdf)}>
+                <Download className="size-4 mr-1.5" />PDF
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-xl"
+                onClick={() => runStatement(exportStatementJpeg)}>
+                <Download className="size-4 mr-1.5" />JPEG
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-xl"
+                onClick={() => runStatement(exportStatementExcel)}>
+                <Download className="size-4 mr-1.5" />Excel
+              </Button>
+              <Button size="sm" className="rounded-xl" onClick={sendFarmerReminder}>
+                <MessageCircle className="size-4 mr-1.5" />Send Payment Reminder
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
 
       {/* Financial dashboard */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -703,7 +891,7 @@ function PaymentsPage() {
               <SelectContent>
                 <SelectItem value="all">All sources</SelectItem>
                 <SelectItem value="collection">Collection</SelectItem>
-                <SelectItem value="drying">Drying</SelectItem>
+                <SelectItem value="sack">Sack Charges</SelectItem>
                 <SelectItem value="sorting">Sorting</SelectItem>
                 <SelectItem value="grading">Grading</SelectItem>
                 <SelectItem value="warehouse">Godown (Manual)</SelectItem>
@@ -812,11 +1000,14 @@ function PaymentsPage() {
                       aria-label="Select row"
                     />
                   </td>
-                  <td className="px-3 py-3 capitalize">
-                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{r.source}</span>
+                  <td className="px-3 py-3">
+                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{SOURCE_LABEL[r.source] ?? r.source}</span>
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">{fmtDate(r.date)}</td>
-                  <td className="px-3 py-3 font-medium">{r.party}</td>
+                  <td className="px-3 py-3 font-medium">
+                    <div>{r.party}</div>
+                    {r.farm && <div className="text-[11px] font-normal text-muted-foreground">{r.farm}</div>}
+                  </td>
                   <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.reference ?? "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.total)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(r.paid)}</td>

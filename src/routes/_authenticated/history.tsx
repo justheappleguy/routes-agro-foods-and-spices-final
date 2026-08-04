@@ -310,7 +310,7 @@ function HistoryPage() {
   const exportCsv = () => {
     if (!data?.rows.length) { toast.error("Nothing to export"); return; }
     const header = [
-      "Order #", "Date", "Farmer", "Mobile",
+      "Order #", "Date", "Farmer", "Farm", "Mobile",
       "Total Sacks Used", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
       "Transport", "Dryer", "Drying Date", "Polishing Date",
       "Dry Qty (kg)", "Drying Ratio",
@@ -322,7 +322,7 @@ function HistoryPage() {
       const extras = Number(r.additional_charges ?? 0);
       return [
         r.order_no ?? r.receipt_no ?? "",
-        r.purchase_date, r.farmer?.name ?? "", r.farmer?.mobile ?? "",
+        r.purchase_date, r.farmer?.name ?? "", r.farm_name_snapshot ?? r.farm?.name ?? "", r.farmer?.mobile ?? "",
         r.total_sacks_used ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
         r.used_transportation ? "Yes" : "No", r.dryer_no ?? "",
         r.drying_date ?? "", r.polishing_date ?? "", r.dry_qty_kg ?? "", r.drying_ratio ?? "",

@@ -87,6 +87,9 @@ function FarmersPage() {
 
   const save = useMutation({
     mutationFn: async (payload: FarmerDraft) => {
+      if (payload.default_rate_per_kg == null || Number(payload.default_rate_per_kg) <= 0) {
+        throw new Error("Default Rate per Kg is required");
+      }
       const { _farms = [], ...rest } = payload;
       const clean: any = { ...rest };
       // Strip empty strings for nullable fields
@@ -448,10 +451,12 @@ function FarmerFormDialog({
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <Label>Default Rate per Kg (₹)</Label>
-            <Input type="number" step="0.01" min="0" value={value.default_rate_per_kg ?? ""}
+            <Label>Default Rate per Kg (₹)<span className="text-destructive"> *</span></Label>
+            <Input type="number" step="0.01" min="0" required value={value.default_rate_per_kg ?? ""}
+              aria-invalid={value.default_rate_per_kg == null || Number(value.default_rate_per_kg) <= 0}
+              className={value.default_rate_per_kg == null || Number(value.default_rate_per_kg) <= 0 ? "border-destructive" : ""}
               onChange={(e) => onChange({ ...value, default_rate_per_kg: e.target.value === "" ? null : Number(e.target.value) })} />
-            <p className="text-[11px] text-muted-foreground">Auto-fills the rate in Collection Entry.</p>
+            <p className="text-[11px] text-muted-foreground">Required. Auto-fills the rate in Collection Entry.</p>
           </div>
         </div>
 

@@ -39,6 +39,8 @@ type Row = {
   drying_ratio: number | null;
   dispatch_status: string | null;
   updated_at: string | null;
+  farm_name_snapshot: string | null;
+  farm: { name: string } | null;
   farmer: { name: string; mobile: string | null } | null;
 };
 
@@ -71,7 +73,7 @@ function DryingPage() {
     queryKey: ["purchases", "drying"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, updated_at, farmer:farmers(name,mobile)")
+        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
         .order("purchase_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(200);
@@ -85,6 +87,7 @@ function DryingPage() {
     if (!s) return rows;
     return rows.filter((r) =>
       r.farmer?.name?.toLowerCase().includes(s) ||
+      (r.farm_name_snapshot ?? r.farm?.name ?? "").toLowerCase().includes(s) ||
       (r.order_no ?? "").toLowerCase().includes(s) ||
       (r.dryer_no ?? "").toLowerCase().includes(s),
     );
@@ -122,6 +125,7 @@ function DryingPage() {
       if (!form.drying_date) throw new Error("Drying Date is required");
       if (!form.polishing_date) throw new Error("Polishing Date is required");
       if (!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0) throw new Error("Dry Quantity (kg) is required");
+      if (!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0) throw new Error("Total Number of Sacks Used is required");
       const payload = {
         raw_qty_kg: form.raw_qty_kg ? Number(form.raw_qty_kg) : null,
         sacks_count: form.sacks_count ? Number(form.sacks_count) : null,
@@ -196,9 +200,14 @@ function DryingPage() {
                       <div>{fmtDate(r.purchase_date)}</div>
                       {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                     </td>
-                    <td className="px-3 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
+                    <td className="px-3 py-3 font-medium">
+                      <div>{r.farmer?.name ?? "—"}</div>
+                      {(r.farm_name_snapshot ?? r.farm?.name) && (
+                        <div className="text-[11px] font-normal text-muted-foreground">{r.farm_name_snapshot ?? r.farm?.name}</div>
+                      )}
+                    </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.sacks_count ?? "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? r.dry_sacks_count ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-3">{r.dryer_no ?? "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
@@ -234,7 +243,9 @@ function DryingPage() {
 
           <DialogHeader>
             <DialogTitle>
-              Drying &amp; Polishing — {editing?.farmer?.name} · Order {editing?.order_no ?? editing?.receipt_no ?? "—"}
+              Drying &amp; Polishing — {editing?.farmer?.name}
+              {(editing?.farm_name_snapshot ?? editing?.farm?.name) ? ` (${editing?.farm_name_snapshot ?? editing?.farm?.name})` : ""}
+              {" "}· Order {editing?.order_no ?? editing?.receipt_no ?? "—"}
             </DialogTitle>
           </DialogHeader>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -258,8 +269,10 @@ function DryingPage() {
             <div className="hidden md:block" />
             <div className="space-y-1.5"><Label>Dry Qty (kg) <span className="text-destructive">*</span></Label>
               <Input type="number" step="0.01" required value={form.dry_qty_kg} onChange={(e) => setF("dry_qty_kg", e.target.value)} aria-invalid={!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0} className={`tabular-nums ${!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0 ? "border-destructive" : ""}`} /></div>
-            <div className="space-y-1.5"><Label>Total Number of Sacks Used</Label>
-              <Input type="number" min="0" value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)} /></div>
+            <div className="space-y-1.5"><Label>Total Number of Sacks Used <span className="text-destructive">*</span></Label>
+              <Input type="number" min="1" required value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)}
+                aria-invalid={!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0}
+                className={!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0 ? "border-destructive" : ""} /></div>
             <div className="space-y-1.5"><Label>Drying Ratio</Label>
               <Input readOnly value={dryingRatio ? dryingRatio.toFixed(2) : ""} placeholder="auto" className="tabular-nums bg-muted/40" /></div>
           </div>
