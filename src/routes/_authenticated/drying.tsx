@@ -124,6 +124,7 @@ function DryingPage() {
       if (!form.drying_date) throw new Error("Drying Date is required");
       if (!form.polishing_date) throw new Error("Polishing Date is required");
       if (!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0) throw new Error("Dry Quantity (kg) is required");
+      if (!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0) throw new Error("Total Number of Sacks Used is required");
       const payload = {
         raw_qty_kg: form.raw_qty_kg ? Number(form.raw_qty_kg) : null,
         sacks_count: form.sacks_count ? Number(form.sacks_count) : null,
