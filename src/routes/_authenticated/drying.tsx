@@ -87,6 +87,7 @@ function DryingPage() {
     if (!s) return rows;
     return rows.filter((r) =>
       r.farmer?.name?.toLowerCase().includes(s) ||
+      (r.farm_name_snapshot ?? r.farm?.name ?? "").toLowerCase().includes(s) ||
       (r.order_no ?? "").toLowerCase().includes(s) ||
       (r.dryer_no ?? "").toLowerCase().includes(s),
     );
