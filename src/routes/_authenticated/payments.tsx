@@ -580,16 +580,29 @@ function PaymentsPage() {
       for (const r of bulkSelected) {
         const capped = r.pending;
         const newPaid = r.paid + capped;
-        const table = r.source === "godown"
-          ? "warehouse_lots"
-          : r.source === "warehouse"
-          ? "warehousing"
-          : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
-        const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
-        const upd = await db.from(table)
-          .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
-          .eq("id", r.id);
-        if (upd.error) throw upd.error;
+        if (r.source === "sack") {
+          const insSack = await db.from("sack_payments").insert({
+            farmer_id: r.farmer_id,
+            payment_date: bulkDate,
+            sacks_paid: Math.round(capped / SACK_RATE),
+            rate_per_sack: SACK_RATE,
+            amount: capped,
+            method: bulkMethod || null,
+            notes: bulkNotes || "Sack charges payment",
+          } as any);
+          if (insSack.error) throw insSack.error;
+        } else {
+          const table = r.source === "godown"
+            ? "warehouse_lots"
+            : r.source === "warehouse"
+            ? "warehousing"
+            : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
+          const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
+          const upd = await db.from(table)
+            .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
+            .eq("id", r.id);
+          if (upd.error) throw upd.error;
+        }
 
         const kind = (r.source === "sorting" || r.source === "grading") ? "sorting" : "collection";
         const ins = await supabase.from("payments").insert({
