@@ -22,6 +22,8 @@ import { inr, kg, fmtDate } from "@/lib/format";
 import { openWhatsApp, warehouseMessage } from "@/lib/whatsapp";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { ConfirmSave } from "@/components/ui/confirm-save";
+import { AutoGodown } from "@/components/godown/AutoGodown";
+
 
 export const Route = createFileRoute("/_authenticated/warehousing")({
   component: WarehousingPage,
