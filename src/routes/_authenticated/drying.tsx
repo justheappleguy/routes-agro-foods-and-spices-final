@@ -39,6 +39,8 @@ type Row = {
   drying_ratio: number | null;
   dispatch_status: string | null;
   updated_at: string | null;
+  farm_name_snapshot: string | null;
+  farm: { name: string } | null;
   farmer: { name: string; mobile: string | null } | null;
 };
 
