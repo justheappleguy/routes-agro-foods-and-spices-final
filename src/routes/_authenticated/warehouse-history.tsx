@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Download, Printer, Search } from "lucide-react";
 import { inr, kg, fmtDate } from "@/lib/format";
+import { fetchWarehouseLots, type WarehouseLot } from "@/lib/godown";
 
 export const Route = createFileRoute("/_authenticated/warehouse-history")({
   component: WarehouseHistory,
 });
+
 
 type Row = {
   id: string; entry_no: string | null; entry_date: string; farmer_name: string;
@@ -37,6 +39,16 @@ function WarehouseHistory() {
       return (data ?? []) as unknown as Row[];
     },
   });
+
+  const { data: lots = [] } = useQuery({
+    queryKey: ["warehouse_lots"],
+    queryFn: fetchWarehouseLots,
+    retry: false,
+  });
+  const releasedLots = useMemo(
+    () => (lots as WarehouseLot[]).filter((l) => l.status === "released"),
+    [lots],
+  );
 
   const filtered = useMemo(() => rows.filter((r) => {
     if (from && r.entry_date < from) return false;
@@ -111,8 +123,45 @@ function WarehouseHistory() {
       </Card>
 
       <Card>
+        <CardHeader><CardTitle className="text-base">Released Godown Stock ({releasedLots.length})</CardTitle></CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="text-left p-3">Farmer</th>
+                  <th className="text-left p-3">Approved On</th>
+                  <th className="text-left p-3">Released On</th>
+                  <th className="text-right p-3">Weight</th>
+                  <th className="text-right p-3">Days</th>
+                  <th className="text-right p-3">Charge</th>
+                  <th className="text-left p-3">Released By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {releasedLots.length === 0 && (
+                  <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">No released godown stock yet.</td></tr>
+                )}
+                {releasedLots.map((l) => (
+                  <tr key={l.id} className="border-t hover:bg-muted/40 transition-colors">
+                    <td className="p-3">{l.farmer_name}</td>
+                    <td className="p-3">{l.approval_date ? fmtDate(l.approval_date) : "—"}</td>
+                    <td className="p-3">{l.release_date ? fmtDate(l.release_date) : "—"}</td>
+                    <td className="p-3 text-right tabular-nums">{kg(l.total_weight)}</td>
+                    <td className="p-3 text-right tabular-nums">{l.storage_days_final ?? 0}</td>
+                    <td className="p-3 text-right tabular-nums font-medium">{inr(l.final_charge ?? 0)}</td>
+                    <td className="p-3 text-xs text-muted-foreground">{l.released_by ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">Entries ({totals.count})</CardTitle>
+          <CardTitle className="text-base">Manual Entries ({totals.count})</CardTitle>
           <div className="text-sm text-muted-foreground">
             Total Weight: <span className="font-semibold text-foreground">{kg(totals.weight)}</span> · Total Charge: <span className="font-semibold text-brand">{inr(totals.charge)}</span>
           </div>
