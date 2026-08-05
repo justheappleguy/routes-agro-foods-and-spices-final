@@ -56,9 +56,30 @@ function Dashboard() {
   const range = useMemo(() => computeRange(preset, customFrom, customTo), [preset, customFrom, customTo]);
 
   useRealtimeInvalidate(
-    ["purchases", "sorting", "warehousing", "payments", "farmers"],
-    [["dashboard"], ["purchases"], ["sorting"], ["warehousing"], ["payments"], ["farmers"]],
+    ["purchases", "sorting", "warehousing", "payments", "farmers", "warehouse_lots", "warehouse_lot_dispatches", "sack_returns", "sack_payments"],
+    [["dashboard"], ["purchases"], ["sorting"], ["warehousing"], ["payments"], ["farmers"], ["warehouse_lots"], ["godown-approvals"]],
+    { pollMs: 3_000 },
   );
+
+  // Small live counter for godown entries waiting for approval.
+  const { data: godown } = useQuery({
+    queryKey: ["godown-approvals"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("warehouse_lots")
+        .select("status,total_weight,dispatched_weight");
+      if (error) return { waiting: 0, waitingKg: 0, storedKg: 0 };
+      const rows = (data ?? []) as Array<{ status: string; total_weight: number; dispatched_weight: number | null }>;
+      const rem = (r: any) => Math.max(0, Number(r.total_weight ?? 0) - Number(r.dispatched_weight ?? 0));
+      const waiting = rows.filter((r) => r.status === "waiting_approval");
+      return {
+        waiting: waiting.length,
+        waitingKg: waiting.reduce((s, r) => s + rem(r), 0),
+        storedKg: rows.filter((r) => r.status === "approved").reduce((s, r) => s + rem(r), 0),
+      };
+    },
+    retry: false,
+  });
 
 
   const { data: analytics, isLoading: aLoading } = useQuery({
@@ -138,7 +159,7 @@ function Dashboard() {
         supabase.from("warehousing").select("net_weight, warehouse_charge, storage_days, status, entry_date")
           .gte("entry_date", range.from).lte("entry_date", range.to),
         supabase.from("purchases").select("raw_qty_kg, gross_amount, farmer_id"),
-        supabase.from("purchases").select("id, dry_qty_kg, dispatch_status, farmer_id"),
+        supabase.from("purchases").select("id, dry_qty_kg, dispatched_qty_kg, dispatch_status, farmer_id"),
         supabase.from("sorting").select("sort_date, amount, amount_paid"),
         supabase.from("warehousing").select("entry_date, total_amount, warehouse_charge, amount_received"),
       ]);
@@ -211,9 +232,13 @@ function Dashboard() {
       const lifetimeFarmers = new Set(lifeList.map((r) => r.farmer_id).filter(Boolean)).size;
 
       // Godown Stock Summary — completed processes (dry qty set) not yet dispatched.
-      const stockList = (stockRows.data ?? []) as Array<{ dry_qty_kg: number | null; dispatch_status: string | null; farmer_id: string | null }>;
-      const stockAvailable = stockList.filter((r) => r.dry_qty_kg != null && r.dispatch_status !== "dispatched");
-      const stockKg = stockAvailable.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0);
+      const stockList = (stockRows.data ?? []) as Array<{ dry_qty_kg: number | null; dispatched_qty_kg: number | null; dispatch_status: string | null; farmer_id: string | null }>;
+      // Remaining stock only — partially dispatched collections count what is left.
+      const stockAvailable = stockList.filter(
+        (r) => r.dry_qty_kg != null && r.dispatch_status !== "dispatched" &&
+          Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0) > 0,
+      );
+      const stockKg = stockAvailable.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0);
       const stockFarmers = new Set(stockAvailable.map((r) => r.farmer_id).filter(Boolean)).size;
 
       // Unified recent activity with source + link
@@ -306,6 +331,27 @@ function Dashboard() {
         <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
         <p className="text-sm text-muted-foreground mt-1">Today's procurement at a glance.</p>
       </div>
+
+      {!!godown?.waiting && (
+        <Link to="/warehousing" className="block">
+          <Card className="border-amber-500/50 bg-amber-500/10 hover:shadow-md hover:-translate-y-0.5 transition-all">
+            <CardContent className="p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="grid size-9 place-items-center rounded-2xl bg-card text-amber-600">
+                  <Warehouse className="size-4" />
+                </span>
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Waiting for Approval</div>
+                  <div className="text-lg font-semibold tabular-nums">
+                    {godown.waiting} godown {godown.waiting === 1 ? "entry" : "entries"} · {kg(godown.waitingKg)}
+                  </div>
+                </div>
+              </div>
+              <span className="text-xs font-medium text-amber-700 dark:text-amber-300">Open Warehousing →</span>
+            </CardContent>
+          </Card>
+        </Link>
+      )}
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         <KPI label="Today's Proc Completed" value={isLoading ? "—" : data?.todayCount ?? 0} icon={ShoppingCart} to="/history" />
