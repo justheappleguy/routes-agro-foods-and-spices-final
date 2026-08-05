@@ -370,6 +370,7 @@ function HistoryPage() {
 
   return (
     <div className="max-w-[120rem] mx-auto space-y-6">
+      {animation}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Collection and Dispatch</h1>
