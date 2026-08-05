@@ -1,6 +1,6 @@
 // Central definitions for collection workflow + dispatch statuses.
 export type CollectionStatus =
-  | "pending" | "in_process" | "processing" | "drying" | "polishing" | "ready_for_dispatch" | "process_completed" | "dispatched";
+  | "pending" | "in_process" | "processing" | "drying" | "polishing" | "ready_for_dispatch" | "process_completed" | "in_godown" | "dispatched";
 
 export type DispatchStatus = "in_warehouse" | "dispatched";
 export type DispatchType = "collected_by_farmer" | "purchased_by_routes";
@@ -13,6 +13,7 @@ export const COLLECTION_STATUS_LABELS: Record<CollectionStatus, string> = {
   polishing: "Polishing",
   ready_for_dispatch: "Ready for Dispatch",
   process_completed: "Process Completed, Waiting for Dispatch",
+  in_godown: "Process Completed — Now at Warehouse, Waiting for Dispatch",
   dispatched: "Dispatched",
 };
 
@@ -24,6 +25,7 @@ export const COLLECTION_STATUS_STYLES: Record<CollectionStatus, string> = {
   polishing: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 ring-indigo-500/30",
   ready_for_dispatch: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-emerald-500/30",
   process_completed: "bg-teal-500/15 text-teal-700 dark:text-teal-300 ring-teal-500/30",
+  in_godown: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-emerald-500/30",
   dispatched: "bg-brand/20 text-brand ring-brand/30",
 };
 
