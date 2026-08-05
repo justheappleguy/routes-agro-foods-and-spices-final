@@ -57,8 +57,8 @@ type Row = {
   dispatch_status: string | null;
   dispatch_type: string | null;
   dispatch_date: string | null;
-  first_dispatch_date: string | null;
-  last_dispatch_date: string | null;
+  first_dispatch_date?: string | null;
+  last_dispatch_date?: string | null;
   collection_status: string | null;
   payment_status: string | null;
   amount_paid: number | null;
@@ -111,7 +111,7 @@ function HistoryPage() {
     queryFn: async () => {
       let query = supabase.from("purchases")
         .select(
-          "id, order_no, receipt_no, purchase_date, bags, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, first_dispatch_date, last_dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
+          "id, order_no, receipt_no, purchase_date, bags, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
           { count: "exact" },
         )
         .order("purchase_date", { ascending: false })
@@ -164,7 +164,7 @@ function HistoryPage() {
     enabled: !!exportFarmerId,
     queryFn: async () => {
       let query = supabase.from("purchases")
-        .select("purchase_date, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, dispatch_status, dispatch_date, first_dispatch_date, last_dispatch_date, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
+        .select("purchase_date, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, dispatch_status, dispatch_date, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
         .eq("farmer_id", exportFarmerId)
         .order("purchase_date", { ascending: true });
       if (exportFarmId !== "all") query = query.eq("farm_id", exportFarmId);
