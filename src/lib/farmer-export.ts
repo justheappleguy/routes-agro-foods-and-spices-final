@@ -59,7 +59,7 @@ export function exportFarmerExcel(data: FarmerExportData) {
     HEAD,
     ...data.rows.map((r) => [
       r.date, r.farm,
-      Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.remaining_kg ?? r.dry_qty_kg)), Number(n2(r.drying_ratio)),
+      Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.remaining_kg ?? r.dry_qty_kg)),
       r.dispatch_status ?? "—", r.dispatch_dates ?? "—",
       Number(n2(r.drying_ratio)), r.payment_status, Number(n2(r.amount)),
     ]),
