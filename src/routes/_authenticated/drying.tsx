@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { kg, fmtDate, fmtTime } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, dryingMessage } from "@/lib/whatsapp";
-import { StatusBadge, computeCollectionStatus } from "@/lib/order-status";
+import { StatusBadge, computeCollectionStatus, dispatchStateOf, dispatchDatesLabel } from "@/lib/order-status";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { ConfirmSave } from "@/components/ui/confirm-save";
 
@@ -76,7 +76,7 @@ function DryingPage() {
     queryKey: ["purchases", "drying"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
+        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, dispatch_date, first_dispatch_date, last_dispatch_date, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
         .order("purchase_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(200);
@@ -214,19 +214,24 @@ function DryingPage() {
                 </td></tr>
               )}
               {filtered.map((r) => {
-                const dispatched = r.dispatch_status === "dispatched";
+                const dispatched = dispatchStateOf(r) === "dispatched";
                 const remaining = Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
                 const collectionStatus = computeCollectionStatus(r);
-                const displayedStatus = godownPurchaseIds?.has(r.id) && remaining > 0
-                  ? "in_godown"
-                  : collectionStatus === "in_process" && r.dry_qty_kg != null
-                    ? "process_completed"
-                    : collectionStatus;
+                const displayedStatus = collectionStatus === "partially_dispatched"
+                  ? "partially_dispatched"
+                  : godownPurchaseIds?.has(r.id) && remaining > 0
+                    ? "in_godown"
+                    : collectionStatus === "in_process" && r.dry_qty_kg != null
+                      ? "process_completed"
+                      : collectionStatus;
                 return (
                   <tr key={r.id} className="hover:bg-muted/30">
                     <td className="px-3 py-3 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">
                       <div>{fmtDate(r.purchase_date)}</div>
+                      {dispatchDatesLabel(r) !== "—" && (
+                        <div className="text-[10px] text-muted-foreground">collected {dispatchDatesLabel(r, " + ")}</div>
+                      )}
                       {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                     </td>
                     <td className="px-3 py-3 font-medium">
@@ -244,6 +249,9 @@ function DryingPage() {
                     <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
                     <td className="px-3 py-3">
                       <StatusBadge status={displayedStatus} kind="collection" />
+                      {displayedStatus === "partially_dispatched" && (
+                        <div className="text-[10px] text-muted-foreground tabular-nums mt-1">Left {kg(remaining)}</div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right">
                       {canWrite && (dispatched && !isAdmin ? (

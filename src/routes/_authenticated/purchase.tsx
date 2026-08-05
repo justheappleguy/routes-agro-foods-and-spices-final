@@ -18,7 +18,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Search, Save, MessageCircle, Check, Plus, Pencil, Trash2, Users, ArrowLeft, Sparkles, Eye } from "lucide-react";
-import { StatusBadge, computeCollectionStatus } from "@/lib/order-status";
+import { StatusBadge, computeCollectionStatus, dispatchDatesLabel } from "@/lib/order-status";
 import { ConfirmSave } from "@/components/ui/confirm-save";
 import { toast } from "sonner";
 import { inr, kg, fmtDate } from "@/lib/format";
@@ -155,7 +155,7 @@ function PurchaseEntryPage() {
     queryKey: ["purchases", "recent"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
+        .select("id,order_no,receipt_no,purchase_date,bags,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,first_dispatch_date,last_dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
         .order("created_at", { ascending: false }).limit(15);
       if (error) throw error;
       return data as any[];
@@ -445,11 +445,13 @@ function PurchaseEntryPage() {
                 const editable = canWrite && !locked;
                 const remaining = Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
                 const collectionStatus = computeCollectionStatus(r);
-                const displayedStatus = godownPurchaseIds?.has(r.id) && remaining > 0
-                  ? "in_godown"
-                  : collectionStatus === "in_process" && r.dry_qty_kg != null
-                    ? "process_completed"
-                    : collectionStatus;
+                const displayedStatus = collectionStatus === "partially_dispatched"
+                  ? "partially_dispatched"
+                  : godownPurchaseIds?.has(r.id) && remaining > 0
+                    ? "in_godown"
+                    : collectionStatus === "in_process" && r.dry_qty_kg != null
+                      ? "process_completed"
+                      : collectionStatus;
                 return (
                 <tr key={r.id} className="hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3 tabular-nums font-mono text-xs">
@@ -463,6 +465,9 @@ function PurchaseEntryPage() {
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <div>{fmtDate(r.purchase_date)}</div>
+                    {dispatchDatesLabel(r) !== "—" && (
+                      <div className="text-[10px] text-muted-foreground">collected {dispatchDatesLabel(r, " + ")}</div>
+                    )}
                     {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                   </td>
                   <td className="px-4 py-3 font-medium">
