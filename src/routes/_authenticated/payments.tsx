@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/db";
+import { lotCharge, lotStorageDays, type WarehouseLot } from "@/lib/godown";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,8 @@ import { cn } from "@/lib/utils";
 import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+import { useDailyRollover } from "@/hooks/use-daily-rollover";
+import { useActionAnimation } from "@/components/ui/action-animation";
 import { SACK_RATE } from "@/lib/sack-export";
 import {
   exportStatementExcel, exportStatementPdf, exportStatementJpeg, type StatementRow,
@@ -96,6 +99,7 @@ const emptyLedger = {
 
 function PaymentsPage() {
   const qc = useQueryClient();
+  const { play, animation } = useActionAnimation();
   const { user, canWrite } = useAuth();
 
   const [ledgerOpen, setLedgerOpen] = useState(false);
@@ -134,9 +138,11 @@ function PaymentsPage() {
 
   // Live updates: any change in the source tables refreshes every derived figure.
   useRealtimeInvalidate(
-    ["purchases", "payments", "sorting", "warehousing"],
+    ["purchases", "payments", "sorting", "warehousing", "warehouse_lots", "sack_returns", "sack_payments"],
     [["receivables"], ["payments"], ["dashboard"]],
+    { pollMs: 8_000 },
   );
+  useDailyRollover();
 
   const { data: farmers = [] } = useQuery({
     queryKey: ["farmers", "min"],
@@ -208,27 +214,37 @@ function PaymentsPage() {
           weight: 0,
         };
       });
-      // Automatic godown records (released lots carry the final storage charge).
+      // Automatic warehouse records. Stock still in storage accrues a live
+      // daily charge, so it appears here from the approval date onward and the
+      // amount grows every day until the lot is released.
       const lotRes = await db.from("warehouse_lots")
-        .select("id,release_date,last_collection_date,farmer_id,farmer_name,final_charge,amount_received,pending_amount,payment_status,total_weight,status")
-        .eq("status", "released");
+        .select("id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,status")
+        .in("status", ["approved", "released"]);
       const godown: Receivable[] = (lotRes.data ?? []).map((r: any) => {
-        const total = Number(r.final_charge ?? 0);
+        const lot = r as WarehouseLot;
+        const live = lot.status !== "released";
+        const total = live
+          ? Math.round(lotCharge(lot) * 100) / 100
+          : Number(r.final_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
+        const days = live ? lotStorageDays(lot) : Number(r.storage_days_final ?? 0);
         return {
           source: "godown" as const,
           id: r.id,
-          date: r.release_date ?? r.last_collection_date,
+          date: (live ? r.approval_date : r.release_date) ?? r.last_collection_date,
           party: r.farmer_name,
           farmer_id: r.farmer_id ?? null,
           total,
           paid,
-          pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
-          status: (r.payment_status ?? "pending") as PaymentStatus,
-          reference: null,
+          pending: Math.max(0, total - paid),
+          status: (total > 0 && paid >= total ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
+          reference: live
+            ? `In storage · ${days} day${days === 1 ? "" : "s"} @ ₹${Number(r.rate_per_kg_per_day ?? 0.1).toFixed(2)}/kg/day`
+            : `Released · ${days} day${days === 1 ? "" : "s"}`,
           weight: Number(r.total_weight ?? 0),
         };
-      });
+      }).filter((r: Receivable) => r.total > 0);
+
       // Sack charges (₹40 per Routes sack used in Drying & Polishing).
       // Sacks the farmer returns are deducted before billing.
       const [sackUse, sackRet, sackPay] = await Promise.all([
@@ -264,28 +280,54 @@ function PaymentsPage() {
         if (!r.farmer_id) continue;
         ensureSack(r.farmer_id, "—").paid += Number(r.amount ?? Number(r.sacks_paid ?? 0) * SACK_RATE);
       }
-      const sacks: Receivable[] = [...sackMap.entries()]
-        .map(([farmer_id, s]) => {
-          const billableSacks = Math.max(0, s.used - s.returned);
-          const total = billableSacks * SACK_RATE;
-          const paid = Math.min(s.paid, total);
-          const pending = Math.max(0, total - paid);
-          return {
+      const sacks: Receivable[] = [];
+      for (const [farmer_id, s] of sackMap.entries()) {
+        // Sacks the farmer still holds are billed; anything returned is not.
+        const billableSacks = Math.max(0, s.used - s.returned);
+        const total = billableSacks * SACK_RATE;
+        const paid = Math.min(s.paid, total);
+        const pending = Math.max(0, total - paid);
+        const date = s.date || new Date().toISOString().slice(0, 10);
+
+        if (total > 0) {
+          sacks.push({
             source: "sack" as const,
             id: farmer_id,
-            date: s.date || new Date().toISOString().slice(0, 10),
+            date,
             party: s.name,
             farm: s.farm,
             farmer_id,
             total,
             paid,
             pending,
-            status: (pending <= 0 ? (total > 0 ? "paid" : "pending") : paid > 0 ? "partial" : "pending") as PaymentStatus,
+            status: (pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
             reference: `${billableSacks} sacks @ ₹${SACK_RATE}`,
             weight: 0,
-          };
-        })
-        .filter((r) => r.total > 0);
+          });
+        }
+
+        // Sacks returned after the farmer had already paid for them. That money
+        // is owed back, so it shows as a credit line that reduces the farmer's
+        // total outstanding automatically.
+        const credit = Math.round(Math.max(0, s.paid - total) * 100) / 100;
+        if (credit > 0) {
+          sacks.push({
+            source: "sack" as const,
+            id: `${farmer_id}:sack-credit`,
+            date,
+            party: s.name,
+            farm: s.farm,
+            farmer_id,
+            total: -credit,
+            paid: 0,
+            pending: -credit,
+            status: "pending" as PaymentStatus,
+            reference: `Sack return credit — ₹${credit.toFixed(2)} deducted from total due`,
+            weight: 0,
+          });
+        }
+      }
+
 
       return [...purchases, ...sortings, ...warehouses, ...godown, ...sacks];
 
@@ -445,18 +487,41 @@ function PaymentsPage() {
         : "Cardamom Warehousing";
     const list = [...groups.values()];
 
+    // Anything still unpaid from before the selected period is carried into the
+    // reminder as "Previous Balance" so the farmer sees the true total due.
+    const prevBalanceFor = (farmer_id: string | null, party: string) => {
+      if (!period) return 0;
+      const key = party.trim().toLowerCase();
+      const rows = scopedReceivables.filter((r) =>
+        r.date < period.start &&
+        (farmer_id ? r.farmer_id === farmer_id : r.party.trim().toLowerCase() === key),
+      );
+      return Math.max(0, Math.round(rows.reduce((s, r) => s + r.pending, 0) * 100) / 100);
+    };
+    const itemsOf = (items: typeof chosen) =>
+      items.map((r) => ({
+        service: serviceOf(r.source),
+        reference: r.reference,
+        date: r.date ? fmtDate(r.date) : null,
+        pending: r.pending,
+        total: r.total,
+      }));
+
     // More than one party → one combined message covering every selected reminder.
     if (list.length > 1) {
+      const parties = list.map((g) => {
+        const prev = prevBalanceFor(g.farmer_id, g.party);
+        return {
+          party_name: g.party,
+          items: itemsOf(g.items),
+          previous_balance: prev,
+          total_outstanding: prev + g.items.reduce((s, r) => s + r.pending, 0),
+        };
+      });
       const msg = bulkPaymentReminderMessage({
         as_of_date: asOf,
-        parties: list.map((g) => ({
-          party_name: g.party,
-          items: g.items.map((r) => ({
-            service: serviceOf(r.source), reference: r.reference, pending: r.pending, total: r.total,
-          })),
-          total_outstanding: g.items.reduce((s, r) => s + r.pending, 0),
-        })),
-        grand_total: chosen.reduce((s, r) => s + r.pending, 0),
+        parties,
+        grand_total: parties.reduce((s, p) => s + p.total_outstanding, 0),
       });
       window.open(buildWaLink("", msg), "_blank", "noopener,noreferrer");
       toast.success(`Combined reminder for ${list.length} parties ready`);
@@ -466,15 +531,16 @@ function PaymentsPage() {
 
     const g = list[0];
     const farmer = g.farmer_id ? farmers.find((f) => f.id === g.farmer_id) : farmers.find((f) => f.name.toLowerCase() === g.party.toLowerCase());
-    const phone = (farmer?.mobile ?? "").trim();
-    if (!phone) { toast.error(`No phone for ${g.party}`); return; }
+    const phone = ((farmer as any)?.whatsapp ?? farmer?.mobile ?? "").trim();
+    if (!phone) { toast.error(`No WhatsApp/mobile number saved for ${g.party}`); return; }
+    const prev = prevBalanceFor(g.farmer_id, g.party);
     openWhatsApp(phone, paymentReminderMessage({
       party_name: g.party,
       as_of_date: asOf,
-      items: g.items.map((r) => ({
-        service: serviceOf(r.source), reference: r.reference, pending: r.pending, total: r.total,
-      })),
-      total_outstanding: g.items.reduce((s, r) => s + r.pending, 0),
+      items: itemsOf(g.items),
+      previous_balance: prev,
+      previous_balance_label: period ? `Previous Balance (before ${period.label})` : "Previous Balance",
+      total_outstanding: prev + g.items.reduce((s, r) => s + r.pending, 0),
     }));
     toast.success("Opened WhatsApp reminder");
     setSelected(new Set());
@@ -538,6 +604,7 @@ function PaymentsPage() {
       if (ins.error) throw ins.error;
     },
     onSuccess: () => {
+      play("payment", "Payment recorded");
       toast.success("Payment recorded");
       qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
@@ -622,6 +689,7 @@ function PaymentsPage() {
       }
     },
     onSuccess: () => {
+      play("payment", `Recorded ${bulkSelected.length} payment${bulkSelected.length > 1 ? "s" : ""}`);
       toast.success(`Recorded ${bulkSelected.length} payment${bulkSelected.length > 1 ? "s" : ""}`);
       qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
@@ -754,31 +822,41 @@ function PaymentsPage() {
 
   const sendFarmerReminder = () => {
     if (!selectedFarmer) { toast.error("Select a farmer first"); return; }
-    const items = scopedReceivables.filter((r) => r.pending > 0);
-    if (!items.length) { toast.success("No pending balance for this farmer"); return; }
-    const phone = (selectedFarmer.mobile ?? "").trim();
-    if (!phone) { toast.error(`No phone number for ${selectedFarmer.name}`); return; }
+    // Inside the selected period vs. carried forward from before it.
+    const pendingRows = scopedReceivables.filter((r) => r.pending > 0);
+    const items = period ? pendingRows.filter((r) => r.date >= period.start && r.date <= period.end) : pendingRows;
+    const previous = period
+      ? Math.max(0, Math.round(pendingRows.filter((r) => r.date < period.start)
+          .reduce((s, r) => s + r.pending, 0) * 100) / 100)
+      : 0;
+    if (!items.length && previous <= 0) { toast.success("No pending balance for this farmer"); return; }
+    const phone = ((selectedFarmer as any).whatsapp ?? selectedFarmer.mobile ?? "").trim();
+    if (!phone) { toast.error(`No WhatsApp/mobile number saved for ${selectedFarmer.name}`); return; }
     openWhatsApp(phone, paymentReminderMessage({
       party_name: selectedFarmer.name,
       as_of_date: fmtDate(new Date()),
       items: items.map((r) => ({
         service: SOURCE_LABEL[r.source] ?? r.source,
         reference: r.reference,
+        date: r.date ? fmtDate(r.date) : null,
         pending: r.pending,
         total: r.total,
       })),
-      total_outstanding: items.reduce((s, r) => s + r.pending, 0),
+      previous_balance: previous,
+      previous_balance_label: period ? `Previous Balance (before ${period.label})` : "Previous Balance",
+      total_outstanding: previous + items.reduce((s, r) => s + r.pending, 0),
     }));
     toast.success("Opened WhatsApp reminder");
   };
 
   return (
     <div className="max-w-[100rem] mx-auto space-y-6">
+      {animation}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Payments</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Auto-loaded receivables from Collections, Sorting, Godown and Sack Charges. Record partial or full payments.
+            Auto-loaded receivables from Collections, Sorting, Warehouse and Sack Charges. Record partial or full payments.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

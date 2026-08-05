@@ -71,16 +71,12 @@ export const lotStatusTone: Record<LotStatus, string> = {
 
 /** Rebuilds hidden lots then returns every lot ordered newest first. */
 export async function fetchWarehouseLots(): Promise<WarehouseLot[]> {
-  const rpc = await db.rpc("sync_warehouse_lots");
-
-  console.log("RPC RESULT", rpc);
+  await db.rpc("sync_warehouse_lots");
 
   const result = await db
     .from("warehouse_lots")
     .select("*")
     .order("last_collection_date", { ascending: false });
-
-  console.log("WAREHOUSE RESULT", result);
 
   if (result.error) {
     console.error(result.error);
@@ -88,4 +84,57 @@ export async function fetchWarehouseLots(): Promise<WarehouseLot[]> {
   }
 
   return (result.data ?? []) as WarehouseLot[];
+}
+
+/**
+ * Releases every open godown lot that contains one of the given collections.
+ * Called when stock is dispatched from the Collection & Dispatch page so the
+ * Warehouse page immediately moves that stock into the Released tab.
+ */
+export async function releaseLotsForPurchases(
+  purchaseIds: string[],
+  releaseDate: string,
+  releasedBy: string,
+): Promise<number> {
+  if (!purchaseIds.length) return 0;
+
+  const { data, error } = await db
+    .from("warehouse_lots")
+    .select("*")
+    .in("status", ["hold", "waiting_approval", "approved"]);
+  if (error || !data) return 0;
+
+  const affected = (data as WarehouseLot[]).filter((lot) =>
+    (lot.purchase_ids ?? []).some((id) => purchaseIds.includes(id)),
+  );
+
+  for (const lot of affected) {
+    const days = lot.approval_date ? daysBetween(lot.approval_date, releaseDate) : 0;
+    const charge =
+      lot.status === "approved"
+        ? Math.round(
+            Number(lot.total_weight ?? 0) *
+              Number(lot.rate_per_kg_per_day ?? GODOWN_RATE) *
+              days *
+              100,
+          ) / 100
+        : 0;
+    const received = Number(lot.amount_received ?? 0);
+    await db
+      .from("warehouse_lots")
+      .update({
+        status: "released",
+        release_date: releaseDate,
+        released_by: releasedBy,
+        storage_days_final: days,
+        final_charge: charge,
+        pending_amount: Math.max(0, charge - received),
+        payment_status:
+          charge > 0 && received >= charge ? "paid" : received > 0 ? "partial" : "pending",
+        remarks: lot.remarks ?? "Released automatically on dispatch",
+      } as never)
+      .eq("id", lot.id);
+  }
+
+  return affected.length;
 }

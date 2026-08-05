@@ -275,10 +275,10 @@ function WarehousingPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-            <Warehouse className="size-6 text-primary" /> Godown
+            <Warehouse className="size-6 text-primary" /> Warehouse Stocks
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Godown records are generated automatically from processed collections. Manual entries stay available below.
+            Warehouse records are generated automatically from processed collections. Manual entries stay available below.
           </p>
         </div>
         {canWrite && (
@@ -291,7 +291,7 @@ function WarehousingPage() {
       <AutoGodown />
 
       <div className="pt-2 border-t">
-        <h2 className="text-lg font-semibold tracking-tight mt-4">Manual Godown Entries</h2>
+        <h2 className="text-lg font-semibold tracking-tight mt-4">Manual Warehouse Entries</h2>
       </div>
 
 
