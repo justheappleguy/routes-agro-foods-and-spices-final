@@ -274,11 +274,15 @@ function HistoryPage() {
         collection_status: "dispatched",
       }).in("id", ids);
       if (error) throw error;
+      await releaseLotsForPurchases(ids, bulkDate, user?.email ?? "system");
       return ids.length;
     },
     onSuccess: (n) => {
+      play("dispatch", `${n} order${n === 1 ? "" : "s"} dispatched`);
       toast.success(`${n} order${n === 1 ? "" : "s"} dispatched`);
       qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
+      qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setBulkOpen(false);
       setSelected(new Set());
