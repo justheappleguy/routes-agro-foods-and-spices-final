@@ -76,7 +76,7 @@ function DryingPage() {
     queryKey: ["purchases", "drying"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
+        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, dispatch_date, first_dispatch_date, last_dispatch_date, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
         .order("purchase_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(200);
