@@ -338,6 +338,8 @@ function HistoryPage() {
         raw_qty_kg: r.raw_qty_kg ?? null,
         dry_qty_kg: r.dry_qty_kg ?? null,
         remaining_kg: r.dry_qty_kg != null ? Number(remainingOf(r).toFixed(2)) : null,
+        dispatched_kg: Number(r.dispatched_qty_kg ?? 0) > 0 ? Number(Number(r.dispatched_qty_kg).toFixed(2)) : null,
+        dispatch_dates: dispatchDatesLabel(r, " and "),
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
         status: COLLECTION_STATUS_LABELS[computeCollectionStatus(r) as CollectionStatus],
       })),
