@@ -10,6 +10,7 @@ import { useTheme } from "@/lib/theme";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
 import { RoutesLogo } from "@/components/brand/Logo";
+import { ActionAnimationProvider } from "@/components/ui/action-animation";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import appleGuyLogo from "@/assets/just-the-apple-guy.png";
