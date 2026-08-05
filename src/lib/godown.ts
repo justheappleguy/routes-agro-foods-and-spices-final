@@ -204,3 +204,22 @@ export async function releaseLotsForPurchases(
 
   return affected.length;
 }
+
+/** Dispatch a quantity out of one collection; keeps the godown lot in sync. */
+export async function dispatchPurchaseQty(args: {
+  purchaseId: string;
+  weight: number;
+  date: string;
+  by: string;
+  dispatchType?: string;
+}) {
+  const { data, error } = await db.rpc("dispatch_purchase_qty", {
+    p_purchase_id: args.purchaseId,
+    p_weight: args.weight,
+    p_date: args.date,
+    p_by: args.by,
+    p_dispatch_type: args.dispatchType ?? "collected_by_farmer",
+  });
+  if (error) throw error;
+  return data as { dispatched: number; remaining: number; charge: number };
+}
