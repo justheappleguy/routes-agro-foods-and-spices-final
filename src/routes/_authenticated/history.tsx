@@ -57,8 +57,8 @@ type Row = {
   dispatch_status: string | null;
   dispatch_type: string | null;
   dispatch_date: string | null;
-  first_dispatch_date: string | null;
-  last_dispatch_date: string | null;
+  first_dispatch_date?: string | null;
+  last_dispatch_date?: string | null;
   collection_status: string | null;
   payment_status: string | null;
   amount_paid: number | null;
