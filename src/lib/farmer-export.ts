@@ -75,7 +75,7 @@ export function exportFarmerExcel(data: FarmerExportData) {
 /* ----------------------------------- PDF ---------------------------------- */
 export function exportFarmerPdf(data: FarmerExportData) {
   const t = farmerExportTotals(data.rows);
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const width = doc.internal.pageSize.getWidth();
 
   doc.setFont("helvetica", "bold");
@@ -98,14 +98,15 @@ export function exportFarmerPdf(data: FarmerExportData) {
     startY,
     head: [HEAD],
     body: data.rows.map((r) => [
-      r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount),
+      r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg),
+      r.dispatch_status ?? "—", r.dispatch_dates ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
     ]),
-    foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), n2(t.avgRatio), "", n2(t.amount)]],
+    foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", "", n2(t.avgRatio), "", n2(t.amount)]],
     styles: { fontSize: 9, cellPadding: 5 },
     headStyles: { fillColor: [31, 41, 55], textColor: 255 },
     footStyles: { fillColor: [243, 244, 246], textColor: 20, fontStyle: "bold" },
     columnStyles: {
-      2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 7: { halign: "right" },
+      2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 9: { halign: "right" },
     },
     margin: { left: 40, right: 40 },
   });
@@ -117,7 +118,7 @@ export function exportFarmerPdf(data: FarmerExportData) {
 export async function exportFarmerJpeg(data: FarmerExportData) {
   const t = farmerExportTotals(data.rows);
   const scale = 2;
-  const W = 1000;
+  const W = 1340;
   const pad = 40;
   const rowH = 30;
   const headerH = 120 + (data.filters?.length ?? 0) * 20;
@@ -152,14 +153,16 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
 
   // Column layout
   const cols = [
-    { label: HEAD[0], w: 110, align: "left" as const },
-    { label: HEAD[1], w: 150, align: "left" as const },
-    { label: HEAD[2], w: 105, align: "right" as const },
-    { label: HEAD[3], w: 105, align: "right" as const },
-    { label: HEAD[4], w: 115, align: "right" as const },
-    { label: HEAD[5], w: 105, align: "right" as const },
-    { label: HEAD[6], w: 140, align: "left" as const },
-    { label: HEAD[7], w: 130, align: "right" as const },
+    { label: HEAD[0], w: 105, align: "left" as const },
+    { label: HEAD[1], w: 130, align: "left" as const },
+    { label: HEAD[2], w: 100, align: "right" as const },
+    { label: HEAD[3], w: 100, align: "right" as const },
+    { label: HEAD[4], w: 110, align: "right" as const },
+    { label: HEAD[5], w: 150, align: "left" as const },
+    { label: HEAD[6], w: 215, align: "left" as const },
+    { label: HEAD[7], w: 100, align: "right" as const },
+    { label: HEAD[8], w: 130, align: "left" as const },
+    { label: HEAD[9], w: 120, align: "right" as const },
   ];
   const tableW = cols.reduce((s, c) => s + c.w, 0);
   const x0 = (W - tableW) / 2;
@@ -182,11 +185,14 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
   drawRow(cols.map((c) => c.label), { bg: "#1f2937", bold: true, color: "#ffffff" });
   data.rows.forEach((r, i) => {
     drawRow(
-      [r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount)],
+      [
+        r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg),
+        r.dispatch_status ?? "—", r.dispatch_dates ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
+      ],
       { bg: i % 2 ? "#f9fafb" : "#ffffff" },
     );
   });
-  drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
+  drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", "", n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
 
   ctx.strokeStyle = "#e5e7eb";
   ctx.lineWidth = 1;
