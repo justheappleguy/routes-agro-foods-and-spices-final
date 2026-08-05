@@ -560,6 +560,7 @@ function PaymentsPage() {
       if (!payTarget) throw new Error("Missing target");
       const amt = Number(payAmount || 0);
       if (!amt || amt <= 0) throw new Error("Enter a valid amount");
+      if (!payDate) throw new Error("Select the payment date");
       const capped = Math.min(amt, payTarget.pending);
       const newPaid = payTarget.paid + capped;
       const newPending = Math.max(0, payTarget.total - newPaid);
@@ -645,6 +646,7 @@ function PaymentsPage() {
   const recordBulkPayment = useMutation({
     mutationFn: async () => {
       if (!bulkSelected.length) throw new Error("No receivables selected");
+      if (!bulkDate) throw new Error("Select the payment date");
       if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer.");
       for (const r of bulkSelected) {
         const capped = r.pending;
@@ -707,6 +709,7 @@ function PaymentsPage() {
     mutationFn: async () => {
       const amt = Number(ledgerForm.amount || 0);
       if (!amt) throw new Error("Amount is required");
+      if (!ledgerForm.payment_date) throw new Error("Select the date");
       const payload = {
         payment_date: ledgerForm.payment_date,
         kind: ledgerForm.kind,
