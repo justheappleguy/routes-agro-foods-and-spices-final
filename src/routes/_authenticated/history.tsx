@@ -161,7 +161,7 @@ function HistoryPage() {
     enabled: !!exportFarmerId,
     queryFn: async () => {
       let query = supabase.from("purchases")
-        .select("purchase_date, raw_qty_kg, dry_qty_kg, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
+        .select("purchase_date, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
         .eq("farmer_id", exportFarmerId)
         .order("purchase_date", { ascending: true });
       if (exportFarmId !== "all") query = query.eq("farm_id", exportFarmId);
@@ -175,6 +175,7 @@ function HistoryPage() {
         farm: r.farm?.name ?? "—",
         raw_qty_kg: Number(r.raw_qty_kg ?? 0),
         dry_qty_kg: Number(r.dry_qty_kg ?? 0),
+        remaining_kg: Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
         drying_ratio: Number(r.drying_ratio ?? 0),
         payment_status: paymentStatusLabel(r.payment_status),
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
@@ -219,6 +220,17 @@ function HistoryPage() {
     [["purchases"], ["warehouse_lots"], ["receivables"], ["dashboard"], ["payments"]],
     { pollMs: 3_000 },
   );
+
+  const { data: godownPurchaseIds } = useQuery({
+    queryKey: ["warehouse_lots", "approved-ids"],
+    queryFn: async () => {
+      const { data } = await supabase.from("warehouse_lots" as any)
+        .select("purchase_ids").eq("status", "approved");
+      const set = new Set<string>();
+      for (const lot of (data ?? []) as any[]) for (const id of lot.purchase_ids ?? []) set.add(id);
+      return set;
+    },
+  });
 
   const remainingOf = (r: Row) => Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
 
@@ -552,7 +564,11 @@ function HistoryPage() {
                     <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.drying_date ? fmtDate(r.drying_date) : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.polishing_date ? fmtDate(r.polishing_date) : "—"}</td>
-                    <td className="px-3 py-3"><StatusBadge status={status === "in_process" && r.dry_qty_kg != null ? "process_completed" : status} /></td>
+                    <td className="px-3 py-3"><StatusBadge status={
+                        godownPurchaseIds?.has(r.id) && remainingOf(r) > 0
+                          ? "in_godown"
+                          : status === "in_process" && r.dry_qty_kg != null ? "process_completed" : status
+                      } /></td>
                     <td className="px-3 py-3">
                       <div className={`text-xs font-semibold ${paymentStatusTone(r.payment_status)}`}>
                         {paymentStatusLabel(r.payment_status)}
