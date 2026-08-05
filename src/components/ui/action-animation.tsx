@@ -1,4 +1,5 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Truck, PackageCheck, IndianRupee, Sprout, Warehouse } from "lucide-react";
 
 export type ActionAnimationKind =
@@ -96,22 +97,76 @@ export function ActionAnimation({
   );
 }
 
-/** Returns a `play()` trigger plus the overlay node to render. */
-export function useActionAnimation(duration = 1500) {
-  const [state, setState] = useState<{ kind: ActionAnimationKind; label?: string } | null>(null);
+type PlayFn = (kind: ActionAnimationKind, label?: string) => void;
 
-  const play = useCallback(
-    (kind: ActionAnimationKind, label?: string) => {
-      setState({ kind, label });
-      window.setTimeout(() => setState(null), duration);
-    },
-    [duration],
+const ActionAnimationContext = createContext<PlayFn | null>(null);
+
+/** Overlay duration — kept short so saving never feels slow. */
+const DURATION = 850;
+
+/**
+ * App-wide provider: renders one overlay for the whole app and automatically
+ * plays it after every successful mutation, so each page gets the feedback
+ * animation without extra wiring. Pages may still call `play()` for a custom
+ * kind/label.
+ */
+export function ActionAnimationProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<{ kind: ActionAnimationKind; label?: string; at: number } | null>(null);
+  const qc = useQueryClient();
+
+  const play = useCallback<PlayFn>((kind, label) => {
+    setState({ kind, label, at: Date.now() });
+  }, []);
+
+  useEffect(() => {
+    if (!state) return;
+    const t = window.setTimeout(() => setState(null), DURATION);
+    return () => window.clearTimeout(t);
+  }, [state]);
+
+  // Auto-play on any successful mutation anywhere in the app.
+  useEffect(() => {
+    const cache = qc.getMutationCache();
+    const unsub = cache.subscribe((event: any) => {
+      if (event?.type !== "updated" || event?.action?.type !== "success") return;
+      const meta = (event.mutation?.options?.meta ?? {}) as {
+        anim?: ActionAnimationKind;
+        animLabel?: string;
+        skipAnim?: boolean;
+      };
+      if (meta.skipAnim) return;
+      setState((prev) =>
+        // A page-specific play() that just fired wins.
+        prev && Date.now() - prev.at < 400
+          ? prev
+          : { kind: meta.anim ?? "collection", label: meta.animLabel ?? "Saved", at: Date.now() },
+      );
+    });
+    return unsub;
+  }, [qc]);
+
+  const value = useMemo(() => play, [play]);
+
+  return (
+    <ActionAnimationContext.Provider value={value}>
+      {children}
+      {state ? <ActionAnimation kind={state.kind} label={state.label} /> : null}
+    </ActionAnimationContext.Provider>
   );
+}
 
-  return {
-    play,
-    animation: state ? <ActionAnimation kind={state.kind} label={state.label} /> : null,
-  };
+/**
+ * Returns a `play()` trigger. The overlay itself is rendered globally by
+ * {@link ActionAnimationProvider}; `animation` stays for call-site
+ * compatibility and renders nothing.
+ */
+export function useActionAnimation() {
+  const ctx = useContext(ActionAnimationContext);
+  const play = useCallback<PlayFn>(
+    (kind, label) => ctx?.(kind, label),
+    [ctx],
+  );
+  return { play, animation: null as ReactNode };
 }
 
 /** Small animated placeholder used instead of plain "Loading…" text. */
