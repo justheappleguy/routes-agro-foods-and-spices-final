@@ -292,3 +292,90 @@ do $$ begin
 end $$;
 
 select public.sync_warehouse_lots();
+
+/* ==================================================================== *
+ * 7. Dispatch a quantity from a single collection (Collection & Dispatch
+ *    page). Keeps the godown lot weights in sync automatically.
+ * ==================================================================== */
+create or replace function public.dispatch_purchase_qty(
+  p_purchase_id uuid,
+  p_weight numeric,
+  p_date date,
+  p_by text,
+  p_dispatch_type text default 'collected_by_farmer'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_dry numeric;
+  v_done numeric;
+  v_left numeric;
+  v_lot public.warehouse_lots%rowtype;
+  v_days integer := 0;
+  v_charge numeric := 0;
+  v_total numeric;
+  v_received numeric;
+begin
+  select coalesce(dry_qty_kg, 0), coalesce(dispatched_qty_kg, 0)
+    into v_dry, v_done
+    from public.purchases where id = p_purchase_id for update;
+  if v_dry is null then raise exception 'Collection not found'; end if;
+
+  v_left := greatest(v_dry - v_done, 0);
+  if p_weight is null or p_weight <= 0 then raise exception 'Enter a dispatch quantity greater than 0'; end if;
+  if p_weight > v_left + 0.001 then
+    raise exception 'Only % kg remain for this collection', round(v_left, 2);
+  end if;
+
+  update public.purchases
+     set dispatched_qty_kg = v_done + p_weight,
+         dispatch_type     = p_dispatch_type,
+         dispatch_date     = coalesce(dispatch_date, p_date),
+         dispatched_by     = dispatched_by,
+         dispatch_status   = case when v_left - p_weight <= 0.001 then 'dispatched' else dispatch_status end,
+         collection_status = case when v_left - p_weight <= 0.001 then 'dispatched' else collection_status end
+   where id = p_purchase_id;
+
+  select * into v_lot
+    from public.warehouse_lots
+   where p_purchase_id = any (purchase_ids)
+     and status in ('hold', 'waiting_approval', 'approved')
+   order by created_at desc limit 1;
+
+  if found then
+    if v_lot.status = 'approved' and v_lot.approval_date is not null then
+      v_days := greatest(0, p_date - v_lot.approval_date);
+      v_charge := round(p_weight * coalesce(v_lot.rate_per_kg_per_day, 0.10) * v_days, 2);
+      insert into public.warehouse_lot_dispatches (lot_id, dispatch_date, weight, storage_days, charge, dispatch_type, released_by, remarks)
+      values (v_lot.id, p_date, p_weight, v_days, v_charge, p_dispatch_type, p_by, 'Dispatched from Collection & Dispatch');
+    end if;
+
+    v_total := round(coalesce(v_lot.final_charge, 0) + v_charge, 2);
+    v_received := coalesce(v_lot.amount_received, 0);
+
+    update public.warehouse_lots
+       set dispatched_weight = coalesce(dispatched_weight, 0) + p_weight,
+           final_charge      = v_total,
+           pending_amount    = greatest(0, v_total - v_received),
+           payment_status    = case
+             when v_total > 0 and v_received >= v_total then 'paid'
+             when v_received > 0 then 'partial'
+             else 'pending' end,
+           storage_days_final = case when v_lot.status = 'approved' then v_days else storage_days_final end,
+           release_date      = case when v_lot.status = 'approved' then p_date else release_date end,
+           released_by       = coalesce(p_by, released_by),
+           status            = case
+             when coalesce(dispatched_weight, 0) + p_weight >= coalesce(total_weight, 0) - 0.001 then 'released'
+             else status end,
+           updated_at        = now()
+     where id = v_lot.id;
+  end if;
+
+  return jsonb_build_object('dispatched', p_weight, 'remaining', round(v_left - p_weight, 2), 'charge', v_charge);
+end
+$$;
+
+grant execute on function public.dispatch_purchase_qty(uuid, numeric, date, text, text) to authenticated, service_role;
