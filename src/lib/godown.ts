@@ -10,6 +10,7 @@ export type WarehouseLot = {
   first_collection_date: string;
   last_collection_date: string;
   total_weight: number;
+  dispatched_weight: number | null;
   order_numbers: string[] | null;
   purchase_ids: string[] | null;
   hold_until: string;
@@ -43,11 +44,67 @@ export const lotStorageDays = (lot: WarehouseLot, asOf = todayIso()) => {
   return daysBetween(lot.approval_date, asOf);
 };
 
+/** Weight still physically sitting in the godown (total minus everything dispatched). */
+export const lotRemaining = (lot: WarehouseLot) =>
+  Math.max(0, Number(lot.total_weight ?? 0) - Number(lot.dispatched_weight ?? 0));
+
 export const lotCharge = (lot: WarehouseLot, asOf = todayIso()) => {
   if (lot.status === "released") return Number(lot.final_charge ?? 0);
   const rate = Number(lot.rate_per_kg_per_day ?? GODOWN_RATE);
-  return Number(lot.total_weight ?? 0) * rate * lotStorageDays(lot, asOf);
+  // Charges are always calculated on what is still in the godown, plus what
+  // has already been billed on earlier partial dispatches.
+  const live = lotRemaining(lot) * rate * lotStorageDays(lot, asOf);
+  return Number(lot.final_charge ?? 0) + live;
 };
+
+export type LotCollection = {
+  id: string;
+  order_no: string | null;
+  receipt_no: string | null;
+  purchase_date: string;
+  dry_qty_kg: number | null;
+  dispatched_qty_kg: number | null;
+  raw_qty_kg: number | null;
+  total_sacks_used: number | null;
+  drying_date: string | null;
+  polishing_date: string | null;
+  dispatch_status: string | null;
+  collection_status: string | null;
+};
+
+/** Collections that make up a hidden lot — used by the Details dialog. */
+export async function fetchLotCollections(lot: WarehouseLot): Promise<LotCollection[]> {
+  const ids = lot.purchase_ids ?? [];
+  if (!ids.length) return [];
+  const { data, error } = await db
+    .from("purchases")
+    .select("id, order_no, receipt_no, purchase_date, dry_qty_kg, dispatched_qty_kg, raw_qty_kg, total_sacks_used, drying_date, polishing_date, dispatch_status, collection_status")
+    .in("id", ids)
+    .order("purchase_date", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as LotCollection[];
+}
+
+/** Partially (or fully) dispatch stock out of a godown lot. */
+export async function dispatchFromLot(args: {
+  lotId: string;
+  weight: number;
+  date: string;
+  by: string;
+  dispatchType?: string;
+  remarks?: string | null;
+}) {
+  const { data, error } = await db.rpc("dispatch_from_lot", {
+    p_lot_id: args.lotId,
+    p_weight: args.weight,
+    p_date: args.date,
+    p_by: args.by,
+    p_dispatch_type: args.dispatchType ?? "collected_by_farmer",
+    p_remarks: args.remarks ?? null,
+  });
+  if (error) throw error;
+  return data as { dispatched: number; remaining: number; charge: number; days: number };
+}
 
 /** Days remaining in the mandatory 15-day hold period. */
 export const holdDaysLeft = (lot: WarehouseLot, asOf = todayIso()) =>
@@ -109,6 +166,15 @@ export async function releaseLotsForPurchases(
   );
 
   for (const lot of affected) {
+    if (lot.status === "approved") {
+      const { error: rpcError } = await db.rpc("release_warehouse_lot", {
+        p_lot_id: lot.id,
+        p_release_date: releaseDate,
+        p_released_by: releasedBy,
+        p_remarks: "Released automatically on dispatch",
+      });
+      if (!rpcError) continue;
+    }
     const days = lot.approval_date ? daysBetween(lot.approval_date, releaseDate) : 0;
     const charge =
       lot.status === "approved"
