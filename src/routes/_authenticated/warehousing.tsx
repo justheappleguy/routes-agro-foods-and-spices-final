@@ -159,6 +159,7 @@ function WarehousingPage() {
   const save = useMutation({
     mutationFn: async () => {
       if (!form.farmer_name.trim()) throw new Error("Farmer / Customer name required");
+      if (!form.entry_date) throw new Error("Entry date is required");
       if (!form.reference_no.trim()) throw new Error("Receipt Number is required (enter manually)");
       if (!form.net_weight || Number(form.net_weight) <= 0) throw new Error("Net weight required");
       if (!form.warehouse_in_date) throw new Error("Warehouse In Date is required");
