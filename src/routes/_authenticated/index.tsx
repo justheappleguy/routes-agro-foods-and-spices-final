@@ -232,7 +232,7 @@ function Dashboard() {
       const lifetimeFarmers = new Set(lifeList.map((r) => r.farmer_id).filter(Boolean)).size;
 
       // Godown Stock Summary — completed processes (dry qty set) not yet dispatched.
-      const stockList = (stockRows.data ?? []) as Array<{ dry_qty_kg: number | null; dispatched_qty_kg: number | null; dispatch_status: string | null; farmer_id: string | null }>;
+      const stockList = (stockRows.data ?? []) as unknown as Array<{ dry_qty_kg: number | null; dispatched_qty_kg: number | null; dispatch_status: string | null; farmer_id: string | null }>;
       // Remaining stock only — partially dispatched collections count what is left.
       const stockAvailable = stockList.filter(
         (r) => r.dry_qty_kg != null && r.dispatch_status !== "dispatched" &&
