@@ -152,9 +152,14 @@ function SackSummaryPage() {
         r.total_sacks = r.routes_sacks_used;
         r.own_sacks = 0;
         r.sack_cost = r.routes_sacks_used * SACK_RATE;
-        r.balance = r.routes_sacks_used - r.returned;
-        const billable = Math.max(0, r.balance - r.paid_sacks);
-        r.amount_due = billable * SACK_RATE;
+        // Sacks the farmer must still return: physically returned sacks AND
+        // sacks already billed/paid for both settle the obligation, so a fully
+        // billed farmer shows 0 to return.
+        r.balance = Math.max(0, r.routes_sacks_used - r.returned - r.paid_sacks);
+        r.amount_due = r.balance * SACK_RATE;
+        // Returned after billing → that money is owed back to the farmer and is
+        // deducted from what he owes the company on the Payments page.
+        r.refund_due = Math.max(0, r.returned + r.paid_sacks - r.routes_sacks_used) * SACK_RATE;
         return r;
       }).sort((a, b) => a.farmer_name.localeCompare(b.farmer_name));
 
