@@ -217,7 +217,9 @@ export function AppShell() {
           </header>
 
           <div className="flex-1 min-w-0 p-4 md:p-8">
-            <Outlet />
+            <ActionAnimationProvider>
+              <Outlet />
+            </ActionAnimationProvider>
           </div>
 
           <footer className="border-t border-border bg-card/50 px-4 md:px-6 py-4">
