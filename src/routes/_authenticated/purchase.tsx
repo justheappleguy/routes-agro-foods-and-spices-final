@@ -445,11 +445,13 @@ function PurchaseEntryPage() {
                 const editable = canWrite && !locked;
                 const remaining = Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
                 const collectionStatus = computeCollectionStatus(r);
-                const displayedStatus = godownPurchaseIds?.has(r.id) && remaining > 0
-                  ? "in_godown"
-                  : collectionStatus === "in_process" && r.dry_qty_kg != null
-                    ? "process_completed"
-                    : collectionStatus;
+                const displayedStatus = collectionStatus === "partially_dispatched"
+                  ? "partially_dispatched"
+                  : godownPurchaseIds?.has(r.id) && remaining > 0
+                    ? "in_godown"
+                    : collectionStatus === "in_process" && r.dry_qty_kg != null
+                      ? "process_completed"
+                      : collectionStatus;
                 return (
                 <tr key={r.id} className="hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3 tabular-nums font-mono text-xs">
@@ -463,6 +465,9 @@ function PurchaseEntryPage() {
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <div>{fmtDate(r.purchase_date)}</div>
+                    {dispatchDatesLabel(r) !== "—" && (
+                      <div className="text-[10px] text-muted-foreground">collected {dispatchDatesLabel(r, " + ")}</div>
+                    )}
                     {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                   </td>
                   <td className="px-4 py-3 font-medium">
