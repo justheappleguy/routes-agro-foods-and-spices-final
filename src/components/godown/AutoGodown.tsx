@@ -14,12 +14,15 @@ import { inr, kg, fmtDate } from "@/lib/format";
 import { openWhatsApp, godownReminderMessage } from "@/lib/whatsapp";
 import { useActionAnimation, LoadingRow } from "@/components/ui/action-animation";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   fetchWarehouseLots, lotCharge, lotStorageDays, holdDaysLeft, lotStatusLabel,
-  lotStatusTone, todayIso, type WarehouseLot,
+  lotStatusTone, todayIso, lotRemaining, fetchLotCollections, dispatchFromLot,
+  type WarehouseLot,
 } from "@/lib/godown";
+import { DISPATCH_TYPE_LABELS, StatusBadge, computeCollectionStatus } from "@/lib/order-status";
 import {
-  BellRing, CheckCircle2, Clock, IndianRupee, MessageCircle, PackageCheck, XCircle, Timer,
+  BellRing, CheckCircle2, Clock, IndianRupee, MessageCircle, PackageCheck, XCircle, Timer, Eye, Truck,
 } from "lucide-react";
 
 export function AutoGodown() {
@@ -30,10 +33,17 @@ export function AutoGodown() {
   const [releaseLot, setReleaseLot] = useState<WarehouseLot | null>(null);
   const [releaseDate, setReleaseDate] = useState(todayIso());
   const [releaseRemarks, setReleaseRemarks] = useState("");
+  const [releaseQty, setReleaseQty] = useState("");
+  const [releaseType, setReleaseType] = useState("collected_by_farmer");
+  const [detailsLot, setDetailsLot] = useState<WarehouseLot | null>(null);
 
   const { play, animation } = useActionAnimation();
 
-  useRealtimeInvalidate(["purchases", "warehouse_lots"], [["warehouse_lots"]], { pollMs: 10_000 });
+  useRealtimeInvalidate(
+    ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
+    [["warehouse_lots"], ["purchases"], ["warehouse-stock"], ["dashboard"]],
+    { pollMs: 3_000 },
+  );
 
   const { data: lots = [], isLoading, error } = useQuery({
     queryKey: ["warehouse_lots"],
@@ -53,7 +63,7 @@ export function AutoGodown() {
     [groups.stored],
   );
   const storedWeight = useMemo(
-    () => groups.stored.reduce((s, l) => s + Number(l.total_weight || 0), 0),
+    () => groups.stored.reduce((s, l) => s + lotRemaining(l), 0),
     [groups.stored],
   );
 
@@ -62,6 +72,9 @@ export function AutoGodown() {
     qc.invalidateQueries({ queryKey: ["purchases"] });
     qc.invalidateQueries({ queryKey: ["receivables"] });
     qc.invalidateQueries({ queryKey: ["dashboard"] });
+    qc.invalidateQueries({ queryKey: ["warehouse-stock"] });
+    qc.invalidateQueries({ queryKey: ["farmers"] });
+    qc.invalidateQueries({ queryKey: ["payments"] });
   };
 
   const approve = useMutation({
@@ -99,19 +112,27 @@ export function AutoGodown() {
 
   const release = useMutation({
     mutationFn: async () => {
-      if (!releaseLot) return;
-      const { error } = await db.rpc("release_warehouse_lot", {
-        p_lot_id: releaseLot.id,
-        p_release_date: releaseDate,
-        p_released_by: user?.email ?? "system",
-        p_remarks: releaseRemarks || null,
+      if (!releaseLot) return null;
+      const max = lotRemaining(releaseLot);
+      const qty = Number(releaseQty) || 0;
+      if (qty <= 0) throw new Error("Enter the quantity being dispatched");
+      if (qty > max + 0.001) throw new Error(`Only ${max.toFixed(2)} kg remain in the godown`);
+      return dispatchFromLot({
+        lotId: releaseLot.id,
+        weight: qty,
+        date: releaseDate,
+        by: user?.email ?? "system",
+        dispatchType: releaseType,
+        remarks: releaseRemarks || null,
       });
-      if (error) throw error;
     },
-    onSuccess: () => {
-      play("release", "Stock released");
-      toast.success("Stock released and removed from the warehouse");
-      setReleaseLot(null); setReleaseRemarks("");
+    onSuccess: (res) => {
+      const remaining = Number(res?.remaining ?? 0);
+      play("dispatch", remaining > 0 ? `Dispatched — ${remaining.toFixed(2)} kg still in godown` : "Stock fully released");
+      toast.success(remaining > 0
+        ? `Dispatched. ${remaining.toFixed(2)} kg remain in the godown.`
+        : "Stock released and removed from the warehouse");
+      setReleaseLot(null); setReleaseRemarks(""); setReleaseQty("");
       invalidate();
     },
     onError: (e: any) => toast.error(e.message),
@@ -189,6 +210,9 @@ export function AutoGodown() {
                 <td className="p-3">{l.warehouse_created_date ? fmtDate(l.warehouse_created_date) : "—"}</td>
                 <td className="p-3"><StatusPill lot={l} /></td>
                 <td className="p-3 text-right whitespace-nowrap">
+                  <Button size="sm" variant="ghost" className="mr-1" onClick={() => setDetailsLot(l)} title="View collection details">
+                    <Eye className="size-4" />
+                  </Button>
                   <Button size="sm" onClick={() => { setApproveLot(l); setApproveDate(todayIso()); }}>
                     <CheckCircle2 className="size-4 mr-1" /> Approve
                   </Button>
@@ -204,20 +228,27 @@ export function AutoGodown() {
         <TabsContent value="stored" className="mt-4">
           <LotTable
             rows={groups.stored} isLoading={isLoading} empty="No stock currently in the godown."
-            columns={["Farmer", "Approved On", "Weight", "Storage Days", "Live Charge", ""]}
+            columns={["Farmer", "Approved On", "Remaining (kg)", "Dispatched", "Storage Days", "Live Charge", ""]}
             render={(l) => (
               <>
                 <td className="p-3 font-medium">{l.farmer_name}</td>
                 <td className="p-3">{l.approval_date ? fmtDate(l.approval_date) : "—"}</td>
-                <td className="p-3 text-right tabular-nums">{kg(l.total_weight)}</td>
+                <td className="p-3 text-right tabular-nums font-semibold">{kg(lotRemaining(l))}</td>
+                <td className="p-3 text-right tabular-nums text-muted-foreground">{kg(l.dispatched_weight ?? 0)}</td>
                 <td className="p-3 text-right tabular-nums">{lotStorageDays(l)}</td>
                 <td className="p-3 text-right tabular-nums font-semibold text-sky-600">{inr(lotCharge(l))}</td>
                 <td className="p-3 text-right whitespace-nowrap">
-                  <Button size="sm" variant="outline" onClick={() => sendReminder(l)}>
+                  <Button size="sm" variant="ghost" onClick={() => setDetailsLot(l)} title="View collection details">
+                    <Eye className="size-4" />
+                  </Button>
+                  <Button size="sm" variant="outline" className="ml-1" onClick={() => sendReminder(l)}>
                     <MessageCircle className="size-4" />
                   </Button>
-                  <Button size="sm" className="ml-1" onClick={() => { setReleaseLot(l); setReleaseDate(todayIso()); }}>
-                    Release
+                  <Button size="sm" className="ml-1" onClick={() => {
+                    setReleaseLot(l); setReleaseDate(todayIso()); setReleaseQty(String(lotRemaining(l)));
+                    setReleaseType("collected_by_farmer");
+                  }}>
+                    <Truck className="size-4 mr-1" /> Dispatch
                   </Button>
                 </td>
               </>
@@ -236,7 +267,11 @@ export function AutoGodown() {
                 <td className="p-3 text-right tabular-nums">{kg(l.total_weight)}</td>
                 <td className="p-3">{fmtDate(l.hold_until)}</td>
                 <td className="p-3 text-right tabular-nums">{holdDaysLeft(l)}</td>
-                <td className="p-3 text-right text-xs text-muted-foreground">No charges yet</td>
+                <td className="p-3 text-right whitespace-nowrap">
+                  <Button size="sm" variant="ghost" onClick={() => setDetailsLot(l)} title="View collection details">
+                    <Eye className="size-4" />
+                  </Button>
+                </td>
               </>
             )}
           />
@@ -245,15 +280,20 @@ export function AutoGodown() {
         <TabsContent value="released" className="mt-4">
           <LotTable
             rows={groups.released} isLoading={isLoading} empty="Nothing released yet."
-            columns={["Farmer", "Approved On", "Released On", "Weight", "Days", "Final Charge"]}
+            columns={["Farmer", "Approved On", "Released On", "Dispatched (kg)", "Days", "Final Charge", ""]}
             render={(l) => (
               <>
                 <td className="p-3 font-medium">{l.farmer_name}</td>
                 <td className="p-3">{l.approval_date ? fmtDate(l.approval_date) : "—"}</td>
                 <td className="p-3">{l.release_date ? fmtDate(l.release_date) : "—"}</td>
-                <td className="p-3 text-right tabular-nums">{kg(l.total_weight)}</td>
+                <td className="p-3 text-right tabular-nums">{kg(l.dispatched_weight ?? l.total_weight)}</td>
                 <td className="p-3 text-right tabular-nums">{l.storage_days_final ?? 0}</td>
                 <td className="p-3 text-right tabular-nums font-semibold">{inr(l.final_charge ?? 0)}</td>
+                <td className="p-3 text-right">
+                  <Button size="sm" variant="ghost" onClick={() => setDetailsLot(l)} title="View collection details">
+                    <Eye className="size-4" />
+                  </Button>
+                </td>
               </>
             )}
           />
@@ -287,29 +327,61 @@ export function AutoGodown() {
 
       <Dialog open={!!releaseLot} onOpenChange={(o) => !o && setReleaseLot(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Release Stock</DialogTitle></DialogHeader>
-          {releaseLot && (
-            <div className="space-y-3 text-sm">
-              <div className="space-y-1">
-                <Label className="text-xs">Release Date</Label>
-                <Input type="date" value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} />
+          <DialogHeader><DialogTitle>Dispatch from Godown</DialogTitle></DialogHeader>
+          {releaseLot && (() => {
+            const max = lotRemaining(releaseLot);
+            const qty = Math.min(Number(releaseQty) || 0, max);
+            const days = lotStorageDays({ ...releaseLot, status: "approved" }, releaseDate);
+            const charge = qty * Number(releaseLot.rate_per_kg_per_day ?? 0.1) * days;
+            return (
+              <div className="space-y-3 text-sm">
+                <p className="text-muted-foreground">
+                  {releaseLot.farmer_name} · {kg(max)} available in the godown
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Quantity to dispatch (kg)</Label>
+                    <Input type="number" step="0.01" min="0" max={max}
+                      value={releaseQty} onChange={(e) => setReleaseQty(e.target.value)} />
+                    <button type="button" className="text-[11px] text-primary underline"
+                      onClick={() => setReleaseQty(String(max))}>Dispatch everything ({kg(max)})</button>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Dispatch Date</Label>
+                    <Input type="date" value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Dispatch Type</Label>
+                  <Select value={releaseType} onValueChange={setReleaseType}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(DISPATCH_TYPE_LABELS).map(([v, l]) => (
+                        <SelectItem key={v} value={v}>{l}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Remarks</Label>
+                  <Textarea value={releaseRemarks} onChange={(e) => setReleaseRemarks(e.target.value)} rows={2} />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Storage charge for this dispatch: {inr(charge)} ({days} day(s) × {kg(qty)}).
+                  Remaining after dispatch: <span className="font-medium text-foreground">{kg(Math.max(0, max - qty))}</span> — future
+                  charges are calculated only on the remaining stock.
+                </p>
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Remarks</Label>
-                <Textarea value={releaseRemarks} onChange={(e) => setReleaseRemarks(e.target.value)} rows={2} />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Final charge: {inr(lotCharge({ ...releaseLot, status: "approved" }, releaseDate))} for{" "}
-                {lotStorageDays({ ...releaseLot, status: "approved" }, releaseDate)} day(s).
-              </p>
-            </div>
-          )}
+            );
+          })()}
           <DialogFooter>
             <Button variant="outline" onClick={() => setReleaseLot(null)}>Cancel</Button>
-            <Button onClick={() => release.mutate()} disabled={release.isPending}>Release</Button>
+            <Button onClick={() => release.mutate()} disabled={release.isPending}>Dispatch</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <LotDetailsDialog lot={detailsLot} onClose={() => setDetailsLot(null)} />
     </div>
   );
 }
@@ -369,5 +441,83 @@ function LotTable({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+
+function LotDetailsDialog({ lot, onClose }: { lot: WarehouseLot | null; onClose: () => void }) {
+  const { data: rows = [], isLoading } = useQuery({
+    queryKey: ["warehouse_lot_collections", lot?.id],
+    queryFn: () => fetchLotCollections(lot as WarehouseLot),
+    enabled: !!lot,
+  });
+
+  return (
+    <Dialog open={!!lot} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader><DialogTitle>Godown Entry Details</DialogTitle></DialogHeader>
+        {lot && (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <Detail label="Farmer" value={lot.farmer_name} />
+              <Detail label="Collection Period" value={`${fmtDate(lot.first_collection_date)} – ${fmtDate(lot.last_collection_date)}`} />
+              <Detail label="Total Collected" value={kg(lot.total_weight)} />
+              <Detail label="Remaining in Godown" value={kg(lotRemaining(lot))} />
+              <Detail label="Dispatched" value={kg(lot.dispatched_weight ?? 0)} />
+              <Detail label="Approved On" value={lot.approval_date ? fmtDate(lot.approval_date) : "—"} />
+              <Detail label="Storage Days" value={String(lotStorageDays(lot))} />
+              <Detail label="Charges" value={inr(lotCharge(lot))} />
+            </div>
+
+            <div className="rounded-lg border overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50 uppercase tracking-wider text-muted-foreground">
+                  <tr>
+                    <th className="p-2 text-left">Order #</th>
+                    <th className="p-2 text-left">Collection Date</th>
+                    <th className="p-2 text-right">Dry (kg)</th>
+                    <th className="p-2 text-right">Dispatched</th>
+                    <th className="p-2 text-right">Remaining</th>
+                    <th className="p-2 text-left">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {isLoading && <LoadingRow colSpan={6} />}
+                  {!isLoading && rows.length === 0 && (
+                    <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">No collections found.</td></tr>
+                  )}
+                  {rows.map((r) => {
+                    const dry = Number(r.dry_qty_kg ?? 0);
+                    const done = Number(r.dispatched_qty_kg ?? 0);
+                    return (
+                      <tr key={r.id} className="border-t">
+                        <td className="p-2 font-mono">{r.order_no ?? r.receipt_no ?? "—"}</td>
+                        <td className="p-2">{fmtDate(r.purchase_date)}</td>
+                        <td className="p-2 text-right tabular-nums">{kg(dry)}</td>
+                        <td className="p-2 text-right tabular-nums">{kg(done)}</td>
+                        <td className="p-2 text-right tabular-nums font-medium">{kg(Math.max(0, dry - done))}</td>
+                        <td className="p-2"><StatusBadge status={computeCollectionStatus(r)} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {rows.length} collection entr{rows.length === 1 ? "y" : "ies"} are combined into this godown entry.
+            </p>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border bg-muted/30 p-2">
+      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="font-medium mt-0.5">{value}</div>
+    </div>
   );
 }
