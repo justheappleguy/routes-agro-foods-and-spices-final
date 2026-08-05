@@ -14,7 +14,8 @@ import { toast } from "sonner";
 import { kg, fmtDate, fmtTime } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, dryingMessage } from "@/lib/whatsapp";
-import { StatusBadge } from "@/lib/order-status";
+import { StatusBadge, computeCollectionStatus } from "@/lib/order-status";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { ConfirmSave } from "@/components/ui/confirm-save";
 
 export const Route = createFileRoute("/_authenticated/drying")({
@@ -38,6 +39,8 @@ type Row = {
   total_sacks_used: number | null;
   drying_ratio: number | null;
   dispatch_status: string | null;
+  collection_status: string | null;
+  dispatched_qty_kg: number | null;
   updated_at: string | null;
   farm_name_snapshot: string | null;
   farm: { name: string } | null;
@@ -73,12 +76,31 @@ function DryingPage() {
     queryKey: ["purchases", "drying"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
+        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
         .order("purchase_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(200);
       if (error) throw error;
       return (data ?? []) as unknown as Row[];
+    },
+  });
+
+  useRealtimeInvalidate(
+    ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
+    [["purchases"], ["warehouse_lots"]],
+    { pollMs: 1_500 },
+  );
+
+  const { data: godownPurchaseIds } = useQuery({
+    queryKey: ["warehouse_lots", "approved-ids"],
+    queryFn: async () => {
+      const { data } = await supabase.from("warehouse_lots" as any)
+        .select("purchase_ids").eq("status", "approved");
+      const ids = new Set<string>();
+      for (const lot of (data ?? []) as any[]) {
+        for (const id of lot.purchase_ids ?? []) ids.add(id);
+      }
+      return ids;
     },
   });
 
@@ -193,6 +215,13 @@ function DryingPage() {
               )}
               {filtered.map((r) => {
                 const dispatched = r.dispatch_status === "dispatched";
+                const remaining = Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+                const collectionStatus = computeCollectionStatus(r);
+                const displayedStatus = godownPurchaseIds?.has(r.id) && remaining > 0
+                  ? "in_godown"
+                  : collectionStatus === "in_process" && r.dry_qty_kg != null
+                    ? "process_completed"
+                    : collectionStatus;
                 return (
                   <tr key={r.id} className="hover:bg-muted/30">
                     <td className="px-3 py-3 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
@@ -214,9 +243,7 @@ function DryingPage() {
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
                     <td className="px-3 py-3">
-                      {dispatched
-                        ? <StatusBadge status="dispatched" kind="dispatch" />
-                        : <StatusBadge status={r.dry_qty_kg != null ? "process_completed" : "in_process"} />}
+                      <StatusBadge status={displayedStatus} kind="collection" />
                     </td>
                     <td className="px-3 py-3 text-right">
                       {canWrite && (dispatched && !isAdmin ? (
