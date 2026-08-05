@@ -466,6 +466,7 @@ function HistoryPage() {
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
                 <SelectItem value="in_warehouse">In Warehouse</SelectItem>
+                <SelectItem value="partially_dispatched">Partially Collected</SelectItem>
                 <SelectItem value="dispatched">Dispatched</SelectItem>
               </SelectContent>
             </Select>
@@ -481,6 +482,7 @@ function HistoryPage() {
                 <SelectItem value="polishing">Polishing</SelectItem>
                 <SelectItem value="ready_for_dispatch">Ready for Dispatch</SelectItem>
                 <SelectItem value="process_completed">Process Completed</SelectItem>
+                <SelectItem value="partially_dispatched">Partially Collected</SelectItem>
                 <SelectItem value="dispatched">Dispatched</SelectItem>
               </SelectContent>
             </Select>
@@ -536,7 +538,8 @@ function HistoryPage() {
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
                 const ready = status === "ready_for_dispatch";
-                const dispatched = r.dispatch_status === "dispatched";
+                const dispatchState = dispatchStateOf(r);
+                const dispatched = dispatchState === "dispatched";
                 return (
                   <tr key={r.id} className={`hover:bg-muted/40 even:bg-muted/10 transition-colors align-top ${selected.has(r.id) ? "bg-brand/5" : ""}`}>
                     <td className="px-3 py-3">
@@ -572,7 +575,9 @@ function HistoryPage() {
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.drying_date ? fmtDate(r.drying_date) : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.polishing_date ? fmtDate(r.polishing_date) : "—"}</td>
                     <td className="px-3 py-3"><StatusBadge status={
-                        godownPurchaseIds?.has(r.id) && remainingOf(r) > 0
+                        dispatchState === "partially_dispatched"
+                          ? "partially_dispatched"
+                          : godownPurchaseIds?.has(r.id) && remainingOf(r) > 0
                           ? "in_godown"
                           : status === "in_process" && r.dry_qty_kg != null ? "process_completed" : status
                       } /></td>
@@ -586,11 +591,25 @@ function HistoryPage() {
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-3"><StatusBadge status={r.dispatch_status ?? "in_warehouse"} kind="dispatch" /></td>
+                    <td className="px-3 py-3">
+                      <StatusBadge status={dispatchState} kind="dispatch" />
+                      {dispatchState === "partially_dispatched" && (
+                        <div className="text-[10px] text-muted-foreground tabular-nums mt-1">
+                          Out {kg(Number(r.dispatched_qty_kg ?? 0))} · Left {kg(remainingOf(r))}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-3 text-xs">
                       {r.dispatch_type ? DISPATCH_TYPE_LABELS[r.dispatch_type as DispatchType] ?? "—" : "—"}
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap text-xs">{r.dispatch_date ? fmtDate(r.dispatch_date) : "—"}</td>
+                    <td className="px-3 py-3 text-xs">
+                      {dispatchDatesLabel(r).split(" → ").map((d, i) => (
+                        <div key={i} className="whitespace-nowrap">
+                          {d !== "—" && <span className="text-muted-foreground mr-1">{i === 0 ? "1st:" : "Final:"}</span>}
+                          {d}
+                        </div>
+                      ))}
+                    </td>
                     <td className="px-3 py-3 text-right">
                       {canWrite && !dispatched && (
                         <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
