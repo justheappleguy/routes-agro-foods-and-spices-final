@@ -8,9 +8,9 @@ export const getRouter = () => {
       queries: {
         // Keep data fresh for 30s to avoid flicker & duplicate fetches when
         // navigating between pages that share queries.
-        staleTime: 30_000,
+        staleTime: 5_000,
         gcTime: 5 * 60_000,
-        refetchOnWindowFocus: false,
+        refetchOnWindowFocus: true,
         refetchOnMount: true,
         retry: 1,
       },

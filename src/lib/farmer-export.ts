@@ -12,6 +12,7 @@ export type FarmerExportRow = {
   farm: string;
   raw_qty_kg: number;
   dry_qty_kg: number;
+  remaining_kg?: number;
   drying_ratio: number;
   payment_status: string;
   amount: number;
@@ -39,7 +40,7 @@ const fileBase = (name: string) =>
     .toISOString()
     .slice(0, 10)}`;
 
-const HEAD = ["Date", "Farm", "Raw Qty (kg)", "Dry Qty (kg)", "Drying Ratio", "Payment", "Amount (₹)"];
+const HEAD = ["Date", "Farm", "Raw Qty (kg)", "Dry Qty (kg)", "In Godown (kg)", "Drying Ratio", "Payment", "Amount (₹)"];
 
 /* ---------------------------------- Excel --------------------------------- */
 export function exportFarmerExcel(data: FarmerExportData) {
@@ -52,7 +53,7 @@ export function exportFarmerExcel(data: FarmerExportData) {
     HEAD,
     ...data.rows.map((r) => [
       r.date, r.farm,
-      Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.drying_ratio)),
+      Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.remaining_kg ?? r.dry_qty_kg)), Number(n2(r.drying_ratio)),
       r.payment_status, Number(n2(r.amount)),
     ]),
     ["Total", "", Number(n2(t.raw)), Number(n2(t.dry)), Number(n2(t.avgRatio)), "", Number(n2(t.amount))],
@@ -90,7 +91,7 @@ export function exportFarmerPdf(data: FarmerExportData) {
     startY,
     head: [HEAD],
     body: data.rows.map((r) => [
-      r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount),
+      r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount),
     ]),
     foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.avgRatio), "", n2(t.amount)]],
     styles: { fontSize: 9, cellPadding: 5 },
@@ -173,7 +174,7 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
   drawRow(cols.map((c) => c.label), { bg: "#1f2937", bold: true, color: "#ffffff" });
   data.rows.forEach((r, i) => {
     drawRow(
-      [r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount)],
+      [r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount)],
       { bg: i % 2 ? "#f9fafb" : "#ffffff" },
     );
   });

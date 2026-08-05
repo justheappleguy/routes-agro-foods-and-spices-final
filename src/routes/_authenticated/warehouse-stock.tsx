@@ -5,7 +5,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Boxes } from "lucide-react";
 import { kg, fmtDate } from "@/lib/format";
-import { StatusBadge } from "@/lib/order-status";
+import { StatusBadge, computeCollectionStatus } from "@/lib/order-status";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+import { LoadingRow } from "@/components/ui/action-animation";
 
 export const Route = createFileRoute("/_authenticated/warehouse-stock")({
   component: WarehouseStockPage,
@@ -25,6 +27,7 @@ type StockRow = {
   polishing_date: string | null;
   drying_date: string | null;
   dry_qty_kg: number | null;
+  dispatched_qty_kg: number | null;
   raw_qty_kg: number | null;
   dispatch_status: string | null;
   collection_status: string | null;
@@ -38,16 +41,27 @@ function WarehouseStockPage() {
     queryKey: ["warehouse-stock"],
     queryFn: async () => {
       const { data, error } = await supabase.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, polishing_date, drying_date, dry_qty_kg, raw_qty_kg, dispatch_status, collection_status, farm_name_snapshot, farm:farms(name), farmer:farmers(name)")
+        .select("id, order_no, receipt_no, purchase_date, polishing_date, drying_date, dry_qty_kg, dispatched_qty_kg, raw_qty_kg, dispatch_status, collection_status, farm_name_snapshot, farm:farms(name), farmer:farmers(name)")
         .not("dry_qty_kg", "is", null)
         .neq("dispatch_status", "dispatched")
         .order("polishing_date", { ascending: false, nullsFirst: false });
       if (error) throw error;
-      return (data ?? []) as unknown as StockRow[];
+      // Only stock that is physically still in the godown.
+      return ((data ?? []) as unknown as StockRow[]).filter(
+        (r) => Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0) > 0.001,
+      );
     },
   });
 
-  const totalKg = data.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0);
+  useRealtimeInvalidate(
+    ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
+    [["warehouse-stock"], ["purchases"], ["warehouse_lots"]],
+    { pollMs: 3_000 },
+  );
+
+  const remainingKg = (r: StockRow) => Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+
+  const totalKg = data.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0);
   const farmers = new Set(data.map((r) => r.farmer?.name).filter(Boolean)).size;
 
   return (
@@ -86,15 +100,16 @@ function WarehouseStockPage() {
                 <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Order # / Receipt</th>
                 <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Farmer</th>
                 <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Process</th>
-                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Quantity (kg)</th>
+                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Remaining (kg)</th>
+                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Dispatched (kg)</th>
                 <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Completion Date</th>
                 <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {isLoading && <LoadingRow colSpan={7} />}
               {!isLoading && data.length === 0 && (
-                <tr><td colSpan={6} className="p-10 text-center text-muted-foreground">No stock waiting for dispatch.</td></tr>
+                <tr><td colSpan={7} className="p-10 text-center text-muted-foreground">No stock waiting for dispatch.</td></tr>
               )}
               {data.map((r) => (
                 <tr key={r.id} className="hover:bg-muted/30">
@@ -106,9 +121,10 @@ function WarehouseStockPage() {
                     )}
                   </td>
                   <td className="px-3 py-3">{r.polishing_date && r.drying_date ? "Drying & Polishing" : r.polishing_date ? "Polishing" : r.drying_date ? "Drying" : "—"}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums font-medium">{kg(remainingKg(r))}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{kg(Number(r.dispatched_qty_kg ?? 0))}</td>
                   <td className="px-3 py-3 whitespace-nowrap">{fmtDate(r.polishing_date ?? r.drying_date ?? r.purchase_date)}</td>
-                  <td className="px-3 py-3"><StatusBadge status="process_completed" /></td>
+                  <td className="px-3 py-3"><StatusBadge status={computeCollectionStatus(r)} /></td>
                 </tr>
               ))}
             </tbody>

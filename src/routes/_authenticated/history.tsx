@@ -23,7 +23,8 @@ import {
 } from "@/lib/order-status";
 import { openWhatsApp, collectionsSummaryMessage } from "@/lib/whatsapp";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
-import { releaseLotsForPurchases } from "@/lib/godown";
+import { releaseLotsForPurchases, dispatchPurchaseQty } from "@/lib/godown";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useActionAnimation } from "@/components/ui/action-animation";
 
 
@@ -47,6 +48,7 @@ type Row = {
   remarks: string | null;
   raw_qty_kg: number | null;
   dry_qty_kg: number | null;
+  dispatched_qty_kg: number | null;
   drying_ratio: number | null;
   drying_date: string | null;
   polishing_date: string | null;
@@ -82,6 +84,7 @@ function HistoryPage() {
   const [dispatchTarget, setDispatchTarget] = useState<Row | null>(null);
   const [dispatchType, setDispatchType] = useState<DispatchType>("collected_by_farmer");
   const [dispatchDate, setDispatchDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dispatchQty, setDispatchQty] = useState("");
 
   // Bulk selection
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -105,7 +108,7 @@ function HistoryPage() {
     queryFn: async () => {
       let query = supabase.from("purchases")
         .select(
-          "id, order_no, receipt_no, purchase_date, bags, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
+          "id, order_no, receipt_no, purchase_date, bags, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
           { count: "exact" },
         )
         .order("purchase_date", { ascending: false })
@@ -158,7 +161,7 @@ function HistoryPage() {
     enabled: !!exportFarmerId,
     queryFn: async () => {
       let query = supabase.from("purchases")
-        .select("purchase_date, raw_qty_kg, dry_qty_kg, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
+        .select("purchase_date, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
         .eq("farmer_id", exportFarmerId)
         .order("purchase_date", { ascending: true });
       if (exportFarmId !== "all") query = query.eq("farm_id", exportFarmId);
@@ -172,6 +175,7 @@ function HistoryPage() {
         farm: r.farm?.name ?? "—",
         raw_qty_kg: Number(r.raw_qty_kg ?? 0),
         dry_qty_kg: Number(r.dry_qty_kg ?? 0),
+        remaining_kg: Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
         drying_ratio: Number(r.drying_ratio ?? 0),
         payment_status: paymentStatusLabel(r.payment_status),
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
@@ -211,28 +215,53 @@ function HistoryPage() {
 
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
+  useRealtimeInvalidate(
+    ["purchases", "warehouse_lots", "warehouse_lot_dispatches", "payments", "sack_returns", "sack_payments"],
+    [["purchases"], ["warehouse_lots"], ["receivables"], ["dashboard"], ["payments"]],
+    { pollMs: 3_000 },
+  );
+
+  const { data: godownPurchaseIds } = useQuery({
+    queryKey: ["warehouse_lots", "approved-ids"],
+    queryFn: async () => {
+      const { data } = await supabase.from("warehouse_lots" as any)
+        .select("purchase_ids").eq("status", "approved");
+      const set = new Set<string>();
+      for (const lot of (data ?? []) as any[]) for (const id of lot.purchase_ids ?? []) set.add(id);
+      return set;
+    },
+  });
+
+  const remainingOf = (r: Row) => Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+
+  const refreshAll = () => {
+    for (const key of [["purchases"], ["warehouse_lots"], ["warehouse-stock"], ["receivables"], ["dashboard"], ["payments"], ["farmers"], ["godown-approvals"]]) {
+      qc.invalidateQueries({ queryKey: key });
+    }
+  };
+
   const dispatchMutation = useMutation({
     mutationFn: async () => {
       if (!dispatchTarget) throw new Error("No target");
-      const { error } = await supabase.from("purchases").update({
-        dispatch_status: "dispatched",
-        dispatch_type: dispatchType,
-        dispatch_date: dispatchDate,
-        dispatched_by: user?.id ?? null,
-        collection_status: "dispatched",
-      }).eq("id", dispatchTarget.id);
-      if (error) throw error;
-      // Stock leaving the yard also leaves the warehouse: mark any matching
-      // warehouse lot as released so it moves to the Released tab.
-      await releaseLotsForPurchases([dispatchTarget.id], dispatchDate, user?.email ?? "system");
+      const max = remainingOf(dispatchTarget);
+      const qty = Number(dispatchQty) || 0;
+      if (qty <= 0) throw new Error("Enter the quantity being dispatched");
+      if (qty > max + 0.001) throw new Error(`Only ${max.toFixed(2)} kg remain for this collection`);
+      return dispatchPurchaseQty({
+        purchaseId: dispatchTarget.id,
+        weight: qty,
+        date: dispatchDate,
+        by: user?.email ?? "system",
+        dispatchType,
+      });
     },
-    onSuccess: () => {
-      play("dispatch", "Dispatch recorded");
-      toast.success("Dispatch recorded");
-      qc.invalidateQueries({ queryKey: ["purchases"] });
-      qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
-      qc.invalidateQueries({ queryKey: ["receivables"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    onSuccess: (res: any) => {
+      const remaining = Number(res?.remaining ?? 0);
+      play("dispatch", remaining > 0 ? `Dispatched — ${remaining.toFixed(2)} kg still in godown` : "Dispatch recorded");
+      toast.success(remaining > 0
+        ? `Dispatched. ${remaining.toFixed(2)} kg remain in the godown.`
+        : "Dispatch recorded");
+      refreshAll();
       setDispatchTarget(null);
     },
     onError: (e: any) => toast.error(e.message ?? "Failed to dispatch"),
@@ -280,10 +309,7 @@ function HistoryPage() {
     onSuccess: (n) => {
       play("dispatch", `${n} order${n === 1 ? "" : "s"} dispatched`);
       toast.success(`${n} order${n === 1 ? "" : "s"} dispatched`);
-      qc.invalidateQueries({ queryKey: ["purchases"] });
-      qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
-      qc.invalidateQueries({ queryKey: ["receivables"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      refreshAll();
       setBulkOpen(false);
       setSelected(new Set());
     },
@@ -304,6 +330,7 @@ function HistoryPage() {
         bags: r.total_sacks_used ?? null,
         raw_qty_kg: r.raw_qty_kg ?? null,
         dry_qty_kg: r.dry_qty_kg ?? null,
+        remaining_kg: r.dry_qty_kg != null ? Number(remainingOf(r).toFixed(2)) : null,
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
         status: COLLECTION_STATUS_LABELS[computeCollectionStatus(r) as CollectionStatus],
       })),
@@ -316,6 +343,7 @@ function HistoryPage() {
     setDispatchTarget(r);
     setDispatchType("collected_by_farmer");
     setDispatchDate(new Date().toISOString().slice(0, 10));
+    setDispatchQty(String(remainingOf(r)));
   };
 
 
@@ -326,7 +354,7 @@ function HistoryPage() {
       "Order #", "Date", "Farmer", "Farm", "Mobile",
       "Total Sacks Used", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
       "Transport", "Dryer", "Drying Date", "Polishing Date",
-      "Dry Qty (kg)", "Drying Ratio",
+      "Dry Qty (kg)", "Dispatched (kg)", "Remaining in Godown (kg)", "Drying Ratio",
       "Collection Status", "Dispatch Status", "Dispatch Type", "Dispatch Date",
       "Remarks",
     ];
@@ -338,7 +366,7 @@ function HistoryPage() {
         r.purchase_date, r.farmer?.name ?? "", r.farm_name_snapshot ?? r.farm?.name ?? "", r.farmer?.mobile ?? "",
         r.total_sacks_used ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
         r.used_transportation ? "Yes" : "No", r.dryer_no ?? "",
-        r.drying_date ?? "", r.polishing_date ?? "", r.dry_qty_kg ?? "", r.drying_ratio ?? "",
+        r.drying_date ?? "", r.polishing_date ?? "", r.dry_qty_kg ?? "", Number(r.dispatched_qty_kg ?? 0), Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), r.drying_ratio ?? "",
         status,
         r.dispatch_status ? DISPATCH_STATUS_LABELS[r.dispatch_status as keyof typeof DISPATCH_STATUS_LABELS] ?? r.dispatch_status : "In Warehouse",
         r.dispatch_type ? DISPATCH_TYPE_LABELS[r.dispatch_type as DispatchType] ?? r.dispatch_type : "",
@@ -360,6 +388,7 @@ function HistoryPage() {
       amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0),
       rawQty: rows.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0),
       dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
+      remainingQty: rows.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0),
       bags: rows.reduce((s, r) => s + Number(r.total_sacks_used ?? 0), 0),
     };
   }, [data?.rows]);
@@ -478,6 +507,7 @@ function HistoryPage() {
                 <H>Mobile</H>
                 <H right>Raw Qty</H>
                 <H right>Dry Qty</H>
+                <H right>In Godown</H>
                 <H right>Total Sacks Used</H>
                 <H right>Total</H>
                 <H>Transport</H>
@@ -492,9 +522,9 @@ function HistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={19} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
+              {isLoading && <tr><td colSpan={20} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
               {!isLoading && (data?.rows ?? []).length === 0 && (
-                <tr><td colSpan={19} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
+                <tr><td colSpan={20} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
@@ -518,13 +548,27 @@ function HistoryPage() {
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">
+                      {r.dry_qty_kg == null ? "—" : (
+                        <>
+                          <div className={remainingOf(r) > 0 ? "font-semibold" : "text-muted-foreground"}>{kg(remainingOf(r))}</div>
+                          {Number(r.dispatched_qty_kg ?? 0) > 0 && (
+                            <div className="text-[10px] text-muted-foreground">out {kg(Number(r.dispatched_qty_kg))}</div>
+                          )}
+                        </>
+                      )}
+                    </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
 
                     <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.drying_date ? fmtDate(r.drying_date) : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.polishing_date ? fmtDate(r.polishing_date) : "—"}</td>
-                    <td className="px-3 py-3"><StatusBadge status={status === "in_process" && r.dry_qty_kg != null ? "process_completed" : status} /></td>
+                    <td className="px-3 py-3"><StatusBadge status={
+                        godownPurchaseIds?.has(r.id) && remainingOf(r) > 0
+                          ? "in_godown"
+                          : status === "in_process" && r.dry_qty_kg != null ? "process_completed" : status
+                      } /></td>
                     <td className="px-3 py-3">
                       <div className={`text-xs font-semibold ${paymentStatusTone(r.payment_status)}`}>
                         {paymentStatusLabel(r.payment_status)}
@@ -558,6 +602,7 @@ function HistoryPage() {
                   <td className="px-3 py-3" colSpan={6}>Page total</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.rawQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.dryQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{kg(totals.remainingQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.bags}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
                   <td colSpan={9}></td>
@@ -601,6 +646,21 @@ function HistoryPage() {
               <Label>Dispatch Date</Label>
               <Input type="date" value={dispatchDate} onChange={(e) => setDispatchDate(e.target.value)} />
             </div>
+            {dispatchTarget && (
+              <div className="space-y-1.5">
+                <Label>Quantity to dispatch (kg)</Label>
+                <Input type="number" step="0.01" min="0" max={remainingOf(dispatchTarget)}
+                  value={dispatchQty} onChange={(e) => setDispatchQty(e.target.value)} />
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span>{kg(remainingOf(dispatchTarget))} available in the godown</span>
+                  <button type="button" className="text-primary underline"
+                    onClick={() => setDispatchQty(String(remainingOf(dispatchTarget)))}>Dispatch all</button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Anything left over stays in the godown and future storage charges are calculated on the remaining quantity only.
+                </p>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDispatchTarget(null)}>Cancel</Button>
