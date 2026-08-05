@@ -164,6 +164,7 @@ function PurchaseEntryPage() {
   const save = useMutation({
     mutationFn: async () => {
       if (!farmer) throw new Error("Select a farmer first");
+      if (!form.purchase_date) throw new Error("Select the collection date");
       const qty = num(form.raw_qty_kg);
       if (!qty) throw new Error("Enter Raw Quantity");
       if (multiFarm && !form.farm_id) throw new Error("Select the farm for this collection");
