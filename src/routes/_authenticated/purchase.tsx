@@ -26,6 +26,7 @@ import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
 import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 
 export const Route = createFileRoute("/_authenticated/purchase")({
   component: PurchaseEntryPage,
@@ -154,10 +155,29 @@ function PurchaseEntryPage() {
     queryKey: ["purchases", "recent"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
+        .select("id,order_no,receipt_no,purchase_date,bags,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
         .order("created_at", { ascending: false }).limit(15);
       if (error) throw error;
       return data as any[];
+    },
+  });
+
+  useRealtimeInvalidate(
+    ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
+    [["purchases"], ["warehouse_lots"]],
+    { pollMs: 1_500 },
+  );
+
+  const { data: godownPurchaseIds } = useQuery({
+    queryKey: ["warehouse_lots", "approved-ids"],
+    queryFn: async () => {
+      const { data } = await supabase.from("warehouse_lots" as any)
+        .select("purchase_ids").eq("status", "approved");
+      const ids = new Set<string>();
+      for (const lot of (data ?? []) as any[]) {
+        for (const id of lot.purchase_ids ?? []) ids.add(id);
+      }
+      return ids;
     },
   });
 
@@ -423,13 +443,20 @@ function PurchaseEntryPage() {
                 const processDone = !!(r.drying_date && r.polishing_date && r.dry_qty_kg != null);
                 const locked = dispatched || processDone;
                 const editable = canWrite && !locked;
+                const remaining = Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+                const collectionStatus = computeCollectionStatus(r);
+                const displayedStatus = godownPurchaseIds?.has(r.id) && remaining > 0
+                  ? "in_godown"
+                  : collectionStatus === "in_process" && r.dry_qty_kg != null
+                    ? "process_completed"
+                    : collectionStatus;
                 return (
                 <tr key={r.id} className="hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3 tabular-nums font-mono text-xs">
                     <div className="flex items-center gap-2">
                       <span>{r.order_no ?? r.receipt_no ?? "—"}</span>
                       <StatusBadge
-                        status={dispatched ? "dispatched" : (processDone ? "process_completed" : "in_process")}
+                        status={displayedStatus}
                         kind="collection"
                       />
                     </div>
