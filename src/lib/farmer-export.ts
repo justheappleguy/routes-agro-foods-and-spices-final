@@ -29,10 +29,11 @@ const n2 = (v: number) => (Number.isFinite(v) ? v : 0).toFixed(2);
 export function farmerExportTotals(rows: FarmerExportRow[]) {
   const raw = rows.reduce((s, r) => s + (r.raw_qty_kg || 0), 0);
   const dry = rows.reduce((s, r) => s + (r.dry_qty_kg || 0), 0);
+  const remaining = rows.reduce((s, r) => s + (r.remaining_kg ?? r.dry_qty_kg ?? 0), 0);
   const amount = rows.reduce((s, r) => s + (r.amount || 0), 0);
   const ratios = rows.map((r) => r.drying_ratio).filter((r) => !!r && Number.isFinite(r));
   const avgRatio = ratios.length ? ratios.reduce((s, r) => s + r, 0) / ratios.length : 0;
-  return { raw, dry, amount, avgRatio };
+  return { raw, dry, remaining, amount, avgRatio };
 }
 
 const fileBase = (name: string) =>
@@ -56,10 +57,10 @@ export function exportFarmerExcel(data: FarmerExportData) {
       Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.remaining_kg ?? r.dry_qty_kg)), Number(n2(r.drying_ratio)),
       r.payment_status, Number(n2(r.amount)),
     ]),
-    ["Total", "", Number(n2(t.raw)), Number(n2(t.dry)), Number(n2(t.avgRatio)), "", Number(n2(t.amount))],
+    ["Total", "", Number(n2(t.raw)), Number(n2(t.dry)), Number(n2(t.remaining)), Number(n2(t.avgRatio)), "", Number(n2(t.amount))],
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
+  ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Collections");
   XLSX.writeFile(wb, `${fileBase(data.farmer_name)}.xlsx`);
@@ -93,12 +94,12 @@ export function exportFarmerPdf(data: FarmerExportData) {
     body: data.rows.map((r) => [
       r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg), n2(r.drying_ratio), r.payment_status, n2(r.amount),
     ]),
-    foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.avgRatio), "", n2(t.amount)]],
+    foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), n2(t.avgRatio), "", n2(t.amount)]],
     styles: { fontSize: 9, cellPadding: 5 },
     headStyles: { fillColor: [31, 41, 55], textColor: 255 },
     footStyles: { fillColor: [243, 244, 246], textColor: 20, fontStyle: "bold" },
     columnStyles: {
-      2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 6: { halign: "right" },
+      2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 7: { halign: "right" },
     },
     margin: { left: 40, right: 40 },
   });
@@ -146,12 +147,13 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
   // Column layout
   const cols = [
     { label: HEAD[0], w: 110, align: "left" as const },
-    { label: HEAD[1], w: 170, align: "left" as const },
-    { label: HEAD[2], w: 120, align: "right" as const },
-    { label: HEAD[3], w: 120, align: "right" as const },
-    { label: HEAD[4], w: 110, align: "right" as const },
-    { label: HEAD[5], w: 140, align: "left" as const },
-    { label: HEAD[6], w: 150, align: "right" as const },
+    { label: HEAD[1], w: 150, align: "left" as const },
+    { label: HEAD[2], w: 105, align: "right" as const },
+    { label: HEAD[3], w: 105, align: "right" as const },
+    { label: HEAD[4], w: 115, align: "right" as const },
+    { label: HEAD[5], w: 105, align: "right" as const },
+    { label: HEAD[6], w: 140, align: "left" as const },
+    { label: HEAD[7], w: 130, align: "right" as const },
   ];
   const tableW = cols.reduce((s, c) => s + c.w, 0);
   const x0 = (W - tableW) / 2;
@@ -178,7 +180,7 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
       { bg: i % 2 ? "#f9fafb" : "#ffffff" },
     );
   });
-  drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
+  drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
 
   ctx.strokeStyle = "#e5e7eb";
   ctx.lineWidth = 1;
