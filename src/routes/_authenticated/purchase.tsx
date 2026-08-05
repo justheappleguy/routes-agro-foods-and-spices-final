@@ -49,7 +49,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 const DEFAULT_TRANSPORT_RATE = 1;
 
 const emptyForm = {
-  purchase_date: todayIso(),
+  purchase_date: "",
   farm_id: "",
   bags: "",
   raw_qty_kg: "",
@@ -294,7 +294,7 @@ function PurchaseEntryPage() {
     setEditingId(null);
     setFarmer(null);
     setFarmerSearch("");
-    setForm({ ...emptyForm, purchase_date: new Date().toISOString().slice(0, 10) });
+    setForm({ ...emptyForm, purchase_date: "" });
     setStep("farmer");
     setOpen(true);
   };

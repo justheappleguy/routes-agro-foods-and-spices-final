@@ -58,13 +58,13 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 const empty = {
   id: "",
-  entry_date: today(),
+  entry_date: "",
   reference_no: "",
   farmer_name: "",
   customer_phone: "",
   net_weight: "",
   num_sacks: "",
-  warehouse_in_date: today(),
+  warehouse_in_date: "",
   warehouse_out_date: "",
   rate_per_kg_per_day: String(RATE_DEFAULT),
   total_amount: "",

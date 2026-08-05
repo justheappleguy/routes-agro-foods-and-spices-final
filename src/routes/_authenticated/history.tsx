@@ -83,14 +83,14 @@ function HistoryPage() {
   // Dispatch dialog
   const [dispatchTarget, setDispatchTarget] = useState<Row | null>(null);
   const [dispatchType, setDispatchType] = useState<DispatchType>("collected_by_farmer");
-  const [dispatchDate, setDispatchDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dispatchDate, setDispatchDate] = useState("");
   const [dispatchQty, setDispatchQty] = useState("");
 
   // Bulk selection
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkType, setBulkType] = useState<DispatchType>("collected_by_farmer");
-  const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
+  const [bulkDate, setBulkDate] = useState("");
 
   // Farmer Export
   const [farmerExportOpen, setFarmerExportOpen] = useState(false);
@@ -342,7 +342,7 @@ function HistoryPage() {
   const openDispatch = (r: Row) => {
     setDispatchTarget(r);
     setDispatchType("collected_by_farmer");
-    setDispatchDate(new Date().toISOString().slice(0, 10));
+    setDispatchDate("");
     setDispatchQty(String(remainingOf(r)));
   };
 
@@ -419,7 +419,7 @@ function HistoryPage() {
                       toast.error("Bulk Dispatch can only be created for one farmer at a time.");
                       return;
                     }
-                    setBulkType("collected_by_farmer"); setBulkDate(new Date().toISOString().slice(0, 10)); setBulkOpen(true);
+                    setBulkType("collected_by_farmer"); setBulkDate(""); setBulkOpen(true);
                   }}
                   disabled={dispatchableSelected.length === 0 || multiFarmerSelection}
                   title={multiFarmerSelection ? "Bulk Dispatch can only be created for one farmer at a time." : dispatchableSelected.length === 0 ? "Selected orders are already dispatched or not ready" : "Bulk dispatch"}>

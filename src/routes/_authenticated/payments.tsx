@@ -86,7 +86,7 @@ type PaymentRow = {
 
 const emptyLedger = {
   id: "" as string,
-  payment_date: new Date().toISOString().slice(0, 10),
+  payment_date: "",
   kind: "other" as "collection" | "sorting" | "other",
   direction: "in" as "in" | "out",
   farmer_id: "" as string,
@@ -111,13 +111,13 @@ function PaymentsPage() {
   const [payMethod, setPayMethod] = useState("cash");
   const [payRef, setPayRef] = useState("");
   const [payNotes, setPayNotes] = useState("");
-  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payDate, setPayDate] = useState("");
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkMethod, setBulkMethod] = useState("cash");
   const [bulkRef, setBulkRef] = useState("");
   const [bulkNotes, setBulkNotes] = useState("");
-  const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
+  const [bulkDate, setBulkDate] = useState("");
 
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -551,7 +551,7 @@ function PaymentsPage() {
     setPayTarget(r);
     setPayAmount(r.pending.toFixed(2));
     setPayMethod("cash"); setPayRef(""); setPayNotes("");
-    setPayDate(new Date().toISOString().slice(0, 10));
+    setPayDate("");
     setPayOpen(true);
   };
 
@@ -638,7 +638,7 @@ function PaymentsPage() {
     if (!bulkSelected.length) { toast.error("Select at least one pending receivable"); return; }
     if (bulkPartyCount > 1) { toast.error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer."); return; }
     setBulkMethod("cash"); setBulkRef(""); setBulkNotes("");
-    setBulkDate(new Date().toISOString().slice(0, 10));
+    setBulkDate("");
     setBulkOpen(true);
   };
 

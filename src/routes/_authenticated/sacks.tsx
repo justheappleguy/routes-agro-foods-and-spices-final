@@ -58,10 +58,10 @@ function SackSummaryPage() {
   const [search, setSearch] = useState("");
 
   const [returnOpen, setReturnOpen] = useState(false);
-  const [returnForm, setReturnForm] = useState({ farmer_id: "", return_date: todayIso(), sacks: "", notes: "" });
+  const [returnForm, setReturnForm] = useState({ farmer_id: "", return_date: "", sacks: "", notes: "" });
 
   const [payOpen, setPayOpen] = useState(false);
-  const [payForm, setPayForm] = useState({ farmer_id: "", payment_date: todayIso(), sacks: "", method: "cash", notes: "" });
+  const [payForm, setPayForm] = useState({ farmer_id: "", payment_date: "", sacks: "", method: "cash", notes: "" });
 
   useRealtimeInvalidate(
     ["purchases", "sack_returns", "sack_payments"],
@@ -216,7 +216,7 @@ function SackSummaryPage() {
       toast.success("Sack return recorded");
       refresh();
       setReturnOpen(false);
-      setReturnForm({ farmer_id: "", return_date: todayIso(), sacks: "", notes: "" });
+      setReturnForm({ farmer_id: "", return_date: "", sacks: "", notes: "" });
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -242,7 +242,7 @@ function SackSummaryPage() {
       toast.success("Sack payment recorded");
       refresh();
       setPayOpen(false);
-      setPayForm({ farmer_id: "", payment_date: todayIso(), sacks: "", method: "cash", notes: "" });
+      setPayForm({ farmer_id: "", payment_date: "", sacks: "", method: "cash", notes: "" });
     },
     onError: (e: any) => toast.error(e.message),
   });
