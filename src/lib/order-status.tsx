@@ -71,7 +71,7 @@ export function StatusBadge({ status, kind = "collection" }: {
     const label = DISPATCH_STATUS_LABELS[s] ?? "In Warehouse";
     const cls = DISPATCH_STATUS_STYLES[s] ?? DISPATCH_STATUS_STYLES.in_warehouse;
     return (
-      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${cls}`}>
+      <span className={`inline-flex max-w-[9rem] items-center justify-center whitespace-normal break-words rounded-lg px-2 py-1 text-center text-[11px] font-medium leading-snug ring-1 ring-inset ${cls}`}>
         {label}
       </span>
     );
@@ -80,7 +80,7 @@ export function StatusBadge({ status, kind = "collection" }: {
   const label = COLLECTION_STATUS_LABELS[s] ?? "Pending";
   const cls = COLLECTION_STATUS_STYLES[s] ?? COLLECTION_STATUS_STYLES.pending;
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${cls}`}>
+    <span className={`inline-flex max-w-[11rem] items-center justify-center whitespace-normal break-words rounded-lg px-2 py-1 text-center text-[11px] font-medium leading-snug ring-1 ring-inset ${cls}`}>
       {label}
     </span>
   );
