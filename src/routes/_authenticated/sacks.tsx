@@ -188,6 +188,7 @@ function SackSummaryPage() {
     balance: filteredSummary.reduce((s, r) => s + r.balance, 0),
     paid: filteredSummary.reduce((s, r) => s + r.paid_sacks, 0),
     due: filteredSummary.reduce((s, r) => s + r.amount_due, 0),
+    refund: filteredSummary.reduce((s, r) => s + (r.refund_due ?? 0), 0),
   }), [filteredSummary]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["sacks"] });
@@ -198,7 +199,10 @@ function SackSummaryPage() {
       if (!returnForm.farmer_id) throw new Error("Select a farmer");
       if (!sacks || sacks <= 0) throw new Error("Enter the number of sacks returned");
       const row = summary.find((r) => r.farmer_id === returnForm.farmer_id);
-      if (row && sacks > row.balance) throw new Error(`This farmer only has a balance of ${row.balance} Routes sack(s)`);
+      // A farmer may return sacks he has already paid for; only the physically
+      // outstanding count limits the return.
+      const outstanding = row ? row.routes_sacks_used - row.returned : Number.MAX_SAFE_INTEGER;
+      if (row && sacks > outstanding) throw new Error(`This farmer only holds ${Math.max(0, outstanding)} Routes sack(s)`);
       const { error } = await db.from("sack_returns").insert({
         farmer_id: returnForm.farmer_id,
         return_date: returnForm.return_date,
