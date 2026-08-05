@@ -23,6 +23,8 @@ import {
 } from "@/lib/order-status";
 import { openWhatsApp, collectionsSummaryMessage } from "@/lib/whatsapp";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
+import { releaseLotsForPurchases } from "@/lib/godown";
+import { useActionAnimation } from "@/components/ui/action-animation";
 
 
 export const Route = createFileRoute("/_authenticated/history")({
@@ -66,6 +68,7 @@ const PAGE_SIZE = 25;
 
 function HistoryPage() {
   const qc = useQueryClient();
+  const { play, animation } = useActionAnimation();
   const { user, canWrite } = useAuth();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -219,10 +222,16 @@ function HistoryPage() {
         collection_status: "dispatched",
       }).eq("id", dispatchTarget.id);
       if (error) throw error;
+      // Stock leaving the yard also leaves the warehouse: mark any matching
+      // warehouse lot as released so it moves to the Released tab.
+      await releaseLotsForPurchases([dispatchTarget.id], dispatchDate, user?.email ?? "system");
     },
     onSuccess: () => {
+      play("dispatch", "Dispatch recorded");
       toast.success("Dispatch recorded");
       qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
+      qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setDispatchTarget(null);
     },
@@ -265,11 +274,15 @@ function HistoryPage() {
         collection_status: "dispatched",
       }).in("id", ids);
       if (error) throw error;
+      await releaseLotsForPurchases(ids, bulkDate, user?.email ?? "system");
       return ids.length;
     },
     onSuccess: (n) => {
+      play("dispatch", `${n} order${n === 1 ? "" : "s"} dispatched`);
       toast.success(`${n} order${n === 1 ? "" : "s"} dispatched`);
       qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
+      qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setBulkOpen(false);
       setSelected(new Set());
@@ -357,6 +370,7 @@ function HistoryPage() {
 
   return (
     <div className="max-w-[120rem] mx-auto space-y-6">
+      {animation}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Collection and Dispatch</h1>

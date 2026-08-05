@@ -198,19 +198,33 @@ export function warehouseMessage(v: {
 export function paymentReminderMessage(v: {
   party_name: string;
   as_of_date: string;
-  items: Array<{ service: string; reference: string | null; pending: number; total: number }>;
+  items: Array<{
+    service: string;
+    reference: string | null;
+    date?: string | null;
+    pending: number;
+    total: number;
+  }>;
   additional_charges?: number;
+  /** Outstanding carried forward from before the selected period. */
+  previous_balance?: number;
+  previous_balance_label?: string;
   total_outstanding: number;
 }) {
   const services = v.items
     .map((it) => {
       const ref = it.reference ? ` (Ref ${it.reference})` : "";
-      return `• ${it.service}${ref} — Pending ₹${it.pending.toFixed(2)} of ₹${it.total.toFixed(2)}`;
+      const date = it.date ? ` — Date: ${it.date}` : "";
+      return `• ${it.service}${ref}${date} — Pending ₹${it.pending.toFixed(2)} of ₹${it.total.toFixed(2)}`;
     })
     .join("\n");
+  const prev = Number(v.previous_balance ?? 0);
   return (
     `Dear ${v.party_name},\n\n` +
     `Please find your outstanding payment details as of ${v.as_of_date}.\n\n` +
+    (prev > 0
+      ? `${v.previous_balance_label ?? "Previous Balance"}: ₹${prev.toFixed(2)}\n\n`
+      : "") +
     `Services Used:\n${services}\n\n` +
     (v.additional_charges && v.additional_charges > 0
       ? `Additional Charges: ₹${v.additional_charges.toFixed(2)}\n\n` : "") +
@@ -220,6 +234,7 @@ export function paymentReminderMessage(v: {
   );
 }
 
+
 /**
  * Bulk payment reminder — a single combined WhatsApp message covering every
  * selected party instead of one message per party.
@@ -228,7 +243,14 @@ export function bulkPaymentReminderMessage(v: {
   as_of_date: string;
   parties: Array<{
     party_name: string;
-    items: Array<{ service: string; reference: string | null; pending: number; total: number }>;
+    items: Array<{
+      service: string;
+      reference: string | null;
+      date?: string | null;
+      pending: number;
+      total: number;
+    }>;
+    previous_balance?: number;
     total_outstanding: number;
   }>;
   grand_total: number;
@@ -238,7 +260,8 @@ export function bulkPaymentReminderMessage(v: {
       const lines = p.items
         .map((it) => {
           const ref = it.reference ? ` (Ref ${it.reference})` : "";
-          return `   • ${it.service}${ref} — Pending ₹${it.pending.toFixed(2)} of ₹${it.total.toFixed(2)}`;
+          const date = it.date ? ` — Date: ${it.date}` : "";
+          return `   • ${it.service}${ref}${date} — Pending ₹${it.pending.toFixed(2)} of ₹${it.total.toFixed(2)}`;
         })
         .join("\n");
       return `${i + 1}. ${p.party_name}\n${lines}\n   Outstanding: ₹${p.total_outstanding.toFixed(2)}`;

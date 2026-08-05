@@ -17,6 +17,8 @@ export type SackSummaryRow = {
   balance: number;
   paid_sacks: number;
   amount_due: number;
+  /** Money owed back to the farmer for sacks returned after they were billed. */
+  refund_due?: number;
 };
 
 const HEAD = [

@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { inr, kg, fmtDate } from "@/lib/format";
 import { openWhatsApp, godownReminderMessage } from "@/lib/whatsapp";
+import { useActionAnimation, LoadingRow } from "@/components/ui/action-animation";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import {
   fetchWarehouseLots, lotCharge, lotStorageDays, holdDaysLeft, lotStatusLabel,
@@ -30,7 +31,9 @@ export function AutoGodown() {
   const [releaseDate, setReleaseDate] = useState(todayIso());
   const [releaseRemarks, setReleaseRemarks] = useState("");
 
-  useRealtimeInvalidate(["purchases", "warehouse_lots"], [["warehouse_lots"]], { pollMs: 60_000 });
+  const { play, animation } = useActionAnimation();
+
+  useRealtimeInvalidate(["purchases", "warehouse_lots"], [["warehouse_lots"]], { pollMs: 10_000 });
 
   const { data: lots = [], isLoading, error } = useQuery({
     queryKey: ["warehouse_lots"],
@@ -74,7 +77,12 @@ export function AutoGodown() {
       }).eq("id", approveLot.id);
       if (error) throw error;
     },
-    onSuccess: () => { toast.success("Godown entry approved — charges start now"); setApproveLot(null); invalidate(); },
+    onSuccess: () => {
+      play("warehouse", "Approved — charges start now");
+      toast.success("Warehouse entry approved — charges start now");
+      setApproveLot(null);
+      invalidate();
+    },
     onError: (e: any) => toast.error(e.message),
   });
 
@@ -101,7 +109,8 @@ export function AutoGodown() {
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Stock released and removed from godown");
+      play("release", "Stock released");
+      toast.success("Stock released and removed from the warehouse");
       setReleaseLot(null); setReleaseRemarks("");
       invalidate();
     },
@@ -109,9 +118,12 @@ export function AutoGodown() {
   });
 
   const sendReminder = async (lot: WarehouseLot) => {
-    const { data } = await db.from("farmers").select("phone,whatsapp").eq("id", lot.farmer_id).maybeSingle();
-    const phone = data?.whatsapp || data?.phone;
-    if (!phone) { toast.error("No WhatsApp number on this farmer"); return; }
+    const { data } = await db.from("farmers")
+      .select("mobile,whatsapp")
+      .eq("id", lot.farmer_id)
+      .maybeSingle();
+    const phone = ((data as any)?.whatsapp || (data as any)?.mobile || "").trim();
+    if (!phone) { toast.error(`No WhatsApp/mobile number saved for ${lot.farmer_name}. Add it on the Farmers page.`); return; }
     const ok = openWhatsApp(phone, godownReminderMessage({
       farmer_name: lot.farmer_name,
       commodity: lot.commodity,
@@ -140,11 +152,12 @@ export function AutoGodown() {
 
   return (
     <div className="space-y-4">
+      {animation}
       {groups.waiting.length > 0 && (
         <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
           <BellRing className="size-4 text-amber-600" />
           <span className="font-medium">
-            {groups.waiting.length} godown {groups.waiting.length === 1 ? "entry is" : "entries are"} waiting for approval.
+            {groups.waiting.length} warehouse {groups.waiting.length === 1 ? "entry is" : "entries are"} waiting for approval.
           </span>
         </div>
       )}
@@ -344,7 +357,7 @@ function LotTable({
               ))}</tr>
             </thead>
             <tbody>
-              {isLoading && <tr><td colSpan={columns.length} className="p-6 text-center text-muted-foreground">Loading…</td></tr>}
+              {isLoading && <LoadingRow colSpan={columns.length} />}
               {!isLoading && rows.length === 0 && (
                 <tr><td colSpan={columns.length} className="p-6 text-center text-muted-foreground">{empty}</td></tr>
               )}

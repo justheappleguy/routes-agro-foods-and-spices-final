@@ -152,9 +152,14 @@ function SackSummaryPage() {
         r.total_sacks = r.routes_sacks_used;
         r.own_sacks = 0;
         r.sack_cost = r.routes_sacks_used * SACK_RATE;
-        r.balance = r.routes_sacks_used - r.returned;
-        const billable = Math.max(0, r.balance - r.paid_sacks);
-        r.amount_due = billable * SACK_RATE;
+        // Sacks the farmer must still return: physically returned sacks AND
+        // sacks already billed/paid for both settle the obligation, so a fully
+        // billed farmer shows 0 to return.
+        r.balance = Math.max(0, r.routes_sacks_used - r.returned - r.paid_sacks);
+        r.amount_due = r.balance * SACK_RATE;
+        // Returned after billing → that money is owed back to the farmer and is
+        // deducted from what he owes the company on the Payments page.
+        r.refund_due = Math.max(0, r.returned + r.paid_sacks - r.routes_sacks_used) * SACK_RATE;
         return r;
       }).sort((a, b) => a.farmer_name.localeCompare(b.farmer_name));
 
@@ -183,6 +188,7 @@ function SackSummaryPage() {
     balance: filteredSummary.reduce((s, r) => s + r.balance, 0),
     paid: filteredSummary.reduce((s, r) => s + r.paid_sacks, 0),
     due: filteredSummary.reduce((s, r) => s + r.amount_due, 0),
+    refund: filteredSummary.reduce((s, r) => s + (r.refund_due ?? 0), 0),
   }), [filteredSummary]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["sacks"] });
@@ -193,7 +199,10 @@ function SackSummaryPage() {
       if (!returnForm.farmer_id) throw new Error("Select a farmer");
       if (!sacks || sacks <= 0) throw new Error("Enter the number of sacks returned");
       const row = summary.find((r) => r.farmer_id === returnForm.farmer_id);
-      if (row && sacks > row.balance) throw new Error(`This farmer only has a balance of ${row.balance} Routes sack(s)`);
+      // A farmer may return sacks he has already paid for; only the physically
+      // outstanding count limits the return.
+      const outstanding = row ? row.routes_sacks_used - row.returned : Number.MAX_SAFE_INTEGER;
+      if (row && sacks > outstanding) throw new Error(`This farmer only holds ${Math.max(0, outstanding)} Routes sack(s)`);
       const { error } = await db.from("sack_returns").insert({
         farmer_id: returnForm.farmer_id,
         return_date: returnForm.return_date,
@@ -324,13 +333,13 @@ function SackSummaryPage() {
             <thead className="bg-muted/30 text-left">
               <tr>
                 <H>Farmer</H><H right>Total Sacks Used</H><H right>Rate / Sack</H><H right>Total Sack Cost</H>
-                <H right>Returned</H><H right>Balance</H><H right>Billed</H><H right>Amount Due</H>
+                <H right>Returned</H><H right>To Return</H><H right>Billed</H><H right>Amount Due</H><H right>Refund Due</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {isLoading && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!isLoading && filteredSummary.length === 0 && (
-                <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={9} className="p-10 text-center text-muted-foreground">
                   No sack activity yet. Sacks flow in automatically from Drying &amp; Polishing.
                 </td></tr>
               )}
@@ -344,6 +353,7 @@ function SackSummaryPage() {
                   <td className={`px-3 py-3 text-right tabular-nums font-semibold ${r.balance > 0 ? "text-brand" : ""}`}>{r.balance}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{r.paid_sacks}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.amount_due)}</td>
+                  <td className={`px-3 py-3 text-right tabular-nums ${(r.refund_due ?? 0) > 0 ? "text-emerald-600 font-semibold" : "text-muted-foreground"}`}>{inr(r.refund_due ?? 0)}</td>
                 </tr>
               ))}
               {filteredSummary.length > 0 && (
@@ -356,6 +366,7 @@ function SackSummaryPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{totals.balance}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.paid}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.due)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600">{inr(totals.refund)}</td>
                 </tr>
               )}
             </tbody>

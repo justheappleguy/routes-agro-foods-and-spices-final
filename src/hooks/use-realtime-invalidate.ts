@@ -16,7 +16,7 @@ export function useRealtimeInvalidate(
   const qc = useQueryClient();
   const tablesKey = tables.join(",");
   const keysKey = JSON.stringify(queryKeys);
-  const pollMs = opts.pollMs ?? 30_000;
+  const pollMs = opts.pollMs ?? 8_000;
 
   useEffect(() => {
     const invalidate = () => {
@@ -36,9 +36,13 @@ export function useRealtimeInvalidate(
     channel.subscribe();
 
     const poll = window.setInterval(invalidate, pollMs);
+    // Catch up immediately whenever the operator returns to the tab.
+    const onFocus = () => invalidate();
+    window.addEventListener("focus", onFocus);
 
     return () => {
       window.clearInterval(poll);
+      window.removeEventListener("focus", onFocus);
       supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
