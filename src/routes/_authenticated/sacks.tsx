@@ -203,6 +203,7 @@ function SackSummaryPage() {
       // outstanding count limits the return.
       const outstanding = row ? row.routes_sacks_used - row.returned : Number.MAX_SAFE_INTEGER;
       if (row && sacks > outstanding) throw new Error(`This farmer only holds ${Math.max(0, outstanding)} Routes sack(s)`);
+      if (!returnForm.return_date) throw new Error("Select the return date");
       const { error } = await db.from("sack_returns").insert({
         farmer_id: returnForm.farmer_id,
         return_date: returnForm.return_date,
@@ -226,6 +227,7 @@ function SackSummaryPage() {
       const sacks = Number(payForm.sacks || 0);
       if (!payForm.farmer_id) throw new Error("Select a farmer");
       if (!sacks || sacks <= 0) throw new Error("Enter the number of Routes sacks being billed");
+      if (!payForm.payment_date) throw new Error("Select the payment date");
       const { error } = await db.from("sack_payments").insert({
         farmer_id: payForm.farmer_id,
         payment_date: payForm.payment_date,
