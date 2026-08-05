@@ -56,7 +56,7 @@ function WarehouseStockPage() {
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
     [["warehouse-stock"], ["purchases"], ["warehouse_lots"]],
-    { pollMs: 3_000 },
+    { pollMs: 1_500 },
   );
 
   const remainingKg = (r: StockRow) => Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));

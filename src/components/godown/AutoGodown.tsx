@@ -29,9 +29,9 @@ export function AutoGodown() {
   const qc = useQueryClient();
   const { user } = useAuth();
   const [approveLot, setApproveLot] = useState<WarehouseLot | null>(null);
-  const [approveDate, setApproveDate] = useState(todayIso());
+  const [approveDate, setApproveDate] = useState("");
   const [releaseLot, setReleaseLot] = useState<WarehouseLot | null>(null);
-  const [releaseDate, setReleaseDate] = useState(todayIso());
+  const [releaseDate, setReleaseDate] = useState("");
   const [releaseRemarks, setReleaseRemarks] = useState("");
   const [releaseQty, setReleaseQty] = useState("");
   const [releaseType, setReleaseType] = useState("collected_by_farmer");
@@ -42,7 +42,7 @@ export function AutoGodown() {
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
     [["warehouse_lots"], ["purchases"], ["warehouse-stock"], ["dashboard"]],
-    { pollMs: 3_000 },
+    { pollMs: 1_500 },
   );
 
   const { data: lots = [], isLoading, error } = useQuery({
@@ -80,6 +80,7 @@ export function AutoGodown() {
   const approve = useMutation({
     mutationFn: async () => {
       if (!approveLot) return;
+      if (!approveDate) throw new Error("Select the approval date");
       const now = new Date();
       const { error } = await db.from("warehouse_lots").update({
         status: "approved",
@@ -116,6 +117,7 @@ export function AutoGodown() {
       const max = lotRemaining(releaseLot);
       const qty = Number(releaseQty) || 0;
       if (qty <= 0) throw new Error("Enter the quantity being dispatched");
+      if (!releaseDate) throw new Error("Select the dispatch date");
       if (qty > max + 0.001) throw new Error(`Only ${max.toFixed(2)} kg remain in the godown`);
       return dispatchFromLot({
         lotId: releaseLot.id,
@@ -213,7 +215,7 @@ export function AutoGodown() {
                   <Button size="sm" variant="ghost" className="mr-1" onClick={() => setDetailsLot(l)} title="View collection details">
                     <Eye className="size-4" />
                   </Button>
-                  <Button size="sm" onClick={() => { setApproveLot(l); setApproveDate(todayIso()); }}>
+                  <Button size="sm" onClick={() => { setApproveLot(l); setApproveDate(""); }}>
                     <CheckCircle2 className="size-4 mr-1" /> Approve
                   </Button>
                   <Button size="sm" variant="ghost" className="text-destructive ml-1" onClick={() => reject.mutate(l)}>
@@ -245,7 +247,7 @@ export function AutoGodown() {
                     <MessageCircle className="size-4" />
                   </Button>
                   <Button size="sm" className="ml-1" onClick={() => {
-                    setReleaseLot(l); setReleaseDate(todayIso()); setReleaseQty(String(lotRemaining(l)));
+                    setReleaseLot(l); setReleaseDate(""); setReleaseQty(String(lotRemaining(l)));
                     setReleaseType("collected_by_farmer");
                   }}>
                     <Truck className="size-4 mr-1" /> Dispatch

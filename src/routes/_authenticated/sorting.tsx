@@ -51,7 +51,7 @@ type Row = {
 const empty = {
   id: "" as string,
   receipt_no: "",
-  sort_date: new Date().toISOString().slice(0, 10),
+  sort_date: "",
   kind: "sorting" as "sorting" | "grading",
   customer_name: "",
   customer_phone: "",
@@ -128,6 +128,7 @@ function SortingPage() {
     mutationFn: async () => {
       if (!form.receipt_no.trim()) throw new Error("Receipt No is required");
       if (!form.customer_name.trim()) throw new Error("Customer name is required");
+      if (!form.sort_date) throw new Error("Select the date");
       if (extras > 0 && !form.additional_comments.trim()) {
         throw new Error("Please enter remarks for the additional charges.");
       }

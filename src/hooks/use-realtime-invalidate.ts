@@ -16,7 +16,7 @@ export function useRealtimeInvalidate(
   const qc = useQueryClient();
   const tablesKey = tables.join(",");
   const keysKey = JSON.stringify(queryKeys);
-  const pollMs = opts.pollMs ?? 3_000;
+  const pollMs = opts.pollMs ?? 1_500;
 
   useEffect(() => {
     const invalidate = () => {

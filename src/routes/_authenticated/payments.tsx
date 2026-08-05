@@ -86,7 +86,7 @@ type PaymentRow = {
 
 const emptyLedger = {
   id: "" as string,
-  payment_date: new Date().toISOString().slice(0, 10),
+  payment_date: "",
   kind: "other" as "collection" | "sorting" | "other",
   direction: "in" as "in" | "out",
   farmer_id: "" as string,
@@ -111,13 +111,13 @@ function PaymentsPage() {
   const [payMethod, setPayMethod] = useState("cash");
   const [payRef, setPayRef] = useState("");
   const [payNotes, setPayNotes] = useState("");
-  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payDate, setPayDate] = useState("");
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkMethod, setBulkMethod] = useState("cash");
   const [bulkRef, setBulkRef] = useState("");
   const [bulkNotes, setBulkNotes] = useState("");
-  const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
+  const [bulkDate, setBulkDate] = useState("");
 
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -140,7 +140,7 @@ function PaymentsPage() {
   useRealtimeInvalidate(
     ["purchases", "payments", "sorting", "warehousing", "warehouse_lots", "sack_returns", "sack_payments"],
     [["receivables"], ["payments"], ["dashboard"]],
-    { pollMs: 8_000 },
+    { pollMs: 2_000 },
   );
   useDailyRollover();
 
@@ -551,7 +551,7 @@ function PaymentsPage() {
     setPayTarget(r);
     setPayAmount(r.pending.toFixed(2));
     setPayMethod("cash"); setPayRef(""); setPayNotes("");
-    setPayDate(new Date().toISOString().slice(0, 10));
+    setPayDate("");
     setPayOpen(true);
   };
 
@@ -560,6 +560,7 @@ function PaymentsPage() {
       if (!payTarget) throw new Error("Missing target");
       const amt = Number(payAmount || 0);
       if (!amt || amt <= 0) throw new Error("Enter a valid amount");
+      if (!payDate) throw new Error("Select the payment date");
       const capped = Math.min(amt, payTarget.pending);
       const newPaid = payTarget.paid + capped;
       const newPending = Math.max(0, payTarget.total - newPaid);
@@ -638,13 +639,14 @@ function PaymentsPage() {
     if (!bulkSelected.length) { toast.error("Select at least one pending receivable"); return; }
     if (bulkPartyCount > 1) { toast.error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer."); return; }
     setBulkMethod("cash"); setBulkRef(""); setBulkNotes("");
-    setBulkDate(new Date().toISOString().slice(0, 10));
+    setBulkDate("");
     setBulkOpen(true);
   };
 
   const recordBulkPayment = useMutation({
     mutationFn: async () => {
       if (!bulkSelected.length) throw new Error("No receivables selected");
+      if (!bulkDate) throw new Error("Select the payment date");
       if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer.");
       for (const r of bulkSelected) {
         const capped = r.pending;
@@ -707,6 +709,7 @@ function PaymentsPage() {
     mutationFn: async () => {
       const amt = Number(ledgerForm.amount || 0);
       if (!amt) throw new Error("Amount is required");
+      if (!ledgerForm.payment_date) throw new Error("Select the date");
       const payload = {
         payment_date: ledgerForm.payment_date,
         kind: ledgerForm.kind,
