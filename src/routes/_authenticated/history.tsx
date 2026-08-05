@@ -246,6 +246,7 @@ function HistoryPage() {
       const max = remainingOf(dispatchTarget);
       const qty = Number(dispatchQty) || 0;
       if (qty <= 0) throw new Error("Enter the quantity being dispatched");
+      if (!dispatchDate) throw new Error("Select the dispatch date");
       if (qty > max + 0.001) throw new Error(`Only ${max.toFixed(2)} kg remain for this collection`);
       return dispatchPurchaseQty({
         purchaseId: dispatchTarget.id,
@@ -294,6 +295,7 @@ function HistoryPage() {
     mutationFn: async () => {
       const ids = dispatchableSelected.map((r) => r.id);
       if (!ids.length) throw new Error("No dispatchable orders selected");
+      if (!bulkDate) throw new Error("Select the dispatch date");
       if (selectedFarmerCount > 1) throw new Error("Bulk Dispatch can only be created for one farmer at a time.");
       const { error } = await supabase.from("purchases").update({
         dispatch_status: "dispatched",
