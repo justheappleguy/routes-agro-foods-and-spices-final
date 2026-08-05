@@ -218,7 +218,7 @@ function HistoryPage() {
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches", "payments", "sack_returns", "sack_payments"],
     [["purchases"], ["warehouse_lots"], ["receivables"], ["dashboard"], ["payments"]],
-    { pollMs: 3_000 },
+    { pollMs: 1_500 },
   );
 
   const { data: godownPurchaseIds } = useQuery({

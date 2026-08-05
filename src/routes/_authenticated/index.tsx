@@ -58,7 +58,7 @@ function Dashboard() {
   useRealtimeInvalidate(
     ["purchases", "sorting", "warehousing", "payments", "farmers", "warehouse_lots", "warehouse_lot_dispatches", "sack_returns", "sack_payments"],
     [["dashboard"], ["purchases"], ["sorting"], ["warehousing"], ["payments"], ["farmers"], ["warehouse_lots"], ["godown-approvals"]],
-    { pollMs: 3_000 },
+    { pollMs: 1_500 },
   );
 
   // Small live counter for godown entries waiting for approval.

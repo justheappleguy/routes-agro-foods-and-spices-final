@@ -42,7 +42,7 @@ export function AutoGodown() {
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
     [["warehouse_lots"], ["purchases"], ["warehouse-stock"], ["dashboard"]],
-    { pollMs: 3_000 },
+    { pollMs: 1_500 },
   );
 
   const { data: lots = [], isLoading, error } = useQuery({

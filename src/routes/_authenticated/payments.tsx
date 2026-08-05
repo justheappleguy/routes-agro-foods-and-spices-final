@@ -140,7 +140,7 @@ function PaymentsPage() {
   useRealtimeInvalidate(
     ["purchases", "payments", "sorting", "warehousing", "warehouse_lots", "sack_returns", "sack_payments"],
     [["receivables"], ["payments"], ["dashboard"]],
-    { pollMs: 8_000 },
+    { pollMs: 2_000 },
   );
   useDailyRollover();
 
