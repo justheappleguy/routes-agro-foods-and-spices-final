@@ -68,6 +68,7 @@ const PAGE_SIZE = 25;
 
 function HistoryPage() {
   const qc = useQueryClient();
+  const { play, animation } = useActionAnimation();
   const { user, canWrite } = useAuth();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
