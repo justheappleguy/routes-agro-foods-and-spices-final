@@ -333,13 +333,13 @@ function SackSummaryPage() {
             <thead className="bg-muted/30 text-left">
               <tr>
                 <H>Farmer</H><H right>Total Sacks Used</H><H right>Rate / Sack</H><H right>Total Sack Cost</H>
-                <H right>Returned</H><H right>Balance</H><H right>Billed</H><H right>Amount Due</H>
+                <H right>Returned</H><H right>To Return</H><H right>Billed</H><H right>Amount Due</H><H right>Refund Due</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {isLoading && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!isLoading && filteredSummary.length === 0 && (
-                <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={9} className="p-10 text-center text-muted-foreground">
                   No sack activity yet. Sacks flow in automatically from Drying &amp; Polishing.
                 </td></tr>
               )}
@@ -353,6 +353,7 @@ function SackSummaryPage() {
                   <td className={`px-3 py-3 text-right tabular-nums font-semibold ${r.balance > 0 ? "text-brand" : ""}`}>{r.balance}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{r.paid_sacks}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.amount_due)}</td>
+                  <td className={`px-3 py-3 text-right tabular-nums ${(r.refund_due ?? 0) > 0 ? "text-emerald-600 font-semibold" : "text-muted-foreground"}`}>{inr(r.refund_due ?? 0)}</td>
                 </tr>
               ))}
               {filteredSummary.length > 0 && (
@@ -365,6 +366,7 @@ function SackSummaryPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{totals.balance}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.paid}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.due)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600">{inr(totals.refund)}</td>
                 </tr>
               )}
             </tbody>
