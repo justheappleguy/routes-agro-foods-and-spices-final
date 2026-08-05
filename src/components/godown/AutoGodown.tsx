@@ -80,6 +80,7 @@ export function AutoGodown() {
   const approve = useMutation({
     mutationFn: async () => {
       if (!approveLot) return;
+      if (!approveDate) throw new Error("Select the approval date");
       const now = new Date();
       const { error } = await db.from("warehouse_lots").update({
         status: "approved",
@@ -116,6 +117,7 @@ export function AutoGodown() {
       const max = lotRemaining(releaseLot);
       const qty = Number(releaseQty) || 0;
       if (qty <= 0) throw new Error("Enter the quantity being dispatched");
+      if (!releaseDate) throw new Error("Select the dispatch date");
       if (qty > max + 0.001) throw new Error(`Only ${max.toFixed(2)} kg remain in the godown`);
       return dispatchFromLot({
         lotId: releaseLot.id,
