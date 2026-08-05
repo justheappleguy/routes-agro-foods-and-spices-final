@@ -219,10 +219,16 @@ function HistoryPage() {
         collection_status: "dispatched",
       }).eq("id", dispatchTarget.id);
       if (error) throw error;
+      // Stock leaving the yard also leaves the warehouse: mark any matching
+      // warehouse lot as released so it moves to the Released tab.
+      await releaseLotsForPurchases([dispatchTarget.id], dispatchDate, user?.email ?? "system");
     },
     onSuccess: () => {
+      play("dispatch", "Dispatch recorded");
       toast.success("Dispatch recorded");
       qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
+      qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setDispatchTarget(null);
     },
