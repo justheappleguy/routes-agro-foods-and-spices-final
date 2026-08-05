@@ -363,6 +363,7 @@ function HistoryPage() {
       "Transport", "Dryer", "Drying Date", "Polishing Date",
       "Dry Qty (kg)", "Dispatched (kg)", "Remaining in Godown (kg)", "Drying Ratio",
       "Collection Status", "Dispatch Status", "Dispatch Type", "Dispatch Date",
+      "Final Collection Date",
       "Remarks",
     ];
     const lines = data.rows.map((r) => {
@@ -375,9 +376,11 @@ function HistoryPage() {
         r.used_transportation ? "Yes" : "No", r.dryer_no ?? "",
         r.drying_date ?? "", r.polishing_date ?? "", r.dry_qty_kg ?? "", Number(r.dispatched_qty_kg ?? 0), Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), r.drying_ratio ?? "",
         status,
-        r.dispatch_status ? DISPATCH_STATUS_LABELS[r.dispatch_status as keyof typeof DISPATCH_STATUS_LABELS] ?? r.dispatch_status : "In Warehouse",
+        DISPATCH_STATUS_LABELS[dispatchStateOf(r)],
         r.dispatch_type ? DISPATCH_TYPE_LABELS[r.dispatch_type as DispatchType] ?? r.dispatch_type : "",
-        r.dispatch_date ?? "", r.remarks ?? "",
+        r.first_dispatch_date ?? r.dispatch_date ?? "",
+        dispatchStateOf(r) === "dispatched" ? r.last_dispatch_date ?? "" : "",
+        r.remarks ?? "",
       ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",");
     });
     const csv = [header.join(","), ...lines].join("\n");
