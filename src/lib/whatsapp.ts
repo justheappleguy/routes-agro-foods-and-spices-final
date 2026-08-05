@@ -289,6 +289,7 @@ export function collectionsSummaryMessage(v: {
     bags?: string | number | null;
     raw_qty_kg?: string | number | null;
     dry_qty_kg?: string | number | null;
+    remaining_kg?: string | number | null;
     amount?: string | number | null;
     status: string;
   }>;
@@ -301,6 +302,9 @@ export function collectionsSummaryMessage(v: {
         it.bags ? `   Bags: ${it.bags}` : "",
         it.raw_qty_kg != null ? `   Raw Qty (kg): ${it.raw_qty_kg}` : "",
         it.dry_qty_kg != null ? `   Dry Qty (kg): ${it.dry_qty_kg}` : "",
+        it.remaining_kg != null && Number(it.remaining_kg) > 0 && Number(it.remaining_kg) !== Number(it.dry_qty_kg ?? 0)
+          ? `   Remaining in Godown (kg): ${it.remaining_kg}`
+          : "",
         it.amount != null ? `   Amount: ₹${it.amount}` : "",
         `   Status: ${it.status}`,
       ].filter(Boolean);

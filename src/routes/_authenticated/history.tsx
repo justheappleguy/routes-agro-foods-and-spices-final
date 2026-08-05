@@ -318,6 +318,7 @@ function HistoryPage() {
         bags: r.total_sacks_used ?? null,
         raw_qty_kg: r.raw_qty_kg ?? null,
         dry_qty_kg: r.dry_qty_kg ?? null,
+        remaining_kg: r.dry_qty_kg != null ? Number(remainingOf(r).toFixed(2)) : null,
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
         status: COLLECTION_STATUS_LABELS[computeCollectionStatus(r) as CollectionStatus],
       })),
@@ -494,6 +495,7 @@ function HistoryPage() {
                 <H>Mobile</H>
                 <H right>Raw Qty</H>
                 <H right>Dry Qty</H>
+                <H right>In Godown</H>
                 <H right>Total Sacks Used</H>
                 <H right>Total</H>
                 <H>Transport</H>
@@ -508,9 +510,9 @@ function HistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={19} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
+              {isLoading && <tr><td colSpan={20} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
               {!isLoading && (data?.rows ?? []).length === 0 && (
-                <tr><td colSpan={19} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
+                <tr><td colSpan={20} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
@@ -534,6 +536,16 @@ function HistoryPage() {
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">
+                      {r.dry_qty_kg == null ? "—" : (
+                        <>
+                          <div className={remainingOf(r) > 0 ? "font-semibold" : "text-muted-foreground"}>{kg(remainingOf(r))}</div>
+                          {Number(r.dispatched_qty_kg ?? 0) > 0 && (
+                            <div className="text-[10px] text-muted-foreground">out {kg(Number(r.dispatched_qty_kg))}</div>
+                          )}
+                        </>
+                      )}
+                    </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
 
