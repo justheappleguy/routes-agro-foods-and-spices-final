@@ -290,6 +290,8 @@ export function collectionsSummaryMessage(v: {
     raw_qty_kg?: string | number | null;
     dry_qty_kg?: string | number | null;
     remaining_kg?: string | number | null;
+    dispatched_kg?: string | number | null;
+    dispatch_dates?: string | null;
     amount?: string | number | null;
     status: string;
   }>;
@@ -305,6 +307,8 @@ export function collectionsSummaryMessage(v: {
         it.remaining_kg != null && Number(it.remaining_kg) > 0 && Number(it.remaining_kg) !== Number(it.dry_qty_kg ?? 0)
           ? `   Remaining in Godown (kg): ${it.remaining_kg}`
           : "",
+        it.dispatched_kg != null ? `   Collected / Dispatched (kg): ${it.dispatched_kg}` : "",
+        it.dispatch_dates && it.dispatch_dates !== "—" ? `   Collection Date(s): ${it.dispatch_dates}` : "",
         it.amount != null ? `   Amount: ₹${it.amount}` : "",
         `   Status: ${it.status}`,
       ].filter(Boolean);
