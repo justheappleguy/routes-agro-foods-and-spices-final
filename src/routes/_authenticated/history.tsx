@@ -574,7 +574,10 @@ function HistoryPage() {
                     <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">
                       {r.dry_qty_kg == null ? "—" : (
                         <>
@@ -586,6 +589,7 @@ function HistoryPage() {
                       )}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? "—"}</td>
+
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
 
                     <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
