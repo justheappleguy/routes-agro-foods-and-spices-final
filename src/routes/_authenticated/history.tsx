@@ -39,7 +39,10 @@ type Row = {
   receipt_no: string | null;
   purchase_date: string;
   bags: number | null;
+  sacks_count: number | null;
+  dry_sacks_count: number | null;
   total_sacks_used: number | null;
+
   farm_name_snapshot: string | null;
   net_weight: number;
   rate: number;
