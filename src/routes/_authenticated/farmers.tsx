@@ -73,6 +73,29 @@ function FarmersPage() {
     },
   });
 
+  const { data: stats = {} } = useQuery({
+    queryKey: ["farmers", "stats"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("purchases")
+        .select("farmer_id,net_weight,raw_qty_kg,gross_amount,amount_paid,pending_amount")
+        .limit(5000);
+      if (error) throw error;
+      const acc: Record<string, { weight: number; earned: number; pending: number }> = {};
+      for (const r of (data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+        const s = (acc[r.farmer_id] ??= { weight: 0, earned: 0, pending: 0 });
+        s.weight += Number(r.raw_qty_kg ?? r.net_weight ?? 0);
+        s.earned += Number(r.gross_amount ?? 0);
+        s.pending += Number(
+          r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0)),
+        );
+      }
+      return acc;
+    },
+  });
+
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return farmers;
@@ -211,16 +234,18 @@ function FarmersPage() {
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Mobile</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">WhatsApp</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">District</th>
-
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Weight</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Pending Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading && (
-                <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
               )}
               {!isLoading && filtered.length === 0 && (
-                <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
+                <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
               )}
               {filtered.map((f) => (
                 <tr key={f.id} className="hover:bg-muted/30">
@@ -228,6 +253,10 @@ function FarmersPage() {
                   <td className="px-4 py-3 tabular-nums">{f.mobile}</td>
                   <td className="px-4 py-3 text-muted-foreground">{f.whatsapp ?? "—"}</td>
                   <td className="px-4 py-3 text-muted-foreground">{f.district ?? "—"}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{kg((stats as any)[f.id]?.weight ?? 0)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums font-medium text-rose-600 dark:text-rose-400">{inr((stats as any)[f.id]?.pending ?? 0)}</td>
+
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
                       <Button variant="ghost" size="icon" onClick={() => setProfileFarmer(f)}>

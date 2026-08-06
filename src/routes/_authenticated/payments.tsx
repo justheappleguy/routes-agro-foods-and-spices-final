@@ -56,6 +56,9 @@ type Receivable = {
   status: PaymentStatus;
   reference: string | null;
   weight?: number;
+  raw_qty_kg?: number | null;
+  dry_qty_kg?: number | null;
+
 };
 
 export const SOURCE_LABEL: Record<string, string> = {
@@ -183,6 +186,9 @@ function PaymentsPage() {
         status: (r.payment_status ?? "pending") as PaymentStatus,
         reference: r.receipt_no ?? null,
         weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0),
+        raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
+        dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
+
       }));
       const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
         source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
@@ -1061,13 +1067,15 @@ function PaymentsPage() {
                   />
                 </th>
                 <H>Source</H><H>Date</H><H>Party</H><H>Receipt</H>
+                <H right>Raw Qty</H><H right>Dry Qty</H>
                 <H right>Total</H><H right>Paid</H><H right>Pending</H><H>Status</H><H>&nbsp;</H>
+
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {recLoading && <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {recLoading && <tr><td colSpan={12} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!recLoading && filtered.length === 0 && (
-                <tr><td colSpan={10} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={12} className="p-10 text-center text-muted-foreground">
                   No receivables match these filters.
                 </td></tr>
               )}
@@ -1090,7 +1098,10 @@ function PaymentsPage() {
                     {r.farm && <div className="text-[11px] font-normal text-muted-foreground">{r.farm}</div>}
                   </td>
                   <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.reference ?? "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? `${r.raw_qty_kg.toFixed(2)} kg` : "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? `${r.dry_qty_kg.toFixed(2)} kg` : "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.total)}</td>
+
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(r.paid)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(r.pending)}</td>
                   <td className="px-3 py-3">

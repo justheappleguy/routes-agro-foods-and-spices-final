@@ -66,6 +66,11 @@ export function AutoGodown() {
     () => groups.stored.reduce((s, l) => s + lotRemaining(l), 0),
     [groups.stored],
   );
+  const collectedWeight = useMemo(
+    () => groups.stored.reduce((s, l) => s + Number(l.total_weight ?? 0), 0),
+    [groups.stored],
+  );
+
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
@@ -185,12 +190,14 @@ export function AutoGodown() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <MiniCard icon={Timer} label="In Hold Period" value={String(groups.hold.length)} tone="text-muted-foreground" />
         <MiniCard icon={Clock} label="Waiting Approval" value={String(groups.waiting.length)} tone="text-amber-600" />
         <MiniCard icon={PackageCheck} label="In Godown" value={kg(storedWeight)} tone="text-emerald-600" />
+        <MiniCard icon={PackageCheck} label="Total Collected" value={kg(collectedWeight)} tone="text-emerald-600" />
         <MiniCard icon={IndianRupee} label="Live Charges" value={inr(liveCharges)} tone="text-sky-600" />
       </div>
+
 
       <Tabs defaultValue="waiting">
         <TabsList>

@@ -39,7 +39,10 @@ type Row = {
   receipt_no: string | null;
   purchase_date: string;
   bags: number | null;
+  sacks_count: number | null;
+  dry_sacks_count: number | null;
   total_sacks_used: number | null;
+
   farm_name_snapshot: string | null;
   net_weight: number;
   rate: number;
@@ -111,7 +114,7 @@ function HistoryPage() {
     queryFn: async () => {
       let query = supabase.from("purchases")
         .select(
-          "id, order_no, receipt_no, purchase_date, bags, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
+          "id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
           { count: "exact" },
         )
         .order("purchase_date", { ascending: false })
@@ -180,7 +183,7 @@ function HistoryPage() {
         dry_qty_kg: Number(r.dry_qty_kg ?? 0),
         remaining_kg: Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
         dispatch_status: DISPATCH_STATUS_LABELS[dispatchStateOf(r)],
-        dispatch_dates: dispatchDatesLabel(r),
+        
         drying_ratio: Number(r.drying_ratio ?? 0),
         payment_status: paymentStatusLabel(r.payment_status),
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
@@ -361,7 +364,7 @@ function HistoryPage() {
     if (!data?.rows.length) { toast.error("Nothing to export"); return; }
     const header = [
       "Order #", "Date", "Farmer", "Farm", "Mobile",
-      "Total Sacks Used", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
+      "Dry Sack", "Bags (Raw)", "Bags (Dry)", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
       "Transport", "Dryer", "Drying Date", "Polishing Date",
       "Dry Qty (kg)", "Dispatched (kg)", "Remaining in Godown (kg)", "Drying Ratio",
       "Collection Status", "Dispatch Status", "Dispatch Type", "Dispatch Date",
@@ -374,7 +377,7 @@ function HistoryPage() {
       return [
         r.order_no ?? r.receipt_no ?? "",
         r.purchase_date, r.farmer?.name ?? "", r.farm_name_snapshot ?? r.farm?.name ?? "", r.farmer?.mobile ?? "",
-        r.total_sacks_used ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
+        r.total_sacks_used ?? "", r.bags ?? r.sacks_count ?? "", r.dry_sacks_count ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
         r.used_transportation ? "Yes" : "No", r.dryer_no ?? "",
         r.drying_date ?? "", r.polishing_date ?? "", r.dry_qty_kg ?? "", Number(r.dispatched_qty_kg ?? 0), Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), r.drying_ratio ?? "",
         status,
@@ -396,14 +399,19 @@ function HistoryPage() {
 
   const totals = useMemo(() => {
     const rows = data?.rows ?? [];
+    const ratios = rows.map((r) => Number(r.drying_ratio ?? 0)).filter((v) => v > 0);
     return {
       amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0),
       rawQty: rows.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0),
       dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
       remainingQty: rows.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0),
       bags: rows.reduce((s, r) => s + Number(r.total_sacks_used ?? 0), 0),
+      rawBags: rows.reduce((s, r) => s + Number(r.bags ?? r.sacks_count ?? 0), 0),
+      dryBags: rows.reduce((s, r) => s + Number(r.dry_sacks_count ?? 0), 0),
+      avgRatio: ratios.length ? ratios.reduce((s, v) => s + v, 0) / ratios.length : 0,
     };
   }, [data?.rows]);
+
 
   const H = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
     <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>
@@ -520,10 +528,14 @@ function HistoryPage() {
                 <H>Farm</H>
                 <H>Mobile</H>
                 <H right>Raw Qty</H>
+                <H right>Bags (Raw)</H>
                 <H right>Dry Qty</H>
+                <H right>Bags (Dry)</H>
+                <H right>Dry Ratio</H>
                 <H right>In Godown</H>
-                <H right>Total Sacks Used</H>
+                <H right>Dry Sack</H>
                 <H right>Total</H>
+
                 <H>Transport</H>
                 <H>Drying</H>
                 <H>Polishing</H>
@@ -536,9 +548,9 @@ function HistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={20} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
+              {isLoading && <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
               {!isLoading && (data?.rows ?? []).length === 0 && (
-                <tr><td colSpan={20} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
+                <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
@@ -562,7 +574,10 @@ function HistoryPage() {
                     <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">
                       {r.dry_qty_kg == null ? "—" : (
                         <>
@@ -574,6 +589,7 @@ function HistoryPage() {
                       )}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? "—"}</td>
+
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
 
                     <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
@@ -632,10 +648,14 @@ function HistoryPage() {
                 <tr className="bg-muted/30 font-semibold">
                   <td className="px-3 py-3" colSpan={6}>Page total</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.rawQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.rawBags}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.dryQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.dryBags}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.avgRatio.toFixed(2)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.remainingQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.bags}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
+
                   <td colSpan={9}></td>
                 </tr>
               ) : null}
@@ -813,7 +833,9 @@ function HistoryPage() {
                     <>
                       <div>{farmerExportRows.length} record{farmerExportRows.length === 1 ? "" : "s"} match the filters</div>
                       <div className="tabular-nums">Total Raw {kg(t.raw)} · Total Dry {kg(t.dry)}</div>
+                      <div className="tabular-nums">Total In Warehousing {kg(t.remaining)}</div>
                       <div className="tabular-nums">Avg Ratio {t.avgRatio.toFixed(2)} · Total {inr(t.amount)}</div>
+
                     </>
                   );
                 })()}

@@ -1,9 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ArrowLeft, Boxes } from "lucide-react";
+
 import { kg, fmtDate } from "@/lib/format";
 import { StatusBadge, computeCollectionStatus } from "@/lib/order-status";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
@@ -59,10 +64,30 @@ function WarehouseStockPage() {
     { pollMs: 1_500 },
   );
 
-  const remainingKg = (r: StockRow) => Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [farmer, setFarmer] = useState("");
+  const [orderNo, setOrderNo] = useState("");
+  const [process, setProcess] = useState("all");
 
-  const totalKg = data.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0);
-  const farmers = new Set(data.map((r) => r.farmer?.name).filter(Boolean)).size;
+  const remainingKg = (r: StockRow) => Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+  const processOf = (r: StockRow) =>
+    r.polishing_date && r.drying_date ? "both" : r.polishing_date ? "polishing" : r.drying_date ? "drying" : "none";
+
+  const filtered = useMemo(() => data.filter((r) => {
+    const d = r.polishing_date ?? r.drying_date ?? r.purchase_date;
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    if (farmer && !(r.farmer?.name ?? "").toLowerCase().includes(farmer.toLowerCase())) return false;
+    if (orderNo && !`${r.order_no ?? ""} ${r.receipt_no ?? ""}`.toLowerCase().includes(orderNo.toLowerCase())) return false;
+    if (process !== "all" && processOf(r) !== process) return false;
+    return true;
+  }), [data, from, to, farmer, orderNo, process]);
+
+  const totalKg = filtered.reduce((s, r) => s + remainingKg(r), 0);
+  const dispatchedKg = filtered.reduce((s, r) => s + Number(r.dispatched_qty_kg ?? 0), 0);
+  const collectedKg = filtered.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0);
+  const farmers = new Set(filtered.map((r) => r.farmer?.name).filter(Boolean)).size;
 
   return (
     <div className="max-w-[100rem] mx-auto space-y-6">
@@ -80,10 +105,18 @@ function WarehouseStockPage() {
             Completed processes (drying / polishing) waiting for dispatch.
           </p>
         </div>
-        <div className="flex gap-6 text-sm">
+        <div className="flex flex-wrap gap-6 text-sm">
           <div>
-            <div className="text-[11px] uppercase text-muted-foreground">Total Quantity</div>
+            <div className="text-[11px] uppercase text-muted-foreground">Total Remaining</div>
             <div className="text-2xl font-semibold tabular-nums text-brand">{kg(totalKg)}</div>
+          </div>
+          <div>
+            <div className="text-[11px] uppercase text-muted-foreground">Total Dispatched</div>
+            <div className="text-2xl font-semibold tabular-nums">{kg(dispatchedKg)}</div>
+          </div>
+          <div>
+            <div className="text-[11px] uppercase text-muted-foreground">Total Collected</div>
+            <div className="text-2xl font-semibold tabular-nums">{kg(collectedKg)}</div>
           </div>
           <div>
             <div className="text-[11px] uppercase text-muted-foreground">Total Farmers</div>
@@ -91,6 +124,27 @@ function WarehouseStockPage() {
           </div>
         </div>
       </div>
+
+      <Card>
+        <CardContent className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 p-4">
+          <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+          <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+          <div className="space-y-1"><Label className="text-xs">Farmer</Label><Input value={farmer} onChange={(e) => setFarmer(e.target.value)} placeholder="Search farmer" /></div>
+          <div className="space-y-1"><Label className="text-xs">Order # / Receipt</Label><Input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} placeholder="Search" /></div>
+          <div className="space-y-1"><Label className="text-xs">Process</Label>
+            <Select value={process} onValueChange={setProcess}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="both">Drying & Polishing</SelectItem>
+                <SelectItem value="drying">Drying</SelectItem>
+                <SelectItem value="polishing">Polishing</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
 
       <Card>
         <CardContent className="p-0 overflow-x-auto">
@@ -108,10 +162,10 @@ function WarehouseStockPage() {
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading && <LoadingRow colSpan={7} />}
-              {!isLoading && data.length === 0 && (
+              {!isLoading && filtered.length === 0 && (
                 <tr><td colSpan={7} className="p-10 text-center text-muted-foreground">No stock waiting for dispatch.</td></tr>
               )}
-              {data.map((r) => (
+              {filtered.map((r) => (
                 <tr key={r.id} className="hover:bg-muted/30">
                   <td className="px-3 py-3 font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
                   <td className="px-3 py-3 font-medium">
