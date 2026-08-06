@@ -377,7 +377,7 @@ function HistoryPage() {
       return [
         r.order_no ?? r.receipt_no ?? "",
         r.purchase_date, r.farmer?.name ?? "", r.farm_name_snapshot ?? r.farm?.name ?? "", r.farmer?.mobile ?? "",
-        r.total_sacks_used ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
+        r.total_sacks_used ?? "", r.bags ?? r.sacks_count ?? "", r.dry_sacks_count ?? "", r.raw_qty_kg ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
         r.used_transportation ? "Yes" : "No", r.dryer_no ?? "",
         r.drying_date ?? "", r.polishing_date ?? "", r.dry_qty_kg ?? "", Number(r.dispatched_qty_kg ?? 0), Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), r.drying_ratio ?? "",
         status,
