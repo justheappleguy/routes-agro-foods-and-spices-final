@@ -1067,7 +1067,9 @@ function PaymentsPage() {
                   />
                 </th>
                 <H>Source</H><H>Date</H><H>Party</H><H>Receipt</H>
+                <H right>Raw Qty</H><H right>Dry Qty</H>
                 <H right>Total</H><H right>Paid</H><H right>Pending</H><H>Status</H><H>&nbsp;</H>
+
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
