@@ -66,6 +66,11 @@ export function AutoGodown() {
     () => groups.stored.reduce((s, l) => s + lotRemaining(l), 0),
     [groups.stored],
   );
+  const collectedWeight = useMemo(
+    () => groups.stored.reduce((s, l) => s + Number(l.total_weight ?? 0), 0),
+    [groups.stored],
+  );
+
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
