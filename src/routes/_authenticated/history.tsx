@@ -399,14 +399,19 @@ function HistoryPage() {
 
   const totals = useMemo(() => {
     const rows = data?.rows ?? [];
+    const ratios = rows.map((r) => Number(r.drying_ratio ?? 0)).filter((v) => v > 0);
     return {
       amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0),
       rawQty: rows.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0),
       dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
       remainingQty: rows.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0),
       bags: rows.reduce((s, r) => s + Number(r.total_sacks_used ?? 0), 0),
+      rawBags: rows.reduce((s, r) => s + Number(r.bags ?? r.sacks_count ?? 0), 0),
+      dryBags: rows.reduce((s, r) => s + Number(r.dry_sacks_count ?? 0), 0),
+      avgRatio: ratios.length ? ratios.reduce((s, v) => s + v, 0) / ratios.length : 0,
     };
   }, [data?.rows]);
+
 
   const H = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
     <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>
