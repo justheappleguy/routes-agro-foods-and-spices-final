@@ -528,10 +528,14 @@ function HistoryPage() {
                 <H>Farm</H>
                 <H>Mobile</H>
                 <H right>Raw Qty</H>
+                <H right>Bags (Raw)</H>
                 <H right>Dry Qty</H>
+                <H right>Bags (Dry)</H>
+                <H right>Dry Ratio</H>
                 <H right>In Godown</H>
-                <H right>Total Sacks Used</H>
+                <H right>Dry Sack</H>
                 <H right>Total</H>
+
                 <H>Transport</H>
                 <H>Drying</H>
                 <H>Polishing</H>
