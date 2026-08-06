@@ -77,7 +77,7 @@ function WarehouseHistory() {
     const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url; a.download = `warehouse-history-${new Date().toISOString().slice(0,10)}.csv`;
+    a.href = url; a.download = `warehousing-history-${new Date().toISOString().slice(0,10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -86,7 +86,7 @@ function WarehouseHistory() {
     <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Godown History</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Warehousing History</h1>
           <p className="text-sm text-muted-foreground mt-1">All warehouse entries with filters and export.</p>
         </div>
         <div className="flex gap-2">
@@ -123,7 +123,7 @@ function WarehouseHistory() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Released Godown Stock ({releasedLots.length})</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">Released Warehousing Stock ({releasedLots.length})</CardTitle></CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -140,7 +140,7 @@ function WarehouseHistory() {
               </thead>
               <tbody>
                 {releasedLots.length === 0 && (
-                  <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">No released godown stock yet.</td></tr>
+                  <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">No released warehousing stock yet.</td></tr>
                 )}
                 {releasedLots.map((l) => (
                   <tr key={l.id} className="border-t hover:bg-muted/40 transition-colors">
