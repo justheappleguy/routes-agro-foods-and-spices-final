@@ -816,7 +816,9 @@ function HistoryPage() {
                     <>
                       <div>{farmerExportRows.length} record{farmerExportRows.length === 1 ? "" : "s"} match the filters</div>
                       <div className="tabular-nums">Total Raw {kg(t.raw)} · Total Dry {kg(t.dry)}</div>
+                      <div className="tabular-nums">Total In Warehousing {kg(t.remaining)}</div>
                       <div className="tabular-nums">Avg Ratio {t.avgRatio.toFixed(2)} · Total {inr(t.amount)}</div>
+
                     </>
                   );
                 })()}
