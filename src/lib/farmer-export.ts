@@ -44,9 +44,10 @@ const fileBase = (name: string) =>
     .slice(0, 10)}`;
 
 const HEAD = [
-  "Date", "Farm", "Raw Qty (kg)", "Dry Qty (kg)", "In Godown (kg)",
-  "Dispatch", "Collection Date(s)", "Drying Ratio", "Payment", "Amount (₹)",
+  "Date", "Farm", "Raw Qty (kg)", "Dry Qty (kg)", "In Warehousing (kg)",
+  "Dispatch", "Drying Ratio", "Payment", "Amount (₹)",
 ];
+
 
 /* ---------------------------------- Excel --------------------------------- */
 export function exportFarmerExcel(data: FarmerExportData) {
