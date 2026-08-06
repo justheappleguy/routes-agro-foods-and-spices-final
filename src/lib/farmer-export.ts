@@ -101,17 +101,19 @@ export function exportFarmerPdf(data: FarmerExportData) {
     head: [HEAD],
     body: data.rows.map((r) => [
       r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg),
-      r.dispatch_status ?? "—", r.dispatch_dates ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
+      r.dispatch_status ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
     ]),
-    foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", "", n2(t.avgRatio), "", n2(t.amount)]],
+    foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", n2(t.avgRatio), "", n2(t.amount)]],
     styles: { fontSize: 9, cellPadding: 5 },
     headStyles: { fillColor: [31, 41, 55], textColor: 255 },
     footStyles: { fillColor: [243, 244, 246], textColor: 20, fontStyle: "bold" },
     columnStyles: {
-      2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 9: { halign: "right" },
+      2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" },
+      6: { halign: "right" }, 8: { halign: "right" },
     },
     margin: { left: 40, right: 40 },
   });
+
 
   doc.save(`${fileBase(data.farmer_name)}.pdf`);
 }
