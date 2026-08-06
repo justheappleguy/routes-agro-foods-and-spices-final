@@ -1073,9 +1073,9 @@ function PaymentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {recLoading && <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {recLoading && <tr><td colSpan={12} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!recLoading && filtered.length === 0 && (
-                <tr><td colSpan={10} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={12} className="p-10 text-center text-muted-foreground">
                   No receivables match these filters.
                 </td></tr>
               )}
