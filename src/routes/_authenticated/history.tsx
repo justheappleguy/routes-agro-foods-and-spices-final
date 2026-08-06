@@ -183,7 +183,7 @@ function HistoryPage() {
         dry_qty_kg: Number(r.dry_qty_kg ?? 0),
         remaining_kg: Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
         dispatch_status: DISPATCH_STATUS_LABELS[dispatchStateOf(r)],
-        dispatch_dates: dispatchDatesLabel(r),
+        
         drying_ratio: Number(r.drying_ratio ?? 0),
         payment_status: paymentStatusLabel(r.payment_status),
         amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
