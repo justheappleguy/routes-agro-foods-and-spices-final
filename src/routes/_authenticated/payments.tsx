@@ -1098,7 +1098,10 @@ function PaymentsPage() {
                     {r.farm && <div className="text-[11px] font-normal text-muted-foreground">{r.farm}</div>}
                   </td>
                   <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.reference ?? "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? `${r.raw_qty_kg.toFixed(2)} kg` : "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? `${r.dry_qty_kg.toFixed(2)} kg` : "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.total)}</td>
+
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(r.paid)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(r.pending)}</td>
                   <td className="px-3 py-3">
