@@ -111,7 +111,7 @@ function HistoryPage() {
     queryFn: async () => {
       let query = supabase.from("purchases")
         .select(
-          "id, order_no, receipt_no, purchase_date, bags, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
+          "id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
           { count: "exact" },
         )
         .order("purchase_date", { ascending: false })
