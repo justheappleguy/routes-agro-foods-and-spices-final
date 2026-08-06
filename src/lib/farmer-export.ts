@@ -61,13 +61,14 @@ export function exportFarmerExcel(data: FarmerExportData) {
     ...data.rows.map((r) => [
       r.date, r.farm,
       Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.remaining_kg ?? r.dry_qty_kg)),
-      r.dispatch_status ?? "—", r.dispatch_dates ?? "—",
+      r.dispatch_status ?? "—",
       Number(n2(r.drying_ratio)), r.payment_status, Number(n2(r.amount)),
     ]),
-    ["Total", "", Number(n2(t.raw)), Number(n2(t.dry)), Number(n2(t.remaining)), "", "", Number(n2(t.avgRatio)), "", Number(n2(t.amount))],
+    ["Total", "", Number(n2(t.raw)), Number(n2(t.dry)), Number(n2(t.remaining)), "", Number(n2(t.avgRatio)), "", Number(n2(t.amount))],
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 20 }, { wch: 26 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
+  ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 20 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
+
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Collections");
   XLSX.writeFile(wb, `${fileBase(data.farmer_name)}.xlsx`);
