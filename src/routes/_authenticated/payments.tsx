@@ -56,6 +56,9 @@ type Receivable = {
   status: PaymentStatus;
   reference: string | null;
   weight?: number;
+  raw_qty_kg?: number | null;
+  dry_qty_kg?: number | null;
+
 };
 
 export const SOURCE_LABEL: Record<string, string> = {
