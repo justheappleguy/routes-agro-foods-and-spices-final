@@ -200,9 +200,10 @@ function DryingPage() {
             <thead className="bg-muted/40 text-left">
               <tr>
                 <H>Order #</H><H>Date</H><H>Farmer</H>
-                <H right>Raw Qty</H><H right>Bags</H><H>Dryer</H>
+                <H right>Raw Qty</H><H>Dryer</H>
                 <H>Drying</H><H>Polishing</H>
-                <H right>Dry Qty</H><H right>Ratio</H>
+                <H right>Dry Qty</H><H right>Bags</H><H right>Ratio</H>
+
                 <H>Status</H><H>&nbsp;</H>
               </tr>
             </thead>
