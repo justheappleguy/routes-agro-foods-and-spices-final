@@ -73,6 +73,29 @@ function FarmersPage() {
     },
   });
 
+  const { data: stats = {} } = useQuery({
+    queryKey: ["farmers", "stats"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("purchases")
+        .select("farmer_id,net_weight,raw_qty_kg,gross_amount,amount_paid,pending_amount")
+        .limit(5000);
+      if (error) throw error;
+      const acc: Record<string, { weight: number; earned: number; pending: number }> = {};
+      for (const r of (data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+        const s = (acc[r.farmer_id] ??= { weight: 0, earned: 0, pending: 0 });
+        s.weight += Number(r.raw_qty_kg ?? r.net_weight ?? 0);
+        s.earned += Number(r.gross_amount ?? 0);
+        s.pending += Number(
+          r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0)),
+        );
+      }
+      return acc;
+    },
+  });
+
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return farmers;
