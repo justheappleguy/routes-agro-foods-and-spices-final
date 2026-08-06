@@ -34,7 +34,7 @@ const NAV: NavItem[] = [
 
 const HISTORY_NAV: NavItem[] = [
   { to: "/sorting-history", label: "Sorting & Grading History", icon: History, tone: "text-accent-rose" },
-  { to: "/warehouse-history", label: "Godown History", icon: Archive, tone: "text-accent-amber" },
+  { to: "/warehouse-history", label: "Warehousing History", icon: Archive, tone: "text-accent-amber" },
 ];
 
 
