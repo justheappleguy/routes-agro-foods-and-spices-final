@@ -157,17 +157,17 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
 
   // Column layout
   const cols = [
-    { label: HEAD[0], w: 105, align: "left" as const },
-    { label: HEAD[1], w: 130, align: "left" as const },
-    { label: HEAD[2], w: 100, align: "right" as const },
-    { label: HEAD[3], w: 100, align: "right" as const },
-    { label: HEAD[4], w: 110, align: "right" as const },
-    { label: HEAD[5], w: 150, align: "left" as const },
-    { label: HEAD[6], w: 215, align: "left" as const },
-    { label: HEAD[7], w: 100, align: "right" as const },
-    { label: HEAD[8], w: 130, align: "left" as const },
-    { label: HEAD[9], w: 120, align: "right" as const },
+    { label: HEAD[0], w: 110, align: "left" as const },
+    { label: HEAD[1], w: 150, align: "left" as const },
+    { label: HEAD[2], w: 120, align: "right" as const },
+    { label: HEAD[3], w: 120, align: "right" as const },
+    { label: HEAD[4], w: 150, align: "right" as const },
+    { label: HEAD[5], w: 170, align: "left" as const },
+    { label: HEAD[6], w: 120, align: "right" as const },
+    { label: HEAD[7], w: 150, align: "left" as const },
+    { label: HEAD[8], w: 130, align: "right" as const },
   ];
+
   const tableW = cols.reduce((s, c) => s + c.w, 0);
   const x0 = (W - tableW) / 2;
   let y = headerH;
