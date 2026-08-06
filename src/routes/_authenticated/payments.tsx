@@ -186,6 +186,9 @@ function PaymentsPage() {
         status: (r.payment_status ?? "pending") as PaymentStatus,
         reference: r.receipt_no ?? null,
         weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0),
+        raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
+        dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
+
       }));
       const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
         source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
