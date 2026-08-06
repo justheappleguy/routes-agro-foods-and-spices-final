@@ -364,7 +364,7 @@ function HistoryPage() {
     if (!data?.rows.length) { toast.error("Nothing to export"); return; }
     const header = [
       "Order #", "Date", "Farmer", "Farm", "Mobile",
-      "Total Sacks Used", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
+      "Dry Sack", "Bags (Raw)", "Bags (Dry)", "Raw Qty (kg)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
       "Transport", "Dryer", "Drying Date", "Polishing Date",
       "Dry Qty (kg)", "Dispatched (kg)", "Remaining in Godown (kg)", "Drying Ratio",
       "Collection Status", "Dispatch Status", "Dispatch Type", "Dispatch Date",
