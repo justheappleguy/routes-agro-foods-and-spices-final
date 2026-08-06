@@ -162,10 +162,10 @@ function WarehouseStockPage() {
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading && <LoadingRow colSpan={7} />}
-              {!isLoading && data.length === 0 && (
+              {!isLoading && filtered.length === 0 && (
                 <tr><td colSpan={7} className="p-10 text-center text-muted-foreground">No stock waiting for dispatch.</td></tr>
               )}
-              {data.map((r) => (
+              {filtered.map((r) => (
                 <tr key={r.id} className="hover:bg-muted/30">
                   <td className="px-3 py-3 font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
                   <td className="px-3 py-3 font-medium">
