@@ -648,10 +648,14 @@ function HistoryPage() {
                 <tr className="bg-muted/30 font-semibold">
                   <td className="px-3 py-3" colSpan={6}>Page total</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.rawQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.rawBags}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.dryQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.dryBags}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.avgRatio.toFixed(2)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.remainingQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.bags}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
+
                   <td colSpan={9}></td>
                 </tr>
               ) : null}
