@@ -191,12 +191,13 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
     drawRow(
       [
         r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg),
-        r.dispatch_status ?? "—", r.dispatch_dates ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
+        r.dispatch_status ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
       ],
       { bg: i % 2 ? "#f9fafb" : "#ffffff" },
     );
   });
-  drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", "", n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
+  drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
+
 
   ctx.strokeStyle = "#e5e7eb";
   ctx.lineWidth = 1;
