@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,9 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 
 export const Route = createFileRoute("/_authenticated/farmers")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    new: search.new === true || search.new === "true" ? true : undefined,
+  }),
   component: FarmersPage,
 });
 
@@ -60,6 +63,7 @@ function FarmersPage() {
   const qc = useQueryClient();
   const { canWrite } = useAuth();
   const [search, setSearch] = useState("");
+  const wantsNew = Route.useSearch().new === true;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FarmerDraft | null>(null);
   const [profileFarmer, setProfileFarmer] = useState<Farmer | null>(null);
@@ -183,6 +187,12 @@ function FarmersPage() {
 
 
   const openNew = () => { setEditing({ ...empty, _farms: [] }); setDialogOpen(true); };
+
+  // Opened from the Collection entry page via "Create new farmer".
+  useEffect(() => {
+    if (wantsNew) openNew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsNew]);
   const openEdit = async (f: Farmer) => {
     setEditing({ ...f, _farms: [] });
     setDialogOpen(true);

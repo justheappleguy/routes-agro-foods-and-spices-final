@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -50,7 +50,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 const DEFAULT_TRANSPORT_RATE = 1;
 
 const emptyForm = {
-  purchase_date: "",
+  purchase_date: todayIso(),
   farm_id: "",
   bags: "",
   raw_qty_kg: "",
@@ -67,6 +67,7 @@ const emptyForm = {
 
 function PurchaseEntryPage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { user, canWrite } = useAuth();
 
   const [open, setOpen] = useState(false);
@@ -74,7 +75,7 @@ function PurchaseEntryPage() {
   const [farmer, setFarmer] = useState<Farmer | null>(null);
   const [farmerSearch, setFarmerSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({ ...emptyForm });
+  const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
   const [viewing, setViewing] = useState<any | null>(null);
 
   const { data: farmers = [], isLoading: farmersLoading } = useQuery({
@@ -308,14 +309,14 @@ function PurchaseEntryPage() {
     setFarmer(null);
     setFarmerSearch("");
     setEditingId(null);
-    setForm({ ...emptyForm });
+    setForm({ ...emptyForm, purchase_date: todayIso() });
   };
 
   const openNew = () => {
     setEditingId(null);
     setFarmer(null);
     setFarmerSearch("");
-    setForm({ ...emptyForm, purchase_date: "" });
+    setForm({ ...emptyForm, purchase_date: todayIso() });
     setStep("farmer");
     setOpen(true);
   };
@@ -586,12 +587,25 @@ function PurchaseEntryPage() {
               )}
 
               <div className="border border-border/60 rounded-2xl overflow-hidden bg-card">
+                <button
+                  type="button"
+                  onClick={() => { setOpen(false); navigate({ to: "/farmers", search: { new: true } as any }); }}
+                  className="w-full text-left px-4 py-3 flex items-center gap-3 border-b border-border/60 hover:bg-brand/10 transition-colors"
+                >
+                  <span className="size-8 rounded-full bg-brand/15 text-brand grid place-items-center shrink-0">
+                    <Plus className="size-4" />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-semibold">Create new farmer</span>
+                    <span className="block text-xs text-muted-foreground">Opens the Farmers page to add a new farmer</span>
+                  </span>
+                </button>
                 <div className="max-h-80 overflow-y-auto divide-y divide-border/60">
                   {farmersLoading && <div className="p-8 text-center text-muted-foreground text-sm">Loading…</div>}
                   {!farmersLoading && filteredFarmers.length === 0 && (
                     <div className="p-8 text-center text-muted-foreground text-sm flex flex-col items-center gap-2">
                       <Users className="size-6 opacity-40" />
-                      No farmers match. Add one from the Farmers tab.
+                      No farmers match. Use “Create new farmer” above.
                     </div>
                   )}
                   {filteredFarmers.slice(0, 200).map((f) => {

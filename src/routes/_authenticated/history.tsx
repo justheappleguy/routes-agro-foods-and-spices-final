@@ -230,17 +230,25 @@ function HistoryPage() {
   );
 
   const { data: godownPurchaseIds } = useQuery({
-    queryKey: ["warehouse_lots", "approved-ids"],
+    queryKey: ["warehouse_lots", "in-warehouse-ids"],
     queryFn: async () => {
+      // Anything still sitting in the warehouse — hold period, waiting for
+      // approval or approved — counts as "in godown" for the collection list.
       const { data } = await supabase.from("warehouse_lots" as any)
-        .select("purchase_ids").eq("status", "approved");
+        .select("purchase_ids,total_weight,dispatched_weight,status")
+        .in("status", ["hold", "waiting_approval", "approved"]);
       const set = new Set<string>();
-      for (const lot of (data ?? []) as any[]) for (const id of lot.purchase_ids ?? []) set.add(id);
+      for (const lot of (data ?? []) as any[]) {
+        const remaining = Number(lot.total_weight ?? 0) - Number(lot.dispatched_weight ?? 0);
+        if (remaining <= 0.001) continue;
+        for (const id of lot.purchase_ids ?? []) set.add(id);
+      }
       return set;
     },
   });
 
-  const remainingOf = (r: Row) => Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+  const remainingOf = (r: Row) =>
+    Math.max(0, Number(r.dry_qty_kg ?? r.raw_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
 
   const refreshAll = () => {
     for (const key of [["purchases"], ["warehouse_lots"], ["warehouse-stock"], ["receivables"], ["dashboard"], ["payments"], ["farmers"], ["godown-approvals"]]) {
@@ -533,7 +541,6 @@ function HistoryPage() {
                 <H right>Bags (Dry)</H>
                 <H right>Dry Ratio</H>
                 <H right>In Godown</H>
-                <H right>Dry Sack</H>
                 <H right>Total</H>
 
                 <H>Transport</H>
@@ -548,9 +555,9 @@ function HistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
+              {isLoading && <tr><td colSpan={22} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
               {!isLoading && (data?.rows ?? []).length === 0 && (
-                <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
+                <tr><td colSpan={22} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
@@ -579,16 +586,19 @@ function HistoryPage() {
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">
-                      {r.dry_qty_kg == null ? "—" : (
+                      {remainingOf(r) <= 0 && !Number(r.dispatched_qty_kg ?? 0) ? "—" : (
                         <>
                           <div className={remainingOf(r) > 0 ? "font-semibold" : "text-muted-foreground"}>{kg(remainingOf(r))}</div>
+                          {r.dry_qty_kg == null && remainingOf(r) > 0 && (
+                            <div className="text-[10px] text-muted-foreground">raw (not dried yet)</div>
+                          )}
                           {Number(r.dispatched_qty_kg ?? 0) > 0 && (
                             <div className="text-[10px] text-muted-foreground">out {kg(Number(r.dispatched_qty_kg))}</div>
                           )}
                         </>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? "—"}</td>
+
 
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
 
@@ -653,7 +663,6 @@ function HistoryPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{totals.dryBags}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.avgRatio.toFixed(2)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.remainingQty)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{totals.bags}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
 
                   <td colSpan={9}></td>
