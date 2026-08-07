@@ -586,16 +586,19 @@ function HistoryPage() {
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">
-                      {r.dry_qty_kg == null ? "—" : (
+                      {remainingOf(r) <= 0 && !Number(r.dispatched_qty_kg ?? 0) ? "—" : (
                         <>
                           <div className={remainingOf(r) > 0 ? "font-semibold" : "text-muted-foreground"}>{kg(remainingOf(r))}</div>
+                          {r.dry_qty_kg == null && remainingOf(r) > 0 && (
+                            <div className="text-[10px] text-muted-foreground">raw (not dried yet)</div>
+                          )}
                           {Number(r.dispatched_qty_kg ?? 0) > 0 && (
                             <div className="text-[10px] text-muted-foreground">out {kg(Number(r.dispatched_qty_kg))}</div>
                           )}
                         </>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? "—"}</td>
+
 
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
 
