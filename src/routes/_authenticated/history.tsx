@@ -230,17 +230,25 @@ function HistoryPage() {
   );
 
   const { data: godownPurchaseIds } = useQuery({
-    queryKey: ["warehouse_lots", "approved-ids"],
+    queryKey: ["warehouse_lots", "in-warehouse-ids"],
     queryFn: async () => {
+      // Anything still sitting in the warehouse — hold period, waiting for
+      // approval or approved — counts as "in godown" for the collection list.
       const { data } = await supabase.from("warehouse_lots" as any)
-        .select("purchase_ids").eq("status", "approved");
+        .select("purchase_ids,total_weight,dispatched_weight,status")
+        .in("status", ["hold", "waiting_approval", "approved"]);
       const set = new Set<string>();
-      for (const lot of (data ?? []) as any[]) for (const id of lot.purchase_ids ?? []) set.add(id);
+      for (const lot of (data ?? []) as any[]) {
+        const remaining = Number(lot.total_weight ?? 0) - Number(lot.dispatched_weight ?? 0);
+        if (remaining <= 0.001) continue;
+        for (const id of lot.purchase_ids ?? []) set.add(id);
+      }
       return set;
     },
   });
 
-  const remainingOf = (r: Row) => Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+  const remainingOf = (r: Row) =>
+    Math.max(0, Number(r.dry_qty_kg ?? r.raw_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
 
   const refreshAll = () => {
     for (const key of [["purchases"], ["warehouse_lots"], ["warehouse-stock"], ["receivables"], ["dashboard"], ["payments"], ["farmers"], ["godown-approvals"]]) {
