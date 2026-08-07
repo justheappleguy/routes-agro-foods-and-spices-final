@@ -541,7 +541,6 @@ function HistoryPage() {
                 <H right>Bags (Dry)</H>
                 <H right>Dry Ratio</H>
                 <H right>In Godown</H>
-                <H right>Dry Sack</H>
                 <H right>Total</H>
 
                 <H>Transport</H>
