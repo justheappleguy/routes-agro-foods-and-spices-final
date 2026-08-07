@@ -50,7 +50,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 const DEFAULT_TRANSPORT_RATE = 1;
 
 const emptyForm = {
-  purchase_date: "",
+  purchase_date: todayIso(),
   farm_id: "",
   bags: "",
   raw_qty_kg: "",
@@ -74,7 +74,7 @@ function PurchaseEntryPage() {
   const [farmer, setFarmer] = useState<Farmer | null>(null);
   const [farmerSearch, setFarmerSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({ ...emptyForm });
+  const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
   const [viewing, setViewing] = useState<any | null>(null);
 
   const { data: farmers = [], isLoading: farmersLoading } = useQuery({
@@ -308,14 +308,14 @@ function PurchaseEntryPage() {
     setFarmer(null);
     setFarmerSearch("");
     setEditingId(null);
-    setForm({ ...emptyForm });
+    setForm({ ...emptyForm, purchase_date: todayIso() });
   };
 
   const openNew = () => {
     setEditingId(null);
     setFarmer(null);
     setFarmerSearch("");
-    setForm({ ...emptyForm, purchase_date: "" });
+    setForm({ ...emptyForm, purchase_date: todayIso() });
     setStep("farmer");
     setOpen(true);
   };
