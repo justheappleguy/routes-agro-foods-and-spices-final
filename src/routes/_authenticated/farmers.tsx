@@ -63,6 +63,7 @@ function FarmersPage() {
   const qc = useQueryClient();
   const { canWrite } = useAuth();
   const [search, setSearch] = useState("");
+  const wantsNew = Route.useSearch().new === true;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FarmerDraft | null>(null);
   const [profileFarmer, setProfileFarmer] = useState<Farmer | null>(null);
