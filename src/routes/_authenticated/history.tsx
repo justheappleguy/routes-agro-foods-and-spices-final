@@ -663,7 +663,6 @@ function HistoryPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{totals.dryBags}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.avgRatio.toFixed(2)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.remainingQty)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{totals.bags}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
 
                   <td colSpan={9}></td>
