@@ -293,7 +293,7 @@ function PaymentsPage() {
         const total = billableSacks * SACK_RATE;
         const paid = Math.min(s.paid, total);
         const pending = Math.max(0, total - paid);
-        const date = s.date || new Date().toISOString().slice(0, 10);
+        const date = s.date || todayIso();
 
         if (total > 0) {
           sacks.push({

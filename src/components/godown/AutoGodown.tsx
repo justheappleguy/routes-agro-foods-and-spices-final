@@ -17,7 +17,7 @@ import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   fetchWarehouseLots, lotCharge, lotStorageDays, holdDaysLeft, lotStatusLabel,
-  lotStatusTone, todayIso, lotRemaining, fetchLotCollections, dispatchFromLot,
+  lotStatusTone, lotRemaining, fetchLotCollections, dispatchFromLot,
   type WarehouseLot,
 } from "@/lib/godown";
 import { DISPATCH_TYPE_LABELS, StatusBadge, computeCollectionStatus } from "@/lib/order-status";

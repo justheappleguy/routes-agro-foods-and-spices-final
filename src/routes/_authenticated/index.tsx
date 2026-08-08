@@ -22,7 +22,7 @@ type Preset = "today" | "yesterday" | "7d" | "30d" | "this_month" | "prev_month"
 
 function computeRange(preset: Preset, customFrom: string, customTo: string): { from: string; to: string; label: string } {
   const today = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const startOfMonth = (y: number, m: number) => new Date(y, m, 1);
   const endOfMonth = (y: number, m: number) => new Date(y, m + 1, 0);
   const y = today.getFullYear(), m = today.getMonth();
@@ -144,9 +144,9 @@ function Dashboard() {
     queryKey: ["dashboard", range.from, range.to],
     queryFn: async () => {
       const today = new Date();
-      const todayStr = today.toISOString().slice(0, 10);
-      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
-      const twelveMonthsAgo = new Date(today.getFullYear(), today.getMonth() - 11, 1).toISOString().slice(0, 10);
+      const todayStr = iso(today);
+      const monthStart = iso(new Date(today.getFullYear(), today.getMonth(), 1));
+      const twelveMonthsAgo = iso(new Date(today.getFullYear(), today.getMonth() - 11, 1));
 
       const [todays, monthly, farmers, all, recentP, recentS, recentW, warehouse, lifetime, stockRows, allSort, allWh] = await Promise.all([
         supabase.from("purchases").select("id, farmer_id, gross_amount, net_weight, payment_status").eq("purchase_date", todayStr),
