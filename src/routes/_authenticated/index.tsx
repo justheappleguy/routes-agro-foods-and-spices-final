@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { inr, inrShort, kg, fmtDate } from "@/lib/format";
+import { inr, inrShort, kg, fmtDate, todayIso } from "@/lib/format";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
@@ -18,11 +18,13 @@ export const Route = createFileRoute("/_authenticated/")({
   component: Dashboard,
 });
 
+const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 type Preset = "today" | "yesterday" | "7d" | "30d" | "this_month" | "prev_month" | "custom";
 
 function computeRange(preset: Preset, customFrom: string, customTo: string): { from: string; to: string; label: string } {
   const today = new Date();
-  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const iso = isoDate;
   const startOfMonth = (y: number, m: number) => new Date(y, m, 1);
   const endOfMonth = (y: number, m: number) => new Date(y, m + 1, 0);
   const y = today.getFullYear(), m = today.getMonth();
@@ -144,9 +146,9 @@ function Dashboard() {
     queryKey: ["dashboard", range.from, range.to],
     queryFn: async () => {
       const today = new Date();
-      const todayStr = iso(today);
-      const monthStart = iso(new Date(today.getFullYear(), today.getMonth(), 1));
-      const twelveMonthsAgo = iso(new Date(today.getFullYear(), today.getMonth() - 11, 1));
+      const todayStr = todayIso();
+      const monthStart = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
+      const twelveMonthsAgo = isoDate(new Date(today.getFullYear(), today.getMonth() - 11, 1));
 
       const [todays, monthly, farmers, all, recentP, recentS, recentW, warehouse, lifetime, stockRows, allSort, allWh] = await Promise.all([
         supabase.from("purchases").select("id, farmer_id, gross_amount, net_weight, payment_status").eq("purchase_date", todayStr),
