@@ -16,7 +16,10 @@ export function useRealtimeInvalidate(
   const qc = useQueryClient();
   const tablesKey = tables.join(",");
   const keysKey = JSON.stringify(queryKeys);
-  const pollMs = opts.pollMs ?? 1_500;
+  // Realtime is the primary channel; polling is only a slow safety net. A fast
+  // poll re-invalidated every list on screen and made the UI blink.
+  const pollMs = Math.max(opts.pollMs ?? 30_000, 30_000);
+
 
   useEffect(() => {
     const invalidate = () => {

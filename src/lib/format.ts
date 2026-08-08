@@ -1,4 +1,16 @@
+/**
+ * Local (device timezone) ISO date — `new Date().toISOString()` is UTC and
+ * returns yesterday's date in India between midnight and 05:30, which broke
+ * date pickers that use it as the default value or `max`.
+ */
+export const todayIso = () => {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
 export const inr = (n: number | string | null | undefined) => {
+
   const v = Number(n ?? 0);
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
