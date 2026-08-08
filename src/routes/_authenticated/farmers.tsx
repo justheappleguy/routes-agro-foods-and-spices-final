@@ -15,8 +15,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Plus, Pencil, Trash2, Search, Eye } from "lucide-react";
-import { inr, kg, fmtDate } from "@/lib/format";
+import { Plus, Pencil, Trash2, Search, Eye, Download } from "lucide-react";
+import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 
@@ -111,6 +111,42 @@ function FarmersPage() {
     );
   }, [farmers, search]);
 
+
+  const totals = useMemo(() => {
+    return filtered.reduce(
+      (acc, f) => {
+        const s = (stats as any)[f.id];
+        acc.weight += Number(s?.weight ?? 0);
+        acc.earned += Number(s?.earned ?? 0);
+        acc.pending += Number(s?.pending ?? 0);
+        return acc;
+      },
+      { weight: 0, earned: 0, pending: 0 },
+    );
+  }, [filtered, stats]);
+
+  const exportCsv = () => {
+    if (!filtered.length) { toast.error("Nothing to export"); return; }
+    const header = ["Name", "Mobile", "WhatsApp", "Panchayat", "District", "Default Rate/Kg",
+      "Bank", "Account Number", "IFSC", "Total Weight (kg)", "Total Earned", "Pending Balance"];
+    const rows = filtered.map((f) => {
+      const s = (stats as any)[f.id];
+      return [f.name, f.mobile, f.whatsapp ?? "", f.panchayat ?? "", f.district ?? "",
+        f.default_rate_per_kg ?? "", f.bank_name ?? "", f.account_number ?? "", f.ifsc_code ?? "",
+        Number(s?.weight ?? 0).toFixed(2), Number(s?.earned ?? 0).toFixed(2), Number(s?.pending ?? 0).toFixed(2)];
+    });
+    rows.push(["TOTAL", "", "", "", "", "", "", "", "",
+      totals.weight.toFixed(2), totals.earned.toFixed(2), totals.pending.toFixed(2)]);
+    const csv = [header, ...rows]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `farmers-${todayIso()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const save = useMutation({
     mutationFn: async (payload: FarmerDraft) => {
@@ -209,12 +245,15 @@ function FarmersPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Farmers</h1>
           <p className="text-sm text-muted-foreground mt-1">{farmers.length} registered farmers</p>
         </div>
+        <div className="flex items-center gap-2">
+        <Button variant="outline" onClick={exportCsv}><Download className="size-4 mr-1" />Export CSV</Button>
         {canWrite && (
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Button onClick={openNew}><Plus className="size-4 mr-1" />Add Farmer</Button>
             </DialogTrigger>
             <FarmerFormDialog
+              existing={farmers}
               value={editing ?? empty}
               onChange={setEditing}
               onSubmit={() => editing && save.mutate(editing)}
@@ -222,6 +261,7 @@ function FarmersPage() {
             />
           </Dialog>
         )}
+        </div>
       </div>
 
       <Card>
@@ -295,6 +335,17 @@ function FarmersPage() {
                 </tr>
               ))}
             </tbody>
+            {!isLoading && filtered.length > 0 && (
+              <tfoot className="bg-muted/40 border-t border-border">
+                <tr className="font-semibold">
+                  <td className="px-4 py-3" colSpan={4}>Total ({filtered.length} farmers)</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
+                  <td className="px-4 py-3" />
+                </tr>
+              </tfoot>
+            )}
           </table>
         </CardContent>
       </Card>
@@ -453,9 +504,59 @@ function FarmerField({
   );
 }
 
-function FarmerFormDialog({
-  value, onChange, onSubmit, busy,
+/**
+ * Name input with a live list of already-registered farmers whose name starts
+ * with what is being typed — many farmers share a name + initials, so the
+ * operator can see the duplicates (with mobile + district) before saving.
+ */
+function FarmerNameField({
+  value, onChange, existing, currentId,
 }: {
+  value: string;
+  onChange: (v: string) => void;
+  existing: Farmer[];
+  currentId?: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const matches = useMemo(() => {
+    const q = value.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return existing.filter((f) => f.id !== currentId && f.name.toLowerCase().includes(q)).slice(0, 6);
+  }, [value, existing, currentId]);
+
+  return (
+    <div className="space-y-1.5 relative">
+      <Label htmlFor="name">Farmer Name<span className="text-destructive"> *</span></Label>
+      <Input id="name" required autoComplete="off" value={value}
+        onFocus={() => setFocused(true)}
+        onBlur={() => window.setTimeout(() => setFocused(false), 150)}
+        onChange={(e) => onChange(e.target.value)} />
+      {focused && matches.length > 0 && (
+        <div className="absolute z-50 left-0 right-0 top-full mt-1 rounded-xl border border-border bg-popover shadow-lg overflow-hidden">
+          <div className="px-3 py-1.5 text-[11px] uppercase tracking-wide text-muted-foreground bg-muted/50">
+            Existing farmers with a similar name
+          </div>
+          {matches.map((f) => (
+            <div key={f.id} className="px-3 py-2 text-sm flex items-center justify-between gap-3">
+              <span className="font-medium">{f.name}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {f.mobile}{f.district ? ` · ${f.district}` : ""}
+              </span>
+            </div>
+          ))}
+          <div className="px-3 py-1.5 text-[11px] text-muted-foreground border-t border-border">
+            Add an initial or village to keep this farmer distinguishable.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FarmerFormDialog({
+  value, onChange, onSubmit, busy, existing = [],
+}: {
+  existing?: Farmer[];
   value: FarmerDraft;
   onChange: (v: FarmerDraft) => void;
   onSubmit: () => void;
@@ -473,7 +574,7 @@ function FarmerFormDialog({
       </DialogHeader>
       <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FarmerField label="Farmer Name" name="name" required value={v("name")} onChange={(x) => set("name", x)} />
+          <FarmerNameField value={v("name")} onChange={(x) => set("name", x)} existing={existing} currentId={value.id} />
           <FarmerField label="Mobile" name="mobile" required value={v("mobile")} onChange={(x) => set("mobile", x)} />
           <FarmerField label="WhatsApp Number" name="whatsapp" value={v("whatsapp")} onChange={(x) => set("whatsapp", x)} />
           <FarmerField label="Panchayat" name="panchayat" value={v("panchayat")} onChange={(x) => set("panchayat", x)} />

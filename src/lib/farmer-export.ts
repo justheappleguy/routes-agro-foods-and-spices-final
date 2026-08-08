@@ -178,13 +178,21 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
     ctx.font = `${opts.bold ? "bold " : ""}13px Helvetica, Arial, sans-serif`;
     let x = x0;
     cols.forEach((c, i) => {
+      // Clip each cell so a long value (farm name, dispatch dates) can never
+      // bleed into the neighbouring column — that was hiding the Amount total.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, c.w, rowH);
+      ctx.clip();
       ctx.textAlign = c.align;
       const tx = c.align === "right" ? x + c.w - 10 : x + 10;
-      ctx.fillText(values[i] ?? "", tx, y + rowH / 2);
+      ctx.fillText(values[i] ?? "", tx, y + rowH / 2, c.w - 20);
+      ctx.restore();
       x += c.w;
     });
     y += rowH;
   };
+
 
   drawRow(cols.map((c) => c.label), { bg: "#1f2937", bold: true, color: "#ffffff" });
   data.rows.forEach((r, i) => {

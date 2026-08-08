@@ -21,7 +21,7 @@ import { Search, Save, MessageCircle, Check, Plus, Pencil, Trash2, Users, ArrowL
 import { StatusBadge, computeCollectionStatus, dispatchDatesLabel } from "@/lib/order-status";
 import { ConfirmSave } from "@/components/ui/confirm-save";
 import { toast } from "sonner";
-import { inr, kg, fmtDate } from "@/lib/format";
+import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
 import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
@@ -44,8 +44,6 @@ const num = (v: string | number | undefined) => {
   const n = Number(v ?? 0);
   return isNaN(n) ? 0 : n;
 };
-
-const todayIso = () => new Date().toISOString().slice(0, 10);
 
 const DEFAULT_TRANSPORT_RATE = 1;
 
@@ -156,7 +154,7 @@ function PurchaseEntryPage() {
     queryKey: ["purchases", "recent"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
+        .select("id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
         .order("created_at", { ascending: false }).limit(15);
       if (error) throw error;
       return data as any[];
@@ -204,7 +202,7 @@ function PurchaseEntryPage() {
         // Snapshot so history stays accurate if the farm is renamed later.
         farm_name_snapshot: multiFarm ? (selectedFarm?.name ?? null) : null,
         product_id: null,
-        bags: form.bags ? Number(form.bags) : null,
+        bags: form.bags ? Math.round(Number(form.bags)) : null,
         gross_weight: qty,
         net_weight: qty,
         rate: num(form.rate),
@@ -427,15 +425,16 @@ function PurchaseEntryPage() {
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Date</th>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Farmer</th>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Raw Qty</th>
+                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Bags (Raw)</th>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Total</th>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Status</th>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">&nbsp;</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {recentLoading && <tr><td colSpan={7} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {recentLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!recentLoading && recentEntries.length === 0 && (
-                <tr><td colSpan={7} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
                   No collections yet. Tap <span className="font-medium">Add New Collection Entry</span> to begin.
                 </td></tr>
               )}
@@ -481,6 +480,7 @@ function PurchaseEntryPage() {
 
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums font-semibold">{inr(r.gross_amount)}</td>
                   <td className="px-4 py-3">
                     <span className={cn("text-xs font-medium", paymentStatusTone(r.payment_status))}>
@@ -674,7 +674,7 @@ function PurchaseEntryPage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label>Date Received</Label>
-                    <Input className="h-11 rounded-xl" type="date" max={new Date().toISOString().slice(0,10)} value={form.purchase_date} onChange={(e) => setF("purchase_date", e.target.value)} />
+                    <Input className="h-11 rounded-xl" type="date" max={todayIso()} value={form.purchase_date} onChange={(e) => setF("purchase_date", e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
                     <Label>No. of Bags</Label>

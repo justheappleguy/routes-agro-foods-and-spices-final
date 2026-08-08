@@ -32,7 +32,8 @@ export type WarehouseLot = {
 
 export const GODOWN_RATE = 0.10; // ₹ per kg per day
 
-export const todayIso = () => new Date().toISOString().slice(0, 10);
+export { todayIso } from "./format";
+import { todayIso } from "./format";
 
 export const daysBetween = (from: string, to: string) =>
   Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000));

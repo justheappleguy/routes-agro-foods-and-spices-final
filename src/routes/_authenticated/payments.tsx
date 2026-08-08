@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Plus, Pencil, Trash2, Save, Wallet, ArrowDownCircle, ArrowUpCircle, IndianRupee, Download, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
-import { inr, fmtDate, fmtDateTime } from "@/lib/format";
+import { inr, fmtDate, fmtDateTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
@@ -293,7 +293,7 @@ function PaymentsPage() {
         const total = billableSacks * SACK_RATE;
         const paid = Math.min(s.paid, total);
         const pending = Math.max(0, total - paid);
-        const date = s.date || new Date().toISOString().slice(0, 10);
+        const date = s.date || todayIso();
 
         if (total > 0) {
           sacks.push({
