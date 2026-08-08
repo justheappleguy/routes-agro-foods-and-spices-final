@@ -202,7 +202,7 @@ function PurchaseEntryPage() {
         // Snapshot so history stays accurate if the farm is renamed later.
         farm_name_snapshot: multiFarm ? (selectedFarm?.name ?? null) : null,
         product_id: null,
-        bags: form.bags ? Number(form.bags) : null,
+        bags: form.bags ? Math.round(Number(form.bags)) : null,
         gross_weight: qty,
         net_weight: qty,
         rate: num(form.rate),
