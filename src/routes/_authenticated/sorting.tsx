@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Save, Pencil, MessageCircle, Eye } from "lucide-react";
 import { toast } from "sonner";
-import { inr, kg, fmtDate, fmtTime } from "@/lib/format";
+import { inr, kg, fmtDate, fmtTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, sortingMessage } from "@/lib/whatsapp";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
@@ -327,7 +327,7 @@ function SortingPage() {
             <F label="Receipt No (manual)" required>
               <Input value={form.receipt_no} onChange={(e) => setF("receipt_no", e.target.value)} placeholder="Enter unique receipt #" />
             </F>
-            <F label="Date"><Input type="date" max={new Date().toISOString().slice(0,10)} value={form.sort_date} onChange={(e) => setF("sort_date", e.target.value)} /></F>
+            <F label="Date"><Input type="date" max={todayIso()} value={form.sort_date} onChange={(e) => setF("sort_date", e.target.value)} /></F>
             <F label="Entry Type" required>
               <Select value={form.kind} onValueChange={(v) => setF("kind", v as "sorting" | "grading")}>
                 <SelectTrigger><SelectValue /></SelectTrigger>

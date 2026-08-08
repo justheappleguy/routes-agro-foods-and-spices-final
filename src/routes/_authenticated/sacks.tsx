@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Boxes, Download, FileSpreadsheet, FileText, Printer, Plus, Undo2, Wallet, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { inr, fmtDate } from "@/lib/format";
+import { inr, fmtDate, todayIso } from "@/lib/format";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { SACK_RATE, exportSackExcel, exportSackPdf, type SackSummaryRow } from "@/lib/sack-export";
 
@@ -50,7 +50,7 @@ type Txn = {
   deletable?: "return" | "payment";
 };
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+
 
 function SackSummaryPage() {
   const qc = useQueryClient();

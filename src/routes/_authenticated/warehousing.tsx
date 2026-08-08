@@ -18,7 +18,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Pencil, Trash2, Save, Warehouse, Package, IndianRupee, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
-import { inr, kg, fmtDate } from "@/lib/format";
+import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { openWhatsApp, warehouseMessage } from "@/lib/whatsapp";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { ConfirmSave } from "@/components/ui/confirm-save";
@@ -54,7 +54,7 @@ type Row = {
 };
 
 const RATE_DEFAULT = 0.10;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayIso();
 
 const empty = {
   id: "",

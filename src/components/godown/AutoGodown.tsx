@@ -10,14 +10,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { inr, kg, fmtDate } from "@/lib/format";
+import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { openWhatsApp, godownReminderMessage } from "@/lib/whatsapp";
 import { useActionAnimation, LoadingRow } from "@/components/ui/action-animation";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   fetchWarehouseLots, lotCharge, lotStorageDays, holdDaysLeft, lotStatusLabel,
-  lotStatusTone, todayIso, lotRemaining, fetchLotCollections, dispatchFromLot,
+  lotStatusTone, lotRemaining, fetchLotCollections, dispatchFromLot,
   type WarehouseLot,
 } from "@/lib/godown";
 import { DISPATCH_TYPE_LABELS, StatusBadge, computeCollectionStatus } from "@/lib/order-status";

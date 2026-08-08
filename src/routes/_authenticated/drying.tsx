@@ -11,7 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Save, MessageCircle, Eye, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { kg, fmtDate, fmtTime } from "@/lib/format";
+import { kg, fmtDate, fmtTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, dryingMessage } from "@/lib/whatsapp";
 import { StatusBadge, computeCollectionStatus, dispatchStateOf, dispatchDatesLabel } from "@/lib/order-status";
@@ -28,6 +28,7 @@ type Row = {
   receipt_no: string | null;
   purchase_date: string;
   raw_qty_kg: number | null;
+  bags: number | null;
   sacks_count: number | null;
   dryer_no: string | null;
   drying_date: string | null;
@@ -57,12 +58,13 @@ type FormState = {
   polishing_time: string;
   dry_qty_kg: string;
   dry_sacks_count: string;
+  raw_bags: string;
 };
 
 const emptyForm: FormState = {
   raw_qty_kg: "", sacks_count: "", dryer_no: "",
   drying_date: "", drying_time: "", polishing_date: "", polishing_time: "",
-  dry_qty_kg: "", dry_sacks_count: "",
+  dry_qty_kg: "", dry_sacks_count: "", raw_bags: "",
 };
 
 function DryingPage() {
@@ -76,7 +78,7 @@ function DryingPage() {
     queryKey: ["purchases", "drying"],
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, dispatch_date, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
+        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, bags, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, dispatch_date, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
         .order("purchase_date", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(200);
@@ -138,6 +140,7 @@ function DryingPage() {
       polishing_time: r.polishing_time ?? "",
       dry_qty_kg: r.dry_qty_kg?.toString() ?? "",
       dry_sacks_count: (r.total_sacks_used ?? r.dry_sacks_count)?.toString() ?? "",
+      raw_bags: (r.bags ?? r.sacks_count)?.toString() ?? "",
     });
   };
 
@@ -200,17 +203,17 @@ function DryingPage() {
             <thead className="bg-muted/40 text-left">
               <tr>
                 <H>Order #</H><H>Date</H><H>Farmer</H>
-                <H right>Raw Qty</H><H>Dryer</H>
+                <H right>Raw Qty</H><H right>Bags (Raw)</H><H>Dryer</H>
                 <H>Drying</H><H>Polishing</H>
-                <H right>Dry Qty</H><H right>Bags</H><H right>Ratio</H>
+                <H right>Dry Qty</H><H right>Bags (Dry)</H><H right>Ratio</H>
 
                 <H>Status</H><H>&nbsp;</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={12} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {isLoading && <tr><td colSpan={13} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!isLoading && filtered.length === 0 && (
-                <tr><td colSpan={12} className="p-8 text-center text-muted-foreground">
+                <tr><td colSpan={13} className="p-8 text-center text-muted-foreground">
                   No collections yet. Add one from Collection Entry.
                 </td></tr>
               )}
@@ -242,11 +245,12 @@ function DryingPage() {
                       )}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-3">{r.dryer_no ?? "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? r.dry_sacks_count ?? r.sacks_count ?? "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? r.dry_sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
 
                     <td className="px-3 py-3">
@@ -288,17 +292,19 @@ function DryingPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5"><Label>Raw Qty (kg) <span className="text-xs text-muted-foreground">(from Collection Entry)</span></Label>
               <Input readOnly type="number" step="0.01" value={form.raw_qty_kg} className="tabular-nums bg-muted/40 cursor-not-allowed" /></div>
+            <div className="space-y-1.5"><Label>Bags (Raw) <span className="text-xs text-muted-foreground">(from Collection Entry)</span></Label>
+              <Input readOnly value={form.raw_bags} className="tabular-nums bg-muted/40 cursor-not-allowed" /></div>
             <div className="space-y-1.5"><Label>Dryer No.</Label>
               <Input value={form.dryer_no} onChange={(e) => setF("dryer_no", e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Date of Drying <span className="text-destructive">*</span></Label>
-              <Input type="date" max={new Date().toISOString().slice(0,10)} required value={form.drying_date} onChange={(e) => setF("drying_date", e.target.value)}
+              <Input type="date" max={todayIso()} required value={form.drying_date} onChange={(e) => setF("drying_date", e.target.value)}
                 aria-invalid={!form.drying_date}
                 className={!form.drying_date ? "border-destructive" : ""} /></div>
             <div className="space-y-1.5"><Label>Time of Drying</Label>
               <Input type="time" value={form.drying_time} onChange={(e) => setF("drying_time", e.target.value)} /></div>
             <div className="hidden md:block" />
             <div className="space-y-1.5"><Label>Date of Polishing <span className="text-destructive">*</span></Label>
-              <Input type="date" max={new Date().toISOString().slice(0,10)} required value={form.polishing_date} onChange={(e) => setF("polishing_date", e.target.value)}
+              <Input type="date" max={todayIso()} required value={form.polishing_date} onChange={(e) => setF("polishing_date", e.target.value)}
                 aria-invalid={!form.polishing_date}
                 className={!form.polishing_date ? "border-destructive" : ""} /></div>
             <div className="space-y-1.5"><Label>Time of Polishing</Label>
@@ -306,7 +312,7 @@ function DryingPage() {
             <div className="hidden md:block" />
             <div className="space-y-1.5"><Label>Dry Qty (kg) <span className="text-destructive">*</span></Label>
               <Input type="number" step="0.01" required value={form.dry_qty_kg} onChange={(e) => setF("dry_qty_kg", e.target.value)} aria-invalid={!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0} className={`tabular-nums ${!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0 ? "border-destructive" : ""}`} /></div>
-            <div className="space-y-1.5"><Label>Total Number of Sacks Used <span className="text-destructive">*</span></Label>
+            <div className="space-y-1.5"><Label>Bags (Dry) — Total Sacks Used <span className="text-destructive">*</span></Label>
               <Input type="number" min="1" required value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)}
                 aria-invalid={!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0}
                 className={!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0 ? "border-destructive" : ""} /></div>
