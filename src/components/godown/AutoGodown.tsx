@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { inr, kg, fmtDate } from "@/lib/format";
+import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { openWhatsApp, godownReminderMessage } from "@/lib/whatsapp";
 import { useActionAnimation, LoadingRow } from "@/components/ui/action-animation";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";

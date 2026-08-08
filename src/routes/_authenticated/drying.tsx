@@ -11,7 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Save, MessageCircle, Eye, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { kg, fmtDate, fmtTime } from "@/lib/format";
+import { kg, fmtDate, fmtTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, dryingMessage } from "@/lib/whatsapp";
 import { StatusBadge, computeCollectionStatus, dispatchStateOf, dispatchDatesLabel } from "@/lib/order-status";
@@ -291,14 +291,14 @@ function DryingPage() {
             <div className="space-y-1.5"><Label>Dryer No.</Label>
               <Input value={form.dryer_no} onChange={(e) => setF("dryer_no", e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Date of Drying <span className="text-destructive">*</span></Label>
-              <Input type="date" max={new Date().toISOString().slice(0,10)} required value={form.drying_date} onChange={(e) => setF("drying_date", e.target.value)}
+              <Input type="date" max={todayIso()} required value={form.drying_date} onChange={(e) => setF("drying_date", e.target.value)}
                 aria-invalid={!form.drying_date}
                 className={!form.drying_date ? "border-destructive" : ""} /></div>
             <div className="space-y-1.5"><Label>Time of Drying</Label>
               <Input type="time" value={form.drying_time} onChange={(e) => setF("drying_time", e.target.value)} /></div>
             <div className="hidden md:block" />
             <div className="space-y-1.5"><Label>Date of Polishing <span className="text-destructive">*</span></Label>
-              <Input type="date" max={new Date().toISOString().slice(0,10)} required value={form.polishing_date} onChange={(e) => setF("polishing_date", e.target.value)}
+              <Input type="date" max={todayIso()} required value={form.polishing_date} onChange={(e) => setF("polishing_date", e.target.value)}
                 aria-invalid={!form.polishing_date}
                 className={!form.polishing_date ? "border-destructive" : ""} /></div>
             <div className="space-y-1.5"><Label>Time of Polishing</Label>
