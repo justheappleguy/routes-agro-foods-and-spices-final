@@ -555,6 +555,55 @@ function Dashboard() {
 
       <Card>
         <CardHeader>
+          <CardTitle className="text-base">Operations Overview</CardTitle>
+          <p className="text-xs text-muted-foreground mt-1">How stock moves through the workspace.</p>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col md:flex-row md:items-center md:flex-wrap gap-2">
+            {FLOW.map((f, i) => (
+              <div key={f.label} className="flex items-center gap-2">
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 min-h-11">
+                  <f.icon className="size-4 text-primary shrink-0" />
+                  <span className="text-xs font-medium whitespace-nowrap">{f.label}</span>
+                </div>
+                {i < FLOW.length - 1 && (
+                  <ChevronRight className="size-4 text-muted-foreground shrink-0 rotate-90 md:rotate-0" />
+                )}
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Operations Modules</CardTitle>
+          <p className="text-xs text-muted-foreground mt-1">Jump straight into a module.</p>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {MODULES.map((m) => (
+            <Link
+              key={m.to}
+              to={m.to}
+              className="group flex items-center gap-3 rounded-2xl border border-border bg-card p-4 hover:border-primary/40 hover:shadow-sm transition-all"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                <m.icon className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium truncate">{m.label}</span>
+                <span className="block text-xs text-muted-foreground truncate">{m.desc}</span>
+              </span>
+              <ArrowRight className="size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          ))}
+        </CardContent>
+      </Card>
+
+
+
+      <Card>
+        <CardHeader>
           <CardTitle className="text-base flex items-center gap-2"><Warehouse className="size-4" />Recent Activity</CardTitle>
           <p className="text-xs text-muted-foreground mt-1">Latest entries across modules — tap to open.</p>
         </CardHeader>
