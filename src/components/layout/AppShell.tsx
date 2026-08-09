@@ -2,7 +2,7 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import {
   LayoutDashboard, ShoppingCart, Users, Droplets, ClipboardList,
   LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History,
-  Warehouse, Archive, Boxes, ChevronDown,
+  Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
@@ -15,28 +15,22 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 import appleGuyLogo from "@/assets/just-the-apple-guy.png";
 
-
-type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean; tone: string };
+type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
 
 const NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true, tone: "text-brand" },
-  { to: "/purchase", label: "Collection Entry", icon: ShoppingCart, tone: "text-accent-teal" },
-  { to: "/drying", label: "Drying & Polishing", icon: Droplets, tone: "text-accent-sky" },
-  { to: "/history", label: "Collection and Dispatch", icon: ClipboardList, tone: "text-accent-violet" },
-  { to: "/sorting", label: "Sorting & Grading", icon: Scissors, tone: "text-accent-rose" },
-  { to: "/warehousing", label: "Warehousing", icon: Warehouse, tone: "text-accent-amber" },
-  { to: "/warehouse-stock", label: "Godown Stock Summary", icon: Boxes, tone: "text-accent-orange" },
-  { to: "/payments", label: "Payments", icon: Wallet, tone: "text-accent-lime" },
-  { to: "/sacks", label: "Sack Summary", icon: Boxes, tone: "text-accent-teal" },
-  { to: "/farmers", label: "Farmers", icon: Users, tone: "text-accent-violet" },
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
+  { to: "/drying", label: "Drying & Polishing", icon: Droplets },
+  { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
+  { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
+  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
+  { to: "/warehousing", label: "Warehousing", icon: Warehouse },
+  { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
+  { to: "/warehouse-history", label: "Warehousing History", icon: Archive },
+  { to: "/payments", label: "Payments", icon: Wallet },
+  { to: "/sacks", label: "Sack Summary", icon: Boxes },
+  { to: "/farmers", label: "Farmers", icon: Users },
 ];
-
-
-const HISTORY_NAV: NavItem[] = [
-  { to: "/sorting-history", label: "Sorting & Grading History", icon: History, tone: "text-accent-rose" },
-  { to: "/warehouse-history", label: "Warehousing History", icon: Archive, tone: "text-accent-amber" },
-];
-
 
 export function AppShell() {
   const { signOut } = useAuth();
@@ -44,8 +38,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
   const isMobile = useIsMobile();
 
   useEffect(() => {
@@ -54,17 +47,23 @@ export function AppShell() {
     return () => { document.body.style.overflow = ""; };
   }, [mobileOpen]);
 
+  // Any route change closes the mobile drawer — one tap always navigates.
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
 
   const handleSignOut = async () => {
     await signOut();
     navigate({ to: "/auth", replace: true });
   };
 
-  // Sidebar is compact by default (76px) and expands to 260px on hover
-  const expanded = hovered;
+  const isActive = (item: NavItem) =>
+    item.exact ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
+
+  const current = [...NAV].reverse().find(isActive);
+
+  const expanded = isMobile || !collapsed;
 
   const renderItem = (item: NavItem) => {
-    const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
+    const active = isActive(item);
     const Icon = item.icon;
     const link = (
       <Link
@@ -72,25 +71,22 @@ export function AppShell() {
         to={item.to as string}
         onClick={() => setMobileOpen(false)}
         className={cn(
-          "group relative flex items-center rounded-lg text-sm font-medium transition-colors duration-200",
-          "h-10 px-3 gap-3",
+          "group relative flex items-center rounded-xl text-sm font-medium transition-colors duration-200",
+          "min-h-11 px-3 gap-3",
           active
             ? "bg-primary/10 text-primary"
-            : "text-sidebar-foreground/75 hover:bg-muted hover:text-sidebar-foreground",
-          !expanded && "lg:justify-center lg:px-0 lg:gap-0",
+            : "text-sidebar-foreground/70 hover:bg-muted hover:text-sidebar-foreground",
+          !expanded && "justify-center px-0 gap-0",
         )}
       >
         {active && (
-          <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />
+          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-primary" />
         )}
-        <Icon className={cn("size-[18px] shrink-0 transition-colors", item.tone, active && "text-primary")} />
-        <span className={cn(
-          "truncate transition-opacity duration-200",
-          !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
-        )}>{item.label}</span>
+        <Icon className={cn("size-[18px] shrink-0", active ? "text-primary" : "text-muted-foreground group-hover:text-foreground")} />
+        <span className={cn("truncate", !expanded && "hidden")}>{item.label}</span>
       </Link>
     );
-    return !expanded && !isMobile ? (
+    return !expanded ? (
       <Tooltip key={item.to}>
         <TooltipTrigger asChild>{link}</TooltipTrigger>
         <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
@@ -98,56 +94,48 @@ export function AppShell() {
     ) : link;
   };
 
-
   return (
     <TooltipProvider delayDuration={150}>
       <div className="relative flex min-h-screen w-full bg-background text-foreground">
         {/* mobile scrim */}
         {mobileOpen && (
           <div
-            className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+            className="fixed inset-0 z-30 bg-foreground/30 backdrop-blur-[1px] lg:hidden"
             onClick={() => setMobileOpen(false)}
           />
         )}
 
         {/* Sidebar */}
         <aside
-          onMouseEnter={() => !isMobile && setHovered(true)}
-          onMouseLeave={() => !isMobile && setHovered(false)}
-
           className={cn(
             "fixed inset-y-0 left-0 z-40 flex flex-col shrink-0",
-            "transition-[width] duration-300 ease-out",
-            "w-[260px] lg:static",
-            expanded ? "lg:w-[260px]" : "lg:w-[76px]",
+            "transition-transform duration-300 ease-out lg:transition-[width]",
+            "w-[272px] lg:static",
+            collapsed ? "lg:w-[80px]" : "lg:w-[272px]",
             mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
             "bg-sidebar border-r border-sidebar-border",
           )}
         >
           {/* Header */}
           <div className={cn(
-            "flex items-center gap-3 px-4 h-16 border-b border-sidebar-border overflow-hidden",
-            !expanded && "lg:justify-center lg:px-2",
+            "flex items-center gap-3 px-4 h-16 shrink-0 overflow-hidden",
+            !expanded && "justify-center px-2",
           )}>
-            <div className="size-10 rounded-xl bg-card grid place-items-center shrink-0 p-1 border border-border">
-              <RoutesLogo size={32} />
+            <div className="size-10 rounded-2xl bg-card grid place-items-center shrink-0 p-1 border border-border">
+              <RoutesLogo size={30} />
             </div>
-            <div className={cn(
-              "flex flex-col leading-tight min-w-0 transition-opacity duration-200",
-              !expanded && "lg:opacity-0 lg:pointer-events-none",
-            )}>
-              <span
-                className="font-semibold tracking-wide text-sidebar-foreground truncate text-sm"
-                style={{ letterSpacing: "0.06em" }}
-              >
-                Routes  Agro  Foods  &  Spices
-              </span>
-              <span className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground mt-0.5">
-                Operations
-              </span>
-            </div>
+            {expanded && (
+              <div className="flex flex-col leading-tight min-w-0">
+                <span className="font-semibold text-sidebar-foreground truncate text-sm tracking-wide">
+                  Routes Agro Foods
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground mt-0.5">
+                  Operations
+                </span>
+              </div>
+            )}
             <button
-              className="lg:hidden ml-auto inline-flex size-8 items-center justify-center rounded-lg border border-border bg-card hover:bg-muted"
+              className="lg:hidden ml-auto inline-flex size-10 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted"
               onClick={() => setMobileOpen(false)}
               aria-label="Close menu"
             >
@@ -156,67 +144,59 @@ export function AppShell() {
           </div>
 
           {/* Nav */}
-          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto overflow-x-hidden">
+          <nav className="flex-1 px-3 pb-4 space-y-1 overflow-y-auto overflow-x-hidden">
+            {expanded && (
+              <div className="px-3 pt-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                Operations
+              </div>
+            )}
             {NAV.map(renderItem)}
-
-            <div className="pt-4">
-              <button
-                type="button"
-                onClick={() => setHistoryOpen((o) => !o)}
-                className={cn(
-                  "w-full flex items-center rounded-lg h-10 px-3 gap-3 text-sm font-medium transition-colors",
-                  "text-sidebar-foreground/75 hover:bg-muted hover:text-sidebar-foreground",
-                  !expanded && "lg:justify-center lg:px-0 lg:gap-0",
-                )}
-                aria-expanded={historyOpen}
-              >
-                <History className="size-[18px] shrink-0 text-accent-violet" />
-                <span className={cn(
-                  "truncate transition-opacity duration-200",
-                  !expanded && "lg:opacity-0 lg:w-0 lg:overflow-hidden",
-                )}>History</span>
-                <ChevronDown className={cn(
-                  "size-4 ml-auto shrink-0 transition-transform duration-200",
-                  historyOpen && "rotate-180",
-                  !expanded && "lg:hidden",
-                )} />
-              </button>
-              {historyOpen && (
-                <div className={cn("space-y-1 mt-1", expanded && "lg:pl-3")}>{HISTORY_NAV.map(renderItem)}</div>
-              )}
-            </div>
           </nav>
 
-
+          <div className="hidden lg:block border-t border-sidebar-border p-3">
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              className={cn(
+                "w-full flex items-center gap-3 rounded-xl min-h-11 px-3 text-sm font-medium",
+                "text-muted-foreground hover:bg-muted hover:text-foreground transition-colors",
+                collapsed && "justify-center px-0 gap-0",
+              )}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {collapsed ? <PanelLeft className="size-[18px]" /> : <><PanelLeftClose className="size-[18px]" /><span>Collapse</span></>}
+            </button>
+          </div>
         </aside>
 
         {/* Main */}
         <main className="flex-1 flex flex-col min-w-0">
-          <header className="h-14 sticky top-0 z-30 flex items-center justify-between px-4 md:px-6 gap-3 border-b border-border bg-card">
+          <header className="h-16 sticky top-0 z-30 flex items-center justify-between px-4 md:px-6 gap-3 border-b border-border bg-card/90 backdrop-blur supports-[backdrop-filter]:bg-card/75">
             <div className="flex items-center gap-3 min-w-0">
               <button
-                className="lg:hidden inline-flex size-9 items-center justify-center rounded-lg border border-border bg-card hover:bg-muted shrink-0"
-                onClick={() => setMobileOpen((o) => !o)}
-                aria-label="Toggle menu"
+                className="lg:hidden inline-flex size-11 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted shrink-0"
+                onClick={() => setMobileOpen(true)}
+                aria-label="Open menu"
               >
-                {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+                <Menu className="size-5" />
               </button>
-              <div className="text-xs text-muted-foreground uppercase tracking-widest truncate">
-                Routes Operations
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Routes Operations</div>
+                <div className="text-sm md:text-base font-semibold truncate">{current?.label ?? "Dashboard"}</div>
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Button size="icon" variant="ghost" onClick={toggleTheme} aria-label="Toggle theme">
+              <Button size="icon" variant="ghost" className="size-10 rounded-xl" onClick={toggleTheme} aria-label="Toggle theme">
                 {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </Button>
-              <Button onClick={handleSignOut} size="sm" variant="outline">
-                <LogOut className="size-4 mr-1.5" />
+              <Button onClick={handleSignOut} size="sm" variant="outline" className="h-10 rounded-xl">
+                <LogOut className="size-4 sm:mr-1.5" />
                 <span className="hidden sm:inline">Sign out</span>
               </Button>
             </div>
           </header>
 
-          <div className="flex-1 min-w-0 p-4 md:p-8">
+          <div className="flex-1 min-w-0 p-4 md:p-6 lg:p-8">
             <ActionAnimationProvider>
               <Outlet />
             </ActionAnimationProvider>
@@ -228,11 +208,11 @@ export function AppShell() {
               <span className="font-medium text-foreground">Preejith Mohan</span>
               <span className="opacity-50">|</span>
               <img
-               src={appleGuyLogo}
-               alt="Just The Apple Guy"
-               className="h-6 w-auto object-contain"
-               loading="lazy"
-               />             
+                src={appleGuyLogo}
+                alt="Just The Apple Guy"
+                className="h-6 w-auto object-contain"
+                loading="lazy"
+              />
             </div>
           </footer>
         </main>

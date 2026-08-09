@@ -10,7 +10,7 @@ import { inr, inrShort, kg, fmtDate, todayIso } from "@/lib/format";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
-import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes } from "lucide-react";
+import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes, Droplets, Scissors, Wallet, ArrowRight, ChevronRight } from "lucide-react";
 import { paymentStatusTone, paymentStatusLabel } from "@/lib/payment-status";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 
@@ -327,12 +327,78 @@ function Dashboard() {
     return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ${cls}`}>{label}</span>;
   };
 
+  const greeting = (() => {
+    const h = new Date().getHours();
+    if (h < 12) return "Good morning";
+    if (h < 17) return "Good afternoon";
+    return "Good evening";
+  })();
+
+  const QUICK_ACTIONS = [
+    { to: "/purchase", label: "New Collection", icon: ShoppingCart },
+    { to: "/farmers", label: "Add Farmer", icon: Users },
+    { to: "/drying", label: "Drying & Polishing", icon: Droplets },
+    { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
+    { to: "/warehousing", label: "Warehouse", icon: Warehouse },
+    { to: "/payments", label: "Payments", icon: Wallet },
+  ];
+
+  const MODULES = [
+    { to: "/farmers", label: "Farmer Management", desc: "Profiles, defaults and balances", icon: Users },
+    { to: "/purchase", label: "Collection Entry", desc: "Record raw cardamom collections", icon: ShoppingCart },
+    { to: "/drying", label: "Drying & Polishing", desc: "Track dry yield and bags", icon: Droplets },
+    { to: "/sorting", label: "Sorting & Grading", desc: "Grade-wise processing jobs", icon: Scissors },
+    { to: "/warehousing", label: "Warehouse Management", desc: "Storage, stock and dispatch", icon: Warehouse },
+    { to: "/payments", label: "Payments", desc: "Receivables and settlements", icon: Wallet },
+  ];
+
+  const FLOW = [
+    { label: "Farmer", icon: Users },
+    { label: "Collection", icon: ShoppingCart },
+    { label: "Drying & Polishing", icon: Droplets },
+    { label: "Sorting & Grading", icon: Scissors },
+    { label: "Warehouse", icon: Warehouse },
+    { label: "Payments / Dispatch", icon: Wallet },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-        <p className="text-sm text-muted-foreground mt-1">Today's procurement at a glance.</p>
-      </div>
+    <div className="max-w-7xl mx-auto space-y-6 md:space-y-8">
+      <section className="relative overflow-hidden rounded-3xl border border-border bg-card p-6 md:p-8">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-primary/10 blur-2xl"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute right-10 bottom-[-4rem] size-52 rounded-full bg-accent-teal/10 blur-2xl"
+        />
+        <div className="relative grid gap-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+          <div className="min-w-0">
+            <div className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{greeting}</div>
+            <h1 className="mt-2 text-2xl md:text-3xl font-semibold tracking-tight">Agro-Processing Operations</h1>
+            <p className="mt-2 text-sm text-muted-foreground max-w-xl">
+              Manage procurement, processing, inventory, warehouse and payments from one unified workspace.
+            </p>
+          </div>
+          <div className="hidden md:grid size-28 place-items-center rounded-3xl bg-primary/10 text-primary shrink-0">
+            <Sprout className="size-12" />
+          </div>
+        </div>
+
+        <div className="relative mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {QUICK_ACTIONS.map((a) => (
+            <Link
+              key={a.label}
+              to={a.to}
+              className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-medium hover:border-primary/40 hover:bg-primary/5 transition-colors"
+            >
+              <a.icon className="size-4 text-primary shrink-0" />
+              <span className="truncate">{a.label}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
 
       {!!godown?.waiting && (
         <Link to="/warehousing" className="block">
@@ -486,6 +552,55 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Operations Overview</CardTitle>
+          <p className="text-xs text-muted-foreground mt-1">How stock moves through the workspace.</p>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col md:flex-row md:items-center md:flex-wrap gap-2">
+            {FLOW.map((f, i) => (
+              <div key={f.label} className="flex items-center gap-2">
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 min-h-11">
+                  <f.icon className="size-4 text-primary shrink-0" />
+                  <span className="text-xs font-medium whitespace-nowrap">{f.label}</span>
+                </div>
+                {i < FLOW.length - 1 && (
+                  <ChevronRight className="size-4 text-muted-foreground shrink-0 rotate-90 md:rotate-0" />
+                )}
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Operations Modules</CardTitle>
+          <p className="text-xs text-muted-foreground mt-1">Jump straight into a module.</p>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {MODULES.map((m) => (
+            <Link
+              key={m.to}
+              to={m.to}
+              className="group flex items-center gap-3 rounded-2xl border border-border bg-card p-4 hover:border-primary/40 hover:shadow-sm transition-all"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                <m.icon className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium truncate">{m.label}</span>
+                <span className="block text-xs text-muted-foreground truncate">{m.desc}</span>
+              </span>
+              <ArrowRight className="size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          ))}
+        </CardContent>
+      </Card>
+
+
 
       <Card>
         <CardHeader>
