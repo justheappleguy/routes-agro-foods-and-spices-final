@@ -106,19 +106,28 @@ export function AppShell() {
           />
         )}
 
+        {/* Sidebar spacer (keeps content in place while the panel expands on hover) */}
+        <div
+          className={cn(
+            "hidden lg:block shrink-0 transition-[width] duration-300 ease-out",
+            collapsed ? "w-[80px]" : "w-[272px]",
+          )}
+        />
+
         {/* Sidebar */}
         <aside
           onMouseEnter={() => !isMobile && setHovering(true)}
           onMouseLeave={() => !isMobile && setHovering(false)}
           className={cn(
             "fixed inset-y-0 left-0 z-40 flex flex-col shrink-0",
-            "transition-transform duration-300 ease-out lg:transition-[width]",
-            "w-[272px] lg:static",
+            "transition-[transform,width] duration-300 ease-out",
+            "w-[272px]",
             collapsed && !hovering ? "lg:w-[80px]" : "lg:w-[272px]",
             mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
             "glass-nav border-r border-white/40 dark:border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.06)]",
           )}
         >
+
           {/* Header */}
           <div className={cn(
             "flex items-center gap-3 px-4 h-16 shrink-0 overflow-hidden",
