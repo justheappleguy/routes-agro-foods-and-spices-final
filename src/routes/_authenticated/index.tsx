@@ -545,27 +545,6 @@ function Dashboard() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Operations Overview</CardTitle>
-          <p className="text-xs text-muted-foreground mt-1">How stock moves through the workspace.</p>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col md:flex-row md:items-center md:flex-wrap gap-2">
-            {FLOW.map((f, i) => (
-              <div key={f.label} className="flex items-center gap-2">
-                <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 min-h-11">
-                  <f.icon className="size-4 text-primary shrink-0" />
-                  <span className="text-xs font-medium whitespace-nowrap">{f.label}</span>
-                </div>
-                {i < FLOW.length - 1 && (
-                  <ChevronRight className="size-4 text-muted-foreground shrink-0 rotate-90 md:rotate-0" />
-                )}
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>
