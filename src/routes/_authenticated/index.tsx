@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +13,23 @@ import {
 import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes, Droplets, Scissors, Wallet, ArrowRight } from "lucide-react";
 import { paymentStatusTone, paymentStatusLabel } from "@/lib/payment-status";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+
+
+/** Horizontal chart scroller that lands on the most recent (current) month by default. */
+function ChartScroller({ children, ready }: { children: React.ReactNode; ready?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Land on the right edge = current month, while previous months stay scrollable to the left.
+    el.scrollLeft = el.scrollWidth;
+  }, [ready]);
+  return (
+    <div ref={ref} className="h-full w-full overflow-x-auto">
+      <div className="h-full min-w-[720px]">{children}</div>
+    </div>
+  );
+}
 
 export const Route = createFileRoute("/_authenticated/")({
   component: Dashboard,
@@ -504,11 +521,10 @@ function Dashboard() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Revenue vs Payment Received — Last 12 Months</CardTitle>
-            <p className="text-xs text-muted-foreground mt-1">Scroll horizontally on mobile if the timeline overflows.</p>
+            <p className="text-xs text-muted-foreground mt-1">Opens on the current month — scroll left for previous months.</p>
           </CardHeader>
           <CardContent className="h-80">
-            <div className="h-full w-full overflow-x-auto">
-              <div className="h-full min-w-[720px]">
+            <ChartScroller ready={!isLoading}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data?.monthlyChart ?? []} barGap={2} barCategoryGap="18%">
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
@@ -520,16 +536,17 @@ function Dashboard() {
                     <Bar dataKey="received" name="Total Payment Received" fill="#3b82f6" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
-            </div>
+            </ChartScroller>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-base">Collections by Month (KG) — Last 12 Months</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-base">Collections by Month (KG) — Last 12 Months</CardTitle>
+            <p className="text-xs text-muted-foreground mt-1">Opens on the current month — scroll left for previous months.</p>
+          </CardHeader>
           <CardContent className="h-80">
-            <div className="h-full w-full overflow-x-auto">
-              <div className="h-full min-w-[720px]">
+            <ChartScroller ready={!isLoading}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data?.monthlyChartKg ?? []}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
@@ -539,8 +556,7 @@ function Dashboard() {
                     <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
-            </div>
+            </ChartScroller>
           </CardContent>
         </Card>
       </div>

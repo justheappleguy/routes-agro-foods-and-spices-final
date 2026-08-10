@@ -110,7 +110,7 @@ export function AppShell() {
         <div
           className={cn(
             "hidden lg:block shrink-0 transition-[width] duration-300 ease-out",
-            collapsed ? "w-[80px]" : "w-[272px]",
+            expanded ? "w-[272px]" : "w-[80px]",
           )}
         />
 
