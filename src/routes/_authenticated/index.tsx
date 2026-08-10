@@ -10,7 +10,7 @@ import { inr, inrShort, kg, fmtDate, todayIso } from "@/lib/format";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
-import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes, Droplets, Scissors, Wallet, ArrowRight, ChevronRight } from "lucide-react";
+import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes, Droplets, Scissors, Wallet, ArrowRight } from "lucide-react";
 import { paymentStatusTone, paymentStatusLabel } from "@/lib/payment-status";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 
@@ -352,14 +352,6 @@ function Dashboard() {
     { to: "/payments", label: "Payments", desc: "Receivables and settlements", icon: Wallet },
   ];
 
-  const FLOW = [
-    { label: "Farmer", icon: Users },
-    { label: "Collection", icon: ShoppingCart },
-    { label: "Drying & Polishing", icon: Droplets },
-    { label: "Sorting & Grading", icon: Scissors },
-    { label: "Warehouse", icon: Warehouse },
-    { label: "Payments / Dispatch", icon: Wallet },
-  ];
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 md:space-y-8">
@@ -553,27 +545,6 @@ function Dashboard() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Operations Overview</CardTitle>
-          <p className="text-xs text-muted-foreground mt-1">How stock moves through the workspace.</p>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col md:flex-row md:items-center md:flex-wrap gap-2">
-            {FLOW.map((f, i) => (
-              <div key={f.label} className="flex items-center gap-2">
-                <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 min-h-11">
-                  <f.icon className="size-4 text-primary shrink-0" />
-                  <span className="text-xs font-medium whitespace-nowrap">{f.label}</span>
-                </div>
-                {i < FLOW.length - 1 && (
-                  <ChevronRight className="size-4 text-muted-foreground shrink-0 rotate-90 md:rotate-0" />
-                )}
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>

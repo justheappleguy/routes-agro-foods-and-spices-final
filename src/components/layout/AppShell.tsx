@@ -13,7 +13,7 @@ import { RoutesLogo } from "@/components/brand/Logo";
 import { ActionAnimationProvider } from "@/components/ui/action-animation";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import appleGuyLogo from "@/assets/just-the-apple-guy.png";
+import { BrandFooter } from "@/components/brand/BrandFooter";
 
 type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
 
@@ -38,7 +38,8 @@ export function AppShell() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
+  const [hovering, setHovering] = useState(false);
   const isMobile = useIsMobile();
 
   useEffect(() => {
@@ -60,7 +61,7 @@ export function AppShell() {
 
   const current = [...NAV].reverse().find(isActive);
 
-  const expanded = isMobile || !collapsed;
+  const expanded = isMobile || !collapsed || hovering;
 
   const renderItem = (item: NavItem) => {
     const active = isActive(item);
@@ -105,17 +106,28 @@ export function AppShell() {
           />
         )}
 
+        {/* Sidebar spacer (keeps content in place while the panel expands on hover) */}
+        <div
+          className={cn(
+            "hidden lg:block shrink-0 transition-[width] duration-300 ease-out",
+            collapsed ? "w-[80px]" : "w-[272px]",
+          )}
+        />
+
         {/* Sidebar */}
         <aside
+          onMouseEnter={() => !isMobile && setHovering(true)}
+          onMouseLeave={() => !isMobile && setHovering(false)}
           className={cn(
             "fixed inset-y-0 left-0 z-40 flex flex-col shrink-0",
-            "transition-transform duration-300 ease-out lg:transition-[width]",
-            "w-[272px] lg:static",
-            collapsed ? "lg:w-[80px]" : "lg:w-[272px]",
+            "transition-[transform,width] duration-300 ease-out",
+            "w-[272px]",
+            collapsed && !hovering ? "lg:w-[80px]" : "lg:w-[272px]",
             mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
-            "bg-sidebar border-r border-sidebar-border",
+            "glass-nav border-r border-white/40 dark:border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.06)]",
           )}
         >
+
           {/* Header */}
           <div className={cn(
             "flex items-center gap-3 px-4 h-16 shrink-0 overflow-hidden",
@@ -171,7 +183,7 @@ export function AppShell() {
 
         {/* Main */}
         <main className="flex-1 flex flex-col min-w-0">
-          <header className="h-16 sticky top-0 z-30 flex items-center justify-between px-4 md:px-6 gap-3 border-b border-border bg-card/90 backdrop-blur supports-[backdrop-filter]:bg-card/75">
+          <header className="h-16 sticky top-0 z-30 flex items-center justify-between px-4 md:px-6 gap-3 glass-header border-b border-white/40 dark:border-white/10">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 className="lg:hidden inline-flex size-11 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted shrink-0"
@@ -202,18 +214,8 @@ export function AppShell() {
             </ActionAnimationProvider>
           </div>
 
-          <footer className="border-t border-border bg-card/50 px-4 md:px-6 py-4">
-            <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">
-              <span>Developed by</span>
-              <span className="font-medium text-foreground">Preejith Mohan</span>
-              <span className="opacity-50">|</span>
-              <img
-                src={appleGuyLogo}
-                alt="Just The Apple Guy"
-                className="h-6 w-auto object-contain"
-                loading="lazy"
-              />
-            </div>
+          <footer className="glass-header border-t border-white/40 dark:border-white/10 px-4 md:px-6 py-4">
+            <BrandFooter />
           </footer>
         </main>
       </div>

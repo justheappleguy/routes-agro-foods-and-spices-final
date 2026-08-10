@@ -46,6 +46,7 @@
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-border: var(--sidebar-border);
+  --color-glass: var(--glass-border);
   --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
 }
@@ -136,11 +137,44 @@
   --sidebar-border: oklch(0.28 0.005 220);
 }
 
+/* ==========================================================================
+   Liquid Glass design tokens
+   ========================================================================== */
+:root {
+  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-bg-strong: rgba(255, 255, 255, 0.82);
+  --glass-bg-soft: rgba(255, 255, 255, 0.42);
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-highlight: rgba(255, 255, 255, 0.70);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
+  --glass-reflection: linear-gradient(135deg, rgba(255, 255, 255, 0.22), transparent 35%);
+  --app-bg:
+    radial-gradient(circle at 15% 18%, rgba(0, 122, 255, 0.10), transparent 38%),
+    radial-gradient(circle at 82% 72%, rgba(52, 199, 89, 0.09), transparent 40%),
+    radial-gradient(circle at 55% 0%, rgba(120, 90, 220, 0.05), transparent 45%);
+}
+
+.dark {
+  --glass-bg: rgba(24, 24, 27, 0.55);
+  --glass-bg-strong: rgba(24, 24, 27, 0.80);
+  --glass-bg-soft: rgba(24, 24, 27, 0.40);
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  --glass-reflection: linear-gradient(135deg, rgba(255, 255, 255, 0.08), transparent 35%);
+  --app-bg:
+    radial-gradient(circle at 15% 18%, rgba(0, 122, 255, 0.10), transparent 38%),
+    radial-gradient(circle at 82% 72%, rgba(52, 199, 89, 0.07), transparent 40%),
+    radial-gradient(circle at 55% 0%, rgba(120, 90, 220, 0.06), transparent 45%);
+}
+
 @layer base {
   * { border-color: var(--color-border); }
   html, body { height: 100%; }
   body {
     background-color: var(--color-background);
+    background-image: var(--app-bg);
+    background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
@@ -149,32 +183,90 @@
   .tabular-nums { font-variant-numeric: tabular-nums; }
 }
 
-/* Matte surface utilities (replace liquid glass) */
-@utility glass-card {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.04), 0 1px 3px 0 rgb(0 0 0 / 0.03);
+/* Core glass surfaces --------------------------------------------------- */
+@utility glass {
+  position: relative;
+  background-color: color-mix(in srgb, var(--color-card) 88%, transparent);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--glass-reflection);
+    opacity: 0.7;
+  }
 }
-.dark .glass-card {
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.35), 0 1px 3px 0 rgb(0 0 0 / 0.25);
+
+@supports (backdrop-filter: blur(20px)) {
+  .glass, .glass-card, .glass-panel, .card-elevated {
+    background-color: var(--glass-bg);
+    backdrop-filter: blur(22px) saturate(180%);
+  }
+  .glass-strong { background-color: var(--glass-bg-strong); backdrop-filter: blur(30px) saturate(170%); }
+  .glass-nav { backdrop-filter: blur(30px) saturate(180%); }
+  .glass-header { backdrop-filter: blur(26px) saturate(180%); }
+}
+
+/* Reduce blur/raise opacity on small screens for readability + perf */
+@media (max-width: 767px) {
+  :root { --glass-bg: rgba(255, 255, 255, 0.86); --glass-bg-soft: rgba(255, 255, 255, 0.78); }
+  .dark { --glass-bg: rgba(24, 24, 27, 0.86); --glass-bg-soft: rgba(24, 24, 27, 0.78); }
+  @supports (backdrop-filter: blur(20px)) {
+    .glass, .glass-card, .glass-panel, .card-elevated, .glass-nav, .glass-header {
+      backdrop-filter: blur(14px) saturate(150%);
+    }
+  }
+}
+
+@utility glass-card {
+  position: relative;
+  background-color: color-mix(in srgb, var(--color-card) 90%, transparent);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-2xl);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
 }
 
 @utility glass-panel {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+  position: relative;
+  background-color: color-mix(in srgb, var(--color-card) 90%, transparent);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-2xl);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
 }
 
 @utility card-elevated {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.04), 0 1px 3px 0 rgb(0 0 0 / 0.03);
+  position: relative;
+  background-color: color-mix(in srgb, var(--color-card) 90%, transparent);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-2xl);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+}
+
+@utility glass-strong {
+  position: relative;
+  background-color: color-mix(in srgb, var(--color-card) 96%, transparent);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+}
+
+@utility glass-nav {
+  background-color: color-mix(in srgb, var(--color-sidebar) 92%, transparent);
+}
+
+@utility glass-header {
+  background-color: color-mix(in srgb, var(--color-card) 90%, transparent);
+}
+
+@utility glass-hover {
+  transition: transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  &:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 var(--glass-highlight), 0 12px 36px rgba(0,0,0,0.10); }
 }
 
 .liquid-blob { display: none !important; }
+
 
 /* Colourful accents --------------------------------------------------- */
 @utility hero-gradient {
