@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "sonner";
 import { RoutesLogo } from "@/components/brand/Logo";
+import { BrandFooter } from "@/components/brand/BrandFooter";
 import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
@@ -75,7 +76,7 @@ function AuthPage() {
       <div className="min-h-screen grid place-items-center px-4 py-10">
         <div className="w-full max-w-md">
           <div className="flex flex-col items-center gap-3 mb-6">
-            <div className="rounded-3xl bg-card/70 backdrop-blur-xl border border-border/60 p-4 shadow-lg">
+            <div className="glass rounded-3xl p-4">
               <RoutesLogo size={88} />
             </div>
             <div className="text-center">
@@ -86,7 +87,7 @@ function AuthPage() {
             </div>
           </div>
 
-          <Card className="border-border/60 shadow-xl rounded-3xl overflow-hidden backdrop-blur-xl bg-card/85">
+          <Card className="glass-strong rounded-[28px] overflow-hidden">
             <CardContent className="p-7 space-y-5">
               <div>
                 <h1 className="text-lg font-semibold tracking-tight">Sign in</h1>
@@ -166,8 +167,9 @@ function AuthPage() {
           </Card>
 
           <p className="text-center text-[11px] text-muted-foreground mt-6">
-            © {new Date().getFullYear()} Routes Agro Foods & Spices · Authorized access only
+            Authorized access only
           </p>
+          <BrandFooter className="mt-4" />
         </div>
       </div>
     </div>
