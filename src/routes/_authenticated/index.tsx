@@ -10,7 +10,7 @@ import { inr, inrShort, kg, fmtDate, todayIso } from "@/lib/format";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
-import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes, Droplets, Scissors, Wallet, ArrowRight, ChevronRight } from "lucide-react";
+import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes, Droplets, Scissors, Wallet, ArrowRight } from "lucide-react";
 import { paymentStatusTone, paymentStatusLabel } from "@/lib/payment-status";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 
