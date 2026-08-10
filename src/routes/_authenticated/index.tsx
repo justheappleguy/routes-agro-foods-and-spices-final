@@ -352,14 +352,6 @@ function Dashboard() {
     { to: "/payments", label: "Payments", desc: "Receivables and settlements", icon: Wallet },
   ];
 
-  const FLOW = [
-    { label: "Farmer", icon: Users },
-    { label: "Collection", icon: ShoppingCart },
-    { label: "Drying & Polishing", icon: Droplets },
-    { label: "Sorting & Grading", icon: Scissors },
-    { label: "Warehouse", icon: Warehouse },
-    { label: "Payments / Dispatch", icon: Wallet },
-  ];
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 md:space-y-8">
