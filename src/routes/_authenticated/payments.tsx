@@ -1173,7 +1173,17 @@ function PaymentsPage() {
                   </td>
                 </tr>
               ))}
+              {filtered.length > 0 && (
+                <tr className="bg-muted/30 font-semibold">
+                  <td className="px-3 py-3" colSpan={7}>Total ({filtered.length} records)</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(totals.total)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(totals.paid)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
+                  <td colSpan={2}></td>
+                </tr>
+              )}
             </tbody>
+
           </table>
         </CardContent>
       </Card>
