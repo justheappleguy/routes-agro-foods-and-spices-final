@@ -206,26 +206,30 @@ export function AppShell() {
           <header className="h-16 sticky top-0 z-30 flex items-center justify-between px-4 md:px-6 gap-3 glass-header border-b border-white/40 dark:border-white/10">
             <div className="flex items-center gap-3 min-w-0">
               <button
-                className="lg:hidden inline-flex size-11 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted shrink-0"
+                className="lg:hidden inline-flex size-11 items-center justify-center rounded-xl border border-white/40 dark:border-white/10 glass shrink-0"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open menu"
               >
                 <Menu className="size-5" />
               </button>
-              <div className="min-w-0">
-                <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Routes Operations</div>
-                <div className="text-sm md:text-base font-semibold truncate">{current?.label ?? "Dashboard"}</div>
-              </div>
+              <span className="text-sm md:text-base font-semibold tracking-tight truncate">Routes Operations</span>
             </div>
             <div className="flex items-center gap-2">
-              <Button size="icon" variant="ghost" className="size-10 rounded-xl" onClick={toggleTheme} aria-label="Toggle theme">
+              <Link
+                to="/"
+                className="hidden sm:inline-flex items-center h-10 px-4 rounded-xl glass border border-white/40 dark:border-white/10 text-sm font-medium hover:bg-white/60 dark:hover:bg-white/10 transition-colors"
+              >
+                Dashboard
+              </Link>
+              <Button size="icon" variant="ghost" className="size-10 rounded-xl glass border border-white/40 dark:border-white/10" onClick={toggleTheme} aria-label="Toggle theme">
                 {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </Button>
-              <Button onClick={handleSignOut} size="sm" variant="outline" className="h-10 rounded-xl">
+              <Button onClick={handleSignOut} size="sm" variant="ghost" className="h-10 rounded-xl glass border border-white/40 dark:border-white/10">
                 <LogOut className="size-4 sm:mr-1.5" />
                 <span className="hidden sm:inline">Sign out</span>
               </Button>
             </div>
+
           </header>
 
           <div className="flex-1 min-w-0 p-4 md:p-6 lg:p-8">
