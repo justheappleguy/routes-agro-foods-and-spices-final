@@ -16,20 +16,31 @@ import { cn } from "@/lib/utils";
 import { BrandFooter } from "@/components/brand/BrandFooter";
 
 type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
+type NavSection = { title: string; items: NavItem[] };
 
-const NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
-  { to: "/drying", label: "Drying & Polishing", icon: Droplets },
-  { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
-  { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
-  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
-  { to: "/warehousing", label: "Warehousing", icon: Warehouse },
-  { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
-  { to: "/warehouse-history", label: "Warehousing History", icon: Archive },
-  { to: "/payments", label: "Payments", icon: Wallet },
-  { to: "/sacks", label: "Sack Summary", icon: Boxes },
-  { to: "/farmers", label: "Farmers", icon: Users },
+const SECTIONS: NavSection[] = [
+  {
+    title: "Operations",
+    items: [
+      { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
+      { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
+      { to: "/drying", label: "Drying & Polishing", icon: Droplets },
+      { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
+      { to: "/warehousing", label: "Warehousing", icon: Warehouse },
+      { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
+      { to: "/payments", label: "Payments", icon: Wallet },
+      { to: "/sacks", label: "Sack Summary", icon: Boxes },
+      { to: "/farmers", label: "Farmers", icon: Users },
+    ],
+  },
+  {
+    title: "History",
+    items: [
+      { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
+      { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
+      { to: "/warehouse-history", label: "Warehousing History", icon: Archive },
+    ],
+  },
 ];
 
 export function AppShell() {
@@ -59,7 +70,6 @@ export function AppShell() {
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
 
-  const current = [...NAV].reverse().find(isActive);
 
   const expanded = isMobile || !collapsed || hovering;
 
@@ -157,13 +167,20 @@ export function AppShell() {
 
           {/* Nav */}
           <nav className="flex-1 px-3 pb-4 space-y-1 overflow-y-auto overflow-x-hidden">
-            {expanded && (
-              <div className="px-3 pt-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Operations
+            {SECTIONS.map((section) => (
+              <div key={section.title} className="space-y-1">
+                {expanded ? (
+                  <div className="px-3 pt-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                    {section.title}
+                  </div>
+                ) : (
+                  <div className="my-2 mx-3 border-t border-border/60" />
+                )}
+                {section.items.map(renderItem)}
               </div>
-            )}
-            {NAV.map(renderItem)}
+            ))}
           </nav>
+
 
           <div className="hidden lg:block border-t border-sidebar-border p-3">
             <button
@@ -186,26 +203,30 @@ export function AppShell() {
           <header className="h-16 sticky top-0 z-30 flex items-center justify-between px-4 md:px-6 gap-3 glass-header border-b border-white/40 dark:border-white/10">
             <div className="flex items-center gap-3 min-w-0">
               <button
-                className="lg:hidden inline-flex size-11 items-center justify-center rounded-xl border border-border bg-card hover:bg-muted shrink-0"
+                className="lg:hidden inline-flex size-11 items-center justify-center rounded-xl border border-white/40 dark:border-white/10 glass shrink-0"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open menu"
               >
                 <Menu className="size-5" />
               </button>
-              <div className="min-w-0">
-                <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Routes Operations</div>
-                <div className="text-sm md:text-base font-semibold truncate">{current?.label ?? "Dashboard"}</div>
-              </div>
+              <span className="text-sm md:text-base font-semibold tracking-tight truncate">Routes Operations</span>
             </div>
             <div className="flex items-center gap-2">
-              <Button size="icon" variant="ghost" className="size-10 rounded-xl" onClick={toggleTheme} aria-label="Toggle theme">
+              <Link
+                to="/"
+                className="hidden sm:inline-flex items-center h-10 px-4 rounded-xl glass border border-white/40 dark:border-white/10 text-sm font-medium hover:bg-white/60 dark:hover:bg-white/10 transition-colors"
+              >
+                Dashboard
+              </Link>
+              <Button size="icon" variant="ghost" className="size-10 rounded-xl glass border border-white/40 dark:border-white/10" onClick={toggleTheme} aria-label="Toggle theme">
                 {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </Button>
-              <Button onClick={handleSignOut} size="sm" variant="outline" className="h-10 rounded-xl">
+              <Button onClick={handleSignOut} size="sm" variant="ghost" className="h-10 rounded-xl glass border border-white/40 dark:border-white/10">
                 <LogOut className="size-4 sm:mr-1.5" />
                 <span className="hidden sm:inline">Sign out</span>
               </Button>
             </div>
+
           </header>
 
           <div className="flex-1 min-w-0 p-4 md:p-6 lg:p-8">

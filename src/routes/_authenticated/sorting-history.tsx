@@ -35,32 +35,38 @@ type Row = {
   updated_at: string | null;
 };
 
-const PAGE_SIZE = 25;
+const CHUNK = 1000;
 
 function SortingHistoryPage() {
   const qc = useQueryClient();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [q, setQ] = useState("");
-  const [page, setPage] = useState(0);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["sorting", "history", { from, to, q, page }],
+    queryKey: ["sorting", "history", { from, to, q }],
     queryFn: async () => {
       let query = supabase.from("sorting").select("*", { count: "exact" })
         .order("sort_date", { ascending: false }).order("created_at", { ascending: false });
       if (from) query = query.gte("sort_date", from);
       if (to) query = query.lte("sort_date", to);
-      const { data, error, count } = await query.range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
-      if (error) throw error;
-      const rows = (data ?? []) as Row[];
+      const rows: Row[] = [];
+      let total = 0;
+      for (let offset = 0; ; offset += CHUNK) {
+        const { data, error, count } = await query.range(offset, offset + CHUNK - 1);
+        if (error) throw error;
+        const batch = (data ?? []) as Row[];
+        rows.push(...batch);
+        total = count ?? rows.length;
+        if (batch.length < CHUNK || rows.length >= total) break;
+      }
       const filtered = q.trim()
         ? rows.filter((r) =>
             r.customer_name.toLowerCase().includes(q.toLowerCase()) ||
             (r.receipt_no ?? "").toLowerCase().includes(q.toLowerCase()),
           )
         : rows;
-      return { rows: filtered, total: count ?? 0 };
+      return { rows: filtered, total };
     },
   });
 
@@ -76,7 +82,6 @@ function SortingHistoryPage() {
     onError: (e: any) => toast.error(e.message),
   });
 
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
   const totals = useMemo(() => {
     const rows = data?.rows ?? [];
@@ -126,11 +131,11 @@ function SortingHistoryPage() {
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="space-y-1.5">
             <Label>From</Label>
-            <Input type="date" value={from} onChange={(e) => { setPage(0); setFrom(e.target.value); }} />
+            <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); }} />
           </div>
           <div className="space-y-1.5">
             <Label>To</Label>
-            <Input type="date" value={to} onChange={(e) => { setPage(0); setTo(e.target.value); }} />
+            <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); }} />
           </div>
           <div className="space-y-1.5">
             <Label>Search customer / receipt</Label>
@@ -194,7 +199,7 @@ function SortingHistoryPage() {
               ))}
               {data?.rows.length ? (
                 <tr className="bg-muted/30 font-semibold">
-                  <td className="px-3 py-3" colSpan={3}>Page total</td>
+                  <td className="px-3 py-3" colSpan={3}>Total</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.qty)}</td>
                   <td colSpan={3}></td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
@@ -203,13 +208,6 @@ function SortingHistoryPage() {
               ) : null}
             </tbody>
           </table>
-          <div className="px-4 py-3 flex items-center justify-between border-t border-border bg-muted/20">
-            <div className="text-xs text-muted-foreground">Page {page + 1} of {totalPages}</div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Prev</Button>
-              <Button size="sm" variant="outline" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
-            </div>
-          </div>
         </CardContent>
       </Card>
     </div>

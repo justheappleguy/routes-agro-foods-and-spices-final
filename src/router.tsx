@@ -8,10 +8,11 @@ export const getRouter = () => {
       queries: {
         // Keep data fresh for 30s to avoid flicker & duplicate fetches when
         // navigating between pages that share queries.
-        staleTime: 0,
-        gcTime: 5 * 60_000,
-        refetchOnWindowFocus: true,
-        refetchOnMount: true,
+        staleTime: 30_000,
+        gcTime: 10 * 60_000,
+        refetchOnWindowFocus: false,
+        refetchOnMount: false,
+        placeholderData: (prev: unknown) => prev,
         retry: 1,
       },
       mutations: { retry: 0 },
@@ -23,7 +24,7 @@ export const getRouter = () => {
     context: { queryClient },
     scrollRestoration: true,
     defaultPreload: "intent",
-    defaultPreloadStaleTime: 0,
+    defaultPreloadStaleTime: 30_000,
   });
 
   return router;

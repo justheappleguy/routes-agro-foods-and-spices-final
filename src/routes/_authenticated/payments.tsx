@@ -427,6 +427,21 @@ function PaymentsPage() {
     pending: filtered.reduce((s, r) => s + r.pending, 0),
   }), [filtered]);
 
+  // Per-module breakdown (Collection, Sack, Sorting, Grading, Warehouse…)
+  // built from the same farmer/date-scoped receivables shown in the table.
+  const bySource = useMemo(() => {
+    const map = new Map<string, { source: string; total: number; paid: number; pending: number; count: number }>();
+    for (const r of scopedReceivables) {
+      if (period && !(r.date >= period.start && r.date <= period.end)) continue;
+      const cur = map.get(r.source) ?? { source: r.source, total: 0, paid: 0, pending: 0, count: 0 };
+      cur.total += r.total; cur.paid += r.paid; cur.pending += r.pending; cur.count += 1;
+      map.set(r.source, cur);
+    }
+    return [...map.values()].sort((a, b) => b.total - a.total);
+  }, [scopedReceivables, period]);
+
+
+
   // Overall (unfiltered by source/status/search) financial dashboard.
   const overall = useMemo(() => {
     const payable = scopedReceivables.reduce((s, r) => s + r.total, 0);
@@ -919,6 +934,44 @@ function PaymentsPage() {
         <KPI label="Total Pending" value={inr(overall.pending)} icon={ArrowUpCircle} tone="text-rose-600 dark:text-rose-400" />
       </div>
 
+      {/* Module-wise breakdown */}
+      <Card>
+        <CardHeader><CardTitle className="text-base">Breakdown by Module</CardTitle></CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left">
+              <tr>
+                <H>Module</H><H right>Records</H><H right>Total</H><H right>Paid</H><H right>Pending</H>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {bySource.length === 0 && (
+                <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No receivables yet.</td></tr>
+              )}
+              {bySource.map((s) => (
+                <tr key={s.source} className="hover:bg-muted/30">
+                  <td className="px-3 py-3 font-medium">{SOURCE_LABEL[s.source] ?? s.source}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{s.count}</td>
+                  <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(s.total)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(s.paid)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(s.pending)}</td>
+                </tr>
+              ))}
+              {bySource.length > 0 && (
+                <tr className="bg-muted/30 font-semibold">
+                  <td className="px-3 py-3">Total</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{bySource.reduce((a, s) => a + s.count, 0)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(bySource.reduce((a, s) => a + s.total, 0))}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(bySource.reduce((a, s) => a + s.paid, 0))}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(bySource.reduce((a, s) => a + s.pending, 0))}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+
       {farmerSummary && (
         <Card className="border-brand/30">
           <CardHeader><CardTitle className="text-base">Farmer Summary — {farmerSummary.name}</CardTitle></CardHeader>
@@ -1120,7 +1173,17 @@ function PaymentsPage() {
                   </td>
                 </tr>
               ))}
+              {filtered.length > 0 && (
+                <tr className="bg-muted/30 font-semibold">
+                  <td className="px-3 py-3" colSpan={7}>Total ({filtered.length} records)</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(totals.total)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(totals.paid)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
+                  <td colSpan={2}></td>
+                </tr>
+              )}
             </tbody>
+
           </table>
         </CardContent>
       </Card>
