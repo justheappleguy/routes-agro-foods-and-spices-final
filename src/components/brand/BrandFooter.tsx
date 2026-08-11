@@ -15,7 +15,7 @@ export function BrandFooter({ className }: { className?: string }) {
       <img
         src={appleGuyLogo}
         alt="Just The Apple Guy"
-        className="h-6 w-auto shrink-0 object-contain"
+        className="h-8 w-auto shrink-0 object-contain"
         loading="lazy"
       />
       <span className="max-w-2xl">
