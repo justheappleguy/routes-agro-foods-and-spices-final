@@ -76,8 +76,8 @@ function AuthPage() {
       <div className="min-h-screen grid place-items-center px-4 py-10">
         <div className="w-full max-w-md">
           <div className="flex flex-col items-center gap-3 mb-6">
-            <div className="glass rounded-3xl p-4">
-              <RoutesLogo size={88} />
+            <div className="glass rounded-[2rem] p-6">
+              <RoutesLogo size={160} />
             </div>
             <div className="text-center">
               <div className="text-xl font-semibold tracking-tight">Routes Agro Foods & Spices</div>
