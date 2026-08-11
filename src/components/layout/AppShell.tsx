@@ -16,21 +16,34 @@ import { cn } from "@/lib/utils";
 import { BrandFooter } from "@/components/brand/BrandFooter";
 
 type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
+type NavSection = { title: string; items: NavItem[] };
 
-const NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
-  { to: "/drying", label: "Drying & Polishing", icon: Droplets },
-  { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
-  { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
-  { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
-  { to: "/warehousing", label: "Warehousing", icon: Warehouse },
-  { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
-  { to: "/warehouse-history", label: "Warehousing History", icon: Archive },
-  { to: "/payments", label: "Payments", icon: Wallet },
-  { to: "/sacks", label: "Sack Summary", icon: Boxes },
-  { to: "/farmers", label: "Farmers", icon: Users },
+const SECTIONS: NavSection[] = [
+  {
+    title: "Operations",
+    items: [
+      { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
+      { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
+      { to: "/drying", label: "Drying & Polishing", icon: Droplets },
+      { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
+      { to: "/warehousing", label: "Warehousing", icon: Warehouse },
+      { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
+      { to: "/payments", label: "Payments", icon: Wallet },
+      { to: "/sacks", label: "Sack Summary", icon: Boxes },
+      { to: "/farmers", label: "Farmers", icon: Users },
+    ],
+  },
+  {
+    title: "History",
+    items: [
+      { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
+      { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
+      { to: "/warehouse-history", label: "Warehousing History", icon: Archive },
+    ],
+  },
 ];
+
+const NAV: NavItem[] = SECTIONS.flatMap((s) => s.items);
 
 export function AppShell() {
   const { signOut } = useAuth();
