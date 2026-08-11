@@ -66,7 +66,7 @@ function SortingHistoryPage() {
             (r.receipt_no ?? "").toLowerCase().includes(q.toLowerCase()),
           )
         : rows;
-      return { rows: filtered, total: count ?? 0 };
+      return { rows: filtered, total };
     },
   });
 

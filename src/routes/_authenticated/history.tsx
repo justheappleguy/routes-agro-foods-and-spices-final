@@ -148,7 +148,7 @@ function HistoryPage() {
       if (statusFilter !== "all") {
         rows = rows.filter((r) => computeCollectionStatus(r) === statusFilter);
       }
-      return { rows, total: count ?? 0 };
+      return { rows, total };
     },
   });
 
