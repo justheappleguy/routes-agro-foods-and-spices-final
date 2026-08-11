@@ -43,8 +43,6 @@ const SECTIONS: NavSection[] = [
   },
 ];
 
-const NAV: NavItem[] = SECTIONS.flatMap((s) => s.items);
-
 export function AppShell() {
   const { signOut } = useAuth();
   const { theme, toggle: toggleTheme } = useTheme();
@@ -72,7 +70,6 @@ export function AppShell() {
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
 
-  void NAV;
 
   const expanded = isMobile || !collapsed || hovering;
 
