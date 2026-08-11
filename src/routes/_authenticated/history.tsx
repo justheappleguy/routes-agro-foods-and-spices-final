@@ -72,7 +72,7 @@ type Row = {
   farm: { name: string } | null;
 };
 
-const PAGE_SIZE = 25;
+const CHUNK = 1000;
 
 function HistoryPage() {
   const qc = useQueryClient();
@@ -84,7 +84,6 @@ function HistoryPage() {
   const [dispatchFilter, setDispatchFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [transportFilter, setTransportFilter] = useState<string>("all");
-  const [page, setPage] = useState(0);
 
   // Dispatch dialog
   const [dispatchTarget, setDispatchTarget] = useState<Row | null>(null);
@@ -110,7 +109,7 @@ function HistoryPage() {
 
 
   const { data, isLoading } = useQuery({
-    queryKey: ["purchases", "history", { from, to, q, dispatchFilter, statusFilter, transportFilter, page }],
+    queryKey: ["purchases", "history", { from, to, q, dispatchFilter, statusFilter, transportFilter }],
     queryFn: async () => {
       let query = supabase.from("purchases")
         .select(
@@ -124,9 +123,19 @@ function HistoryPage() {
       if (dispatchFilter !== "all") query = query.eq("dispatch_status", dispatchFilter);
       if (transportFilter === "yes") query = query.eq("used_transportation", true);
       if (transportFilter === "no") query = query.eq("used_transportation", false);
-      const { data, error, count } = await query.range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
-      if (error) throw error;
-      let rows = (data ?? []) as unknown as Row[];
+      // Load every matching record (chunked) so the table and all exports
+      // always work on the full dataset instead of a single page.
+      const all: Row[] = [];
+      let total = 0;
+      for (let offset = 0; ; offset += CHUNK) {
+        const { data, error, count } = await query.range(offset, offset + CHUNK - 1);
+        if (error) throw error;
+        const batch = (data ?? []) as unknown as Row[];
+        all.push(...batch);
+        total = count ?? all.length;
+        if (batch.length < CHUNK || all.length >= total) break;
+      }
+      let rows = all;
       if (q.trim()) {
         const s = q.toLowerCase();
         rows = rows.filter((r) =>
@@ -221,7 +230,6 @@ function HistoryPage() {
   };
 
 
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches", "payments", "sack_returns", "sack_payments"],
@@ -473,11 +481,11 @@ function HistoryPage() {
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="space-y-1.5">
             <Label>From</Label>
-            <Input type="date" value={from} onChange={(e) => { setPage(0); setFrom(e.target.value); }} />
+            <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); }} />
           </div>
           <div className="space-y-1.5">
             <Label>To</Label>
-            <Input type="date" value={to} onChange={(e) => { setPage(0); setTo(e.target.value); }} />
+            <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); }} />
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <Label>Search farmer / mobile / order</Label>
@@ -485,7 +493,7 @@ function HistoryPage() {
           </div>
           <div className="space-y-1.5">
             <Label>Dispatch</Label>
-            <Select value={dispatchFilter} onValueChange={(v) => { setPage(0); setDispatchFilter(v); }}>
+            <Select value={dispatchFilter} onValueChange={(v) => { setDispatchFilter(v); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
@@ -497,7 +505,7 @@ function HistoryPage() {
           </div>
           <div className="space-y-1.5">
             <Label>Collection status</Label>
-            <Select value={statusFilter} onValueChange={(v) => { setPage(0); setStatusFilter(v); }}>
+            <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
@@ -513,7 +521,7 @@ function HistoryPage() {
           </div>
           <div className="space-y-1.5">
             <Label>Transportation</Label>
-            <Select value={transportFilter} onValueChange={(v) => { setPage(0); setTransportFilter(v); }}>
+            <Select value={transportFilter} onValueChange={(v) => { setTransportFilter(v); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
@@ -659,7 +667,7 @@ function HistoryPage() {
               })}
               {data?.rows.length ? (
                 <tr className="bg-muted/30 font-semibold">
-                  <td className="px-3 py-3" colSpan={6}>Page total</td>
+                  <td className="px-3 py-3" colSpan={6}>Total</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.rawQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.rawBags}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.dryQty)}</td>
@@ -673,13 +681,6 @@ function HistoryPage() {
               ) : null}
             </tbody>
           </table>
-          <div className="px-4 py-3 flex items-center justify-between border-t border-border bg-muted/20">
-            <div className="text-xs text-muted-foreground">Page {page + 1} of {totalPages}</div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Prev</Button>
-              <Button size="sm" variant="outline" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
-            </div>
-          </div>
         </CardContent>
       </Card>
 
