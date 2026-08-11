@@ -934,6 +934,44 @@ function PaymentsPage() {
         <KPI label="Total Pending" value={inr(overall.pending)} icon={ArrowUpCircle} tone="text-rose-600 dark:text-rose-400" />
       </div>
 
+      {/* Module-wise breakdown */}
+      <Card>
+        <CardHeader><CardTitle className="text-base">Breakdown by Module</CardTitle></CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left">
+              <tr>
+                <H>Module</H><H right>Records</H><H right>Total</H><H right>Paid</H><H right>Pending</H>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {bySource.length === 0 && (
+                <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No receivables yet.</td></tr>
+              )}
+              {bySource.map((s) => (
+                <tr key={s.source} className="hover:bg-muted/30">
+                  <td className="px-3 py-3 font-medium">{SOURCE_LABEL[s.source] ?? s.source}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{s.count}</td>
+                  <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(s.total)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(s.paid)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(s.pending)}</td>
+                </tr>
+              ))}
+              {bySource.length > 0 && (
+                <tr className="bg-muted/30 font-semibold">
+                  <td className="px-3 py-3">Total</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{bySource.reduce((a, s) => a + s.count, 0)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{inr(bySource.reduce((a, s) => a + s.total, 0))}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(bySource.reduce((a, s) => a + s.paid, 0))}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(bySource.reduce((a, s) => a + s.pending, 0))}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+
       {farmerSummary && (
         <Card className="border-brand/30">
           <CardHeader><CardTitle className="text-base">Farmer Summary — {farmerSummary.name}</CardTitle></CardHeader>
