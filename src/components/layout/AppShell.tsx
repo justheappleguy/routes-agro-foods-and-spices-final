@@ -170,13 +170,20 @@ export function AppShell() {
 
           {/* Nav */}
           <nav className="flex-1 px-3 pb-4 space-y-1 overflow-y-auto overflow-x-hidden">
-            {expanded && (
-              <div className="px-3 pt-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Operations
+            {SECTIONS.map((section) => (
+              <div key={section.title} className="space-y-1">
+                {expanded ? (
+                  <div className="px-3 pt-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                    {section.title}
+                  </div>
+                ) : (
+                  <div className="my-2 mx-3 border-t border-border/60" />
+                )}
+                {section.items.map(renderItem)}
               </div>
-            )}
-            {NAV.map(renderItem)}
+            ))}
           </nav>
+
 
           <div className="hidden lg:block border-t border-sidebar-border p-3">
             <button
