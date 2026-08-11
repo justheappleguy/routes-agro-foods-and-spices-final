@@ -427,6 +427,21 @@ function PaymentsPage() {
     pending: filtered.reduce((s, r) => s + r.pending, 0),
   }), [filtered]);
 
+  // Per-module breakdown (Collection, Sack, Sorting, Grading, Warehouse…)
+  // built from the same farmer/date-scoped receivables shown in the table.
+  const bySource = useMemo(() => {
+    const map = new Map<string, { source: string; total: number; paid: number; pending: number; count: number }>();
+    for (const r of scopedReceivables) {
+      if (period && !(r.date >= period.start && r.date <= period.end)) continue;
+      const cur = map.get(r.source) ?? { source: r.source, total: 0, paid: 0, pending: 0, count: 0 };
+      cur.total += r.total; cur.paid += r.paid; cur.pending += r.pending; cur.count += 1;
+      map.set(r.source, cur);
+    }
+    return [...map.values()].sort((a, b) => b.total - a.total);
+  }, [scopedReceivables, period]);
+
+
+
   // Overall (unfiltered by source/status/search) financial dashboard.
   const overall = useMemo(() => {
     const payable = scopedReceivables.reduce((s, r) => s + r.total, 0);
