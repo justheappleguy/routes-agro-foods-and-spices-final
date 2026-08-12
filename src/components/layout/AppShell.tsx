@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { BrandFooter } from "@/components/brand/BrandFooter";
 
 type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
-type NavSection = { title: string; items: NavItem[] };
+type NavSection = { title: string; items: NavItem[]; collapsible?: boolean };
 
 const SECTIONS: NavSection[] = [
   {
