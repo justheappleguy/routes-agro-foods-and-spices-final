@@ -25,6 +25,7 @@ const SECTIONS: NavSection[] = [
       { to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
       { to: "/purchase", label: "Collection Entry", icon: ShoppingCart },
       { to: "/drying", label: "Drying & Polishing", icon: Droplets },
+      { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
       { to: "/sorting", label: "Sorting & Grading", icon: Scissors },
       { to: "/warehousing", label: "Warehousing", icon: Warehouse },
       { to: "/warehouse-stock", label: "Warehouse Stock Summary", icon: Boxes },
