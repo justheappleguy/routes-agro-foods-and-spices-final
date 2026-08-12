@@ -2,7 +2,7 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import {
   LayoutDashboard, ShoppingCart, Users, Droplets, ClipboardList,
   LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History,
-  Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft,
+  Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft, ChevronDown,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
