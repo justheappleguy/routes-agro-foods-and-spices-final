@@ -212,12 +212,6 @@ export function AppShell() {
               <span className="text-sm md:text-base font-semibold tracking-tight truncate">Routes Operations</span>
             </div>
             <div className="flex items-center gap-2">
-              <Link
-                to="/"
-                className="hidden sm:inline-flex items-center h-10 px-4 rounded-xl glass border border-white/40 dark:border-white/10 text-sm font-medium hover:bg-white/60 dark:hover:bg-white/10 transition-colors"
-              >
-                Dashboard
-              </Link>
               <Button size="icon" variant="ghost" className="size-10 rounded-xl glass border border-white/40 dark:border-white/10" onClick={toggleTheme} aria-label="Toggle theme">
                 {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </Button>
