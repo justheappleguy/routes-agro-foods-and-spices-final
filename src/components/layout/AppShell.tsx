@@ -51,6 +51,7 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(true);
   const [hovering, setHovering] = useState(false);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const isMobile = useIsMobile();
 
   useEffect(() => {
