@@ -1,8 +1,8 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
-  LayoutDashboard, ShoppingCart, Users, Droplets, ClipboardList,
+  LayoutDashboard, ShoppingCart, Users, Droplets,
   LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History,
-  Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft,
+  Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft, ChevronDown,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { BrandFooter } from "@/components/brand/BrandFooter";
 
 type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; exact?: boolean };
-type NavSection = { title: string; items: NavItem[] };
+type NavSection = { title: string; items: NavItem[]; collapsible?: boolean };
 
 const SECTIONS: NavSection[] = [
   {
@@ -35,8 +35,8 @@ const SECTIONS: NavSection[] = [
   },
   {
     title: "History",
+    collapsible: true,
     items: [
-      { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
       { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
       { to: "/warehouse-history", label: "Warehousing History", icon: Archive },
     ],
@@ -51,6 +51,7 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(true);
   const [hovering, setHovering] = useState(false);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const isMobile = useIsMobile();
 
   useEffect(() => {
@@ -167,19 +168,35 @@ export function AppShell() {
 
           {/* Nav */}
           <nav className="flex-1 px-3 pb-4 space-y-1 overflow-y-auto overflow-x-hidden">
-            {SECTIONS.map((section) => (
-              <div key={section.title} className="space-y-1">
-                {expanded ? (
-                  <div className="px-3 pt-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    {section.title}
-                  </div>
-                ) : (
-                  <div className="my-2 mx-3 border-t border-border/60" />
-                )}
-                {section.items.map(renderItem)}
-              </div>
-            ))}
+            {SECTIONS.map((section) => {
+              const open = !section.collapsible || openSections[section.title] || section.items.some(isActive);
+              return (
+                <div key={section.title} className="space-y-1">
+                  {expanded ? (
+                    section.collapsible ? (
+                      <button
+                        type="button"
+                        onClick={() => setOpenSections((s) => ({ ...s, [section.title]: !open }))}
+                        className="w-full flex items-center justify-between px-3 pt-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground hover:text-foreground transition-colors"
+                        aria-expanded={open}
+                      >
+                        <span>{section.title}</span>
+                        <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
+                      </button>
+                    ) : (
+                      <div className="px-3 pt-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                        {section.title}
+                      </div>
+                    )
+                  ) : (
+                    <div className="my-2 mx-3 border-t border-border/60" />
+                  )}
+                  {(!expanded || open) && section.items.map(renderItem)}
+                </div>
+              );
+            })}
           </nav>
+
 
 
           <div className="hidden lg:block border-t border-sidebar-border p-3">
@@ -212,12 +229,6 @@ export function AppShell() {
               <span className="text-sm md:text-base font-semibold tracking-tight truncate">Routes Operations</span>
             </div>
             <div className="flex items-center gap-2">
-              <Link
-                to="/"
-                className="hidden sm:inline-flex items-center h-10 px-4 rounded-xl glass border border-white/40 dark:border-white/10 text-sm font-medium hover:bg-white/60 dark:hover:bg-white/10 transition-colors"
-              >
-                Dashboard
-              </Link>
               <Button size="icon" variant="ghost" className="size-10 rounded-xl glass border border-white/40 dark:border-white/10" onClick={toggleTheme} aria-label="Toggle theme">
                 {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </Button>
