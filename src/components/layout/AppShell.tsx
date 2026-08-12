@@ -35,8 +35,8 @@ const SECTIONS: NavSection[] = [
   },
   {
     title: "History",
+    collapsible: true,
     items: [
-      { to: "/history", label: "Collection and Dispatch", icon: ClipboardList },
       { to: "/sorting-history", label: "Sorting & Grading History", icon: History },
       { to: "/warehouse-history", label: "Warehousing History", icon: Archive },
     ],
