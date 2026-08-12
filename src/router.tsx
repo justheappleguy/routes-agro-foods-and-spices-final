@@ -11,7 +11,10 @@ export const getRouter = () => {
         staleTime: 30_000,
         gcTime: 10 * 60_000,
         refetchOnWindowFocus: false,
-        refetchOnMount: false,
+        // `true` (not false): fresh data is served instantly from cache, but a
+        // query invalidated while unmounted (e.g. a farmer created on another
+        // page) refetches as soon as the page mounts again.
+        refetchOnMount: true,
         placeholderData: (prev: unknown) => prev,
         retry: 1,
       },
