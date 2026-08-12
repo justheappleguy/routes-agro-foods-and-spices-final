@@ -767,28 +767,41 @@ function PurchaseEntryPage() {
               </div>
 
               {/* Live calc sidebar */}
-              <aside className="hidden md:flex flex-col bg-foreground text-background p-6 gap-4">
-                <div className="text-[11px] uppercase tracking-wider text-background/60">Live Calculation</div>
-                <div>
-                  <div className="text-xs text-background/60">Total Amount</div>
-                  <div className="text-3xl font-semibold tabular-nums text-[color:var(--brand)] mt-1">
+              <aside className="hidden md:flex flex-col relative overflow-hidden border-l border-border/60 bg-brand/8 p-6 gap-5">
+                <div className="absolute -top-20 -right-16 size-56 rounded-full bg-brand/20 blur-3xl" aria-hidden />
+                <div className="absolute -bottom-24 -left-16 size-52 rounded-full bg-accent-teal/15 blur-3xl" aria-hidden />
+
+                <div className="relative flex items-center gap-2">
+                  <span className="size-6 rounded-lg bg-brand/15 text-brand grid place-items-center">
+                    <Sparkles className="size-3.5" />
+                  </span>
+                  <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">Live Calculation</span>
+                </div>
+
+                <div className="relative rounded-2xl border border-brand/20 bg-card/70 backdrop-blur-xl p-4 shadow-sm">
+                  <div className="text-xs text-muted-foreground">Total Amount</div>
+                  <div className="text-3xl font-semibold tabular-nums text-brand mt-1 leading-tight">
                     {inr(calc.total)}
                   </div>
                 </div>
-                <div className="space-y-2 text-sm">
+
+                <div className="relative rounded-2xl border border-border/60 bg-card/60 backdrop-blur-xl divide-y divide-border/50">
                   <Row label="Raw Quantity" value={kg(num(form.raw_qty_kg))} />
                   <Row label="Rate" value={`${inr(num(form.rate))}/kg`} muted />
                   <Row label="Transport" value={form.used_transportation === "yes" ? "Yes" : "No"} muted />
                   {calc.transport > 0 && <Row label="Collection Charge" value={inr(calc.transport)} muted />}
                 </div>
-                <div className="pt-4 border-t border-white/10 space-y-2 text-sm">
+
+                <div className="relative rounded-2xl border border-border/60 bg-card/60 backdrop-blur-xl divide-y divide-border/50">
                   <Row label="Amount Paid" value={inr(calc.paid)} />
-                  <Row label="Pending" value={inr(calc.pending)} />
+                  <Row label="Pending" value={inr(calc.pending)} highlight />
                 </div>
-                <div className="mt-auto text-[11px] text-background/50">
+
+                <div className="relative mt-auto text-[11px] text-muted-foreground leading-relaxed">
                   Auto-calculated from quantity, rate, charges. Payment is managed on the Payments page.
                 </div>
               </aside>
+
 
               <DialogFooter className="md:col-span-2 px-6 py-4 border-t border-border/60 bg-muted/20 gap-2">
                 {(() => {
@@ -877,11 +890,11 @@ function StepPill({ active, done, label }: { active: boolean; done: boolean; lab
   );
 }
 
-function Row({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+function Row({ label, value, muted, highlight }: { label: string; value: string; muted?: boolean; highlight?: boolean }) {
   return (
-    <div className="flex justify-between items-center">
-      <span className={`text-sm ${muted ? "text-background/50" : "text-background/70"}`}>{label}</span>
-      <span className="tabular-nums font-medium">{value}</span>
+    <div className="flex justify-between items-center gap-3 px-4 py-2.5">
+      <span className={cn("text-sm", muted ? "text-muted-foreground/70" : "text-muted-foreground")}>{label}</span>
+      <span className={cn("tabular-nums font-medium text-sm", highlight && "text-brand font-semibold")}>{value}</span>
     </div>
   );
 }
