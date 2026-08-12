@@ -890,11 +890,11 @@ function StepPill({ active, done, label }: { active: boolean; done: boolean; lab
   );
 }
 
-function Row({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+function Row({ label, value, muted, highlight }: { label: string; value: string; muted?: boolean; highlight?: boolean }) {
   return (
-    <div className="flex justify-between items-center">
-      <span className={`text-sm ${muted ? "text-background/50" : "text-background/70"}`}>{label}</span>
-      <span className="tabular-nums font-medium">{value}</span>
+    <div className="flex justify-between items-center gap-3 px-4 py-2.5">
+      <span className={cn("text-sm", muted ? "text-muted-foreground/70" : "text-muted-foreground")}>{label}</span>
+      <span className={cn("tabular-nums font-medium text-sm", highlight && "text-brand font-semibold")}>{value}</span>
     </div>
   );
 }
