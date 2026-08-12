@@ -1,6 +1,6 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
-  LayoutDashboard, ShoppingCart, Users, Droplets, ClipboardList,
+  LayoutDashboard, ShoppingCart, Users, Droplets,
   LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History,
   Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft, ChevronDown,
 } from "lucide-react";
