@@ -1,7 +1,7 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard, ShoppingCart, Users, Droplets,
-  LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History,
+  LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History, ClipboardList,
   Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft, ChevronDown,
 } from "lucide-react";
 import { useEffect, useState } from "react";
