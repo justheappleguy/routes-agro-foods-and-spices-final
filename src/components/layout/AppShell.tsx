@@ -167,19 +167,35 @@ export function AppShell() {
 
           {/* Nav */}
           <nav className="flex-1 px-3 pb-4 space-y-1 overflow-y-auto overflow-x-hidden">
-            {SECTIONS.map((section) => (
-              <div key={section.title} className="space-y-1">
-                {expanded ? (
-                  <div className="px-3 pt-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    {section.title}
-                  </div>
-                ) : (
-                  <div className="my-2 mx-3 border-t border-border/60" />
-                )}
-                {section.items.map(renderItem)}
-              </div>
-            ))}
+            {SECTIONS.map((section) => {
+              const open = !section.collapsible || openSections[section.title] || section.items.some(isActive);
+              return (
+                <div key={section.title} className="space-y-1">
+                  {expanded ? (
+                    section.collapsible ? (
+                      <button
+                        type="button"
+                        onClick={() => setOpenSections((s) => ({ ...s, [section.title]: !open }))}
+                        className="w-full flex items-center justify-between px-3 pt-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground hover:text-foreground transition-colors"
+                        aria-expanded={open}
+                      >
+                        <span>{section.title}</span>
+                        <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
+                      </button>
+                    ) : (
+                      <div className="px-3 pt-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                        {section.title}
+                      </div>
+                    )
+                  ) : (
+                    <div className="my-2 mx-3 border-t border-border/60" />
+                  )}
+                  {(!expanded || open) && section.items.map(renderItem)}
+                </div>
+              );
+            })}
           </nav>
+
 
 
           <div className="hidden lg:block border-t border-sidebar-border p-3">
