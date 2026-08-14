@@ -109,33 +109,51 @@ function HistoryPage() {
 
 
   const { data, isLoading } = useQuery({
-    queryKey: ["purchases", "history", { from, to, q, dispatchFilter, statusFilter, transportFilter }],
+    queryKey: ["purchases", "history", { from, to, q, dispatchFilter, statusFilter, transportFilter, farmFilter }],
     queryFn: async () => {
-      let query = supabase.from("purchases")
-        .select(
-          "id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)",
-          { count: "exact" },
-        )
-        .order("purchase_date", { ascending: false })
-        .order("created_at", { ascending: false });
-      if (from) query = query.gte("purchase_date", from);
-      if (to) query = query.lte("purchase_date", to);
-      if (dispatchFilter !== "all") query = query.eq("dispatch_status", dispatchFilter);
-      if (transportFilter === "yes") query = query.eq("used_transportation", true);
-      if (transportFilter === "no") query = query.eq("used_transportation", false);
+      const BASE =
+        "id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
+      const WITH_DATES = `${BASE}, first_dispatch_date, last_dispatch_date`;
+
+      const build = (columns: string) => {
+        let query = supabase.from("purchases")
+          .select(columns, { count: "exact" })
+          .order("purchase_date", { ascending: false })
+          .order("created_at", { ascending: false });
+        if (from) query = query.gte("purchase_date", from);
+        if (to) query = query.lte("purchase_date", to);
+        if (dispatchFilter !== "all") query = query.eq("dispatch_status", dispatchFilter);
+        if (farmFilter !== "all") query = query.eq("farm_id", farmFilter);
+        if (transportFilter === "yes") query = query.eq("used_transportation", true);
+        if (transportFilter === "no") query = query.eq("used_transportation", false);
+        return query;
+      };
+
       // Load every matching record (chunked) so the table and all exports
       // always work on the full dataset instead of a single page.
-      const all: Row[] = [];
-      let total = 0;
-      for (let offset = 0; ; offset += CHUNK) {
-        const { data, error, count } = await query.range(offset, offset + CHUNK - 1);
-        if (error) throw error;
-        const batch = (data ?? []) as unknown as Row[];
-        all.push(...batch);
-        total = count ?? all.length;
-        if (batch.length < CHUNK || all.length >= total) break;
+      const loadAll = async (columns: string) => {
+        const all: Row[] = [];
+        let total = 0;
+        for (let offset = 0; ; offset += CHUNK) {
+          const { data, error, count } = await build(columns).range(offset, offset + CHUNK - 1);
+          if (error) throw error;
+          const batch = (data ?? []) as unknown as Row[];
+          all.push(...batch);
+          total = count ?? all.length;
+          if (batch.length < CHUNK || all.length >= total) break;
+        }
+        return { all, total };
+      };
+
+      let loaded: { all: Row[]; total: number };
+      try {
+        loaded = await loadAll(WITH_DATES);
+      } catch {
+        // Dispatch-date columns not migrated yet — fall back gracefully.
+        loaded = await loadAll(BASE);
       }
-      let rows = all;
+      let rows = loaded.all;
+      const total = loaded.total;
       if (q.trim()) {
         const s = q.toLowerCase();
         rows = rows.filter((r) =>
@@ -151,6 +169,37 @@ function HistoryPage() {
       return { rows, total };
     },
   });
+
+  /** Every dispatch event (2nd, 3rd… partial dispatch included). */
+  const { data: dispatchEvents } = useQuery({
+    queryKey: ["purchase_dispatches", "history"],
+    queryFn: async () => {
+      const map = new Map<string, Array<{ date: string; weight: number }>>();
+      const { data, error } = await supabase
+        .from("purchase_dispatches" as any)
+        .select("purchase_id, dispatch_date, weight")
+        .order("dispatch_date", { ascending: true });
+      if (error) return map; // ledger not migrated yet
+      for (const d of (data ?? []) as any[]) {
+        const list = map.get(d.purchase_id) ?? [];
+        list.push({ date: d.dispatch_date, weight: Number(d.weight ?? 0) });
+        map.set(d.purchase_id, list);
+      }
+      return map;
+    },
+  });
+
+  const eventsOf = (id: string) => dispatchEvents?.get(id) ?? [];
+
+  const { data: farmOptions = [] } = useQuery({
+    queryKey: ["farms", "filter-options"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("farms").select("id,name").order("name");
+      if (error) throw error;
+      return data as Array<{ id: string; name: string }>;
+    },
+  });
+
 
   const { data: farmerOptions = [] } = useQuery({
     queryKey: ["farmers", "export-options"],
