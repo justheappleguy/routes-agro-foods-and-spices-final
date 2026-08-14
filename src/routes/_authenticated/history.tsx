@@ -84,6 +84,8 @@ function HistoryPage() {
   const [dispatchFilter, setDispatchFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [transportFilter, setTransportFilter] = useState<string>("all");
+  const [farmFilter, setFarmFilter] = useState<string>("all");
+
 
   // Dispatch dialog
   const [dispatchTarget, setDispatchTarget] = useState<Row | null>(null);
