@@ -320,8 +320,32 @@ function DryingPage() {
     setForm((s) => ({ ...s, [k]: v }));
 
 
-  const H = ({ children, right }: { children: ReactNode; right?: boolean }) => (
-    <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>
+  const H = ({
+    children,
+    right,
+    sticky = false,
+    stickyLeft = "0px",
+    stickyWidth,
+  }: {
+    children: ReactNode;
+    right?: boolean;
+    sticky?: boolean;
+    stickyLeft?: string;
+    stickyWidth?: string;
+  }) => (
+    <th
+      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${
+        right ? "text-right" : ""
+      } ${sticky ? "sticky z-30 bg-muted/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.08)]" : ""}`}
+      style={{
+        left: sticky ? stickyLeft : undefined,
+        width: sticky ? stickyWidth : undefined,
+        minWidth: sticky ? stickyWidth : undefined,
+        maxWidth: sticky ? stickyWidth : undefined,
+      }}
+    >
+      {children}
+    </th>
   );
 
   return (
@@ -339,11 +363,13 @@ function DryingPage() {
 
       <Card>
         <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[1500px] text-sm">
             <thead className="bg-muted/40 text-left">
               <tr>
-                <H>Order #</H><H>Date</H><H>Farmer</H>
-                <H right>Raw Qty</H><H right>Bags (Raw)</H><H>Dryer No. (Editable)</H>
+                <H>Order #</H><H>Date</H>
+                <H sticky stickyLeft="0px" stickyWidth="220px">Farmer</H>
+                <H right sticky stickyLeft="220px" stickyWidth="110px">Raw Qty</H>
+                <H right>Bags (Raw)</H><H>Dryer No. (Editable)</H>
                 <H>Drying</H><H>Polishing</H>
                 <H right>Dry Qty</H><H right>Bags (Dry)</H><H right>Ratio</H>
 
@@ -378,13 +404,21 @@ function DryingPage() {
                       )}
                       {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                     </td>
-                    <td className="px-3 py-3 font-medium">
+                    <td
+                      className="sticky z-20 w-[220px] min-w-[220px] max-w-[220px] px-3 py-3 font-medium bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.08)]"
+                      style={{ left: "0px" }}
+                    >
                       <div>{r.farmer?.name ?? "—"}</div>
                       {(r.farm_name_snapshot ?? r.farm?.name) && (
                         <div className="text-[11px] font-normal text-muted-foreground">{r.farm_name_snapshot ?? r.farm?.name}</div>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td
+                      className="sticky z-20 w-[110px] min-w-[110px] max-w-[110px] px-3 py-3 text-right tabular-nums bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
+                      style={{ left: "220px" }}
+                    >
+                      {r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}
+                    </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-2 min-w-[150px]">
                       <Input
