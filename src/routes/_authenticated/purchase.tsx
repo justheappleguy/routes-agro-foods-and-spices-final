@@ -52,7 +52,7 @@ const emptyForm = {
   farm_id: "",
   bags: "",
   raw_qty_kg: "",
-  rate: "",
+  rate: "0",
   used_transportation: "no",
   transport_rate: String(DEFAULT_TRANSPORT_RATE),
   payment_status: "pending" as PaymentStatus,
@@ -346,7 +346,7 @@ function PurchaseEntryPage() {
       farm_id: r.farm_id ?? "",
       bags: r.bags?.toString() ?? "",
       raw_qty_kg: r.raw_qty_kg?.toString() ?? "",
-      rate: r.rate?.toString() ?? "",
+      rate: r.rate?.toString() ?? "0",
       used_transportation: r.used_transportation ? "yes" : "no",
       transport_rate: (r.transportation_rate_used ?? r.transport_fee_per_kg ?? DEFAULT_TRANSPORT_RATE).toString(),
 
@@ -423,13 +423,25 @@ function PurchaseEntryPage() {
     setPendingSaveAction(null);
     setTransportApplyToken(0);
 
-    if (action === "save") {
-      save.mutate();
-    } else if (action === "send") {
-      saveAndSend();
-    } else {
-      persistAndSend(false);
-    }
+    const runSave = async () => {
+      try {
+        if (action === "save") {
+          await save.mutateAsync();
+          closeAndReset();
+          navigate({ to: "/purchase", replace: true });
+        } else if (action === "send") {
+          await persistAndSend(true);
+          navigate({ to: "/purchase", replace: true });
+        } else {
+          await persistAndSend(true);
+          navigate({ to: "/purchase", replace: true });
+        }
+      } catch {
+        // Errors are already handled by the existing mutation/toast logic.
+      }
+    };
+
+    void runSave();
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transportApplyToken]);
@@ -442,10 +454,10 @@ function PurchaseEntryPage() {
     if (!editingId) {
       setForm((s) => ({
         ...s,
-        rate: s.rate || (
+        rate: s.rate !== "" ? s.rate : (
           (selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg != null
             ? String((selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg)
-            : ""
+            : "0"
         ),
         transport_rate: s.transport_rate || String(DEFAULT_TRANSPORT_RATE),
       }));
@@ -662,7 +674,7 @@ function PurchaseEntryPage() {
               <div className="border border-border/60 rounded-2xl overflow-hidden bg-card">
                 <button
                   type="button"
-                  onClick={() => { setOpen(false); navigate({ to: "/farmers", search: { new: true } as any }); }}
+                  onClick={() => { setOpen(false); navigate({ to: "/farmers", search: { new: true, from: "collection",} as any }); }}
                   className="w-full text-left px-4 py-3 flex items-center gap-3 border-b border-border/60 hover:bg-brand/10 transition-colors"
                 >
                   <span className="size-8 rounded-full bg-brand/15 text-brand grid place-items-center shrink-0">

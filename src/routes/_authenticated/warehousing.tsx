@@ -54,6 +54,7 @@ type Row = {
 };
 
 const RATE_DEFAULT = 0.10;
+const WAREHOUSING_DRAFT_KEY = "routes-warehousing-form-draft-v1";
 const today = () => todayIso();
 
 const empty = {
@@ -90,7 +91,51 @@ function WarehousingPage() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ ...empty });
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
   const todayStr = today();
+
+  const readWarehousingDraft = () => {
+    if (typeof window === "undefined") return null;
+
+    try {
+      const raw = window.localStorage.getItem(WAREHOUSING_DRAFT_KEY);
+      if (!raw) return null;
+
+      const parsed = JSON.parse(raw);
+      if (!parsed?.form) return null;
+
+      return {
+        form: {
+          ...empty,
+          ...parsed.form,
+        },
+      };
+    } catch {
+      window.localStorage.removeItem(WAREHOUSING_DRAFT_KEY);
+      return null;
+    }
+  };
+
+  const writeWarehousingDraft = (formData: typeof empty) => {
+    if (typeof window === "undefined") return;
+
+    try {
+      window.localStorage.setItem(
+        WAREHOUSING_DRAFT_KEY,
+        JSON.stringify({
+          form: formData,
+          savedAt: Date.now(),
+        }),
+      );
+    } catch {
+      // Ignore localStorage failures; keep the form usable.
+    }
+  };
+
+  const clearWarehousingDraft = () => {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(WAREHOUSING_DRAFT_KEY);
+  };
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["warehousing"],
@@ -204,11 +249,32 @@ function WarehousingPage() {
       toast.success(form.id ? "Entry updated" : "Warehouse entry saved");
       setOpen(false);
       setForm({ ...empty });
+      clearWarehousingDraft();
+      setDraftRestored(false);
       qc.invalidateQueries({ queryKey: ["warehousing"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  // Persist the active warehouse form continuously so minimizing,
+  // switching tabs, refreshing, or navigating away does not lose entered data.
+  useEffect(() => {
+    if (!open) return;
+    writeWarehousingDraft(form);
+  }, [open, form]);
+
+  // Restore an unfinished warehouse draft when returning to this page.
+  useEffect(() => {
+    if (open) return;
+
+    const draft = readWarehousingDraft();
+    if (!draft) return;
+
+    setForm(draft.form);
+    setOpen(true);
+    setDraftRestored(true);
+  }, []);
 
   const del = useMutation({
     mutationFn: async (id: string) => {
@@ -224,6 +290,16 @@ function WarehousingPage() {
   });
 
   const startEdit = (r: Row) => {
+    const draft = readWarehousingDraft();
+
+    if (draft?.form?.id === r.id) {
+      setForm(draft.form);
+      setDraftRestored(true);
+      setOpen(true);
+      return;
+    }
+
+    setDraftRestored(false);
     setForm({
       id: r.id,
       entry_date: r.entry_date,
@@ -283,7 +359,14 @@ function WarehousingPage() {
           </p>
         </div>
         {canWrite && (
-          <Button onClick={() => { setForm({ ...empty }); setOpen(true); }}>
+          <Button
+            onClick={() => {
+              clearWarehousingDraft();
+              setDraftRestored(false);
+              setForm({ ...empty });
+              setOpen(true);
+            }}
+          >
             <Plus className="size-4 mr-1" /> New Manual Entry
           </Button>
         )}
@@ -364,10 +447,28 @@ function WarehousingPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) {
+            setOpen(true);
+            return;
+          }
+
+          clearWarehousingDraft();
+          setDraftRestored(false);
+          setForm({ ...empty });
+          setOpen(false);
+        }}
+      >
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{form.id ? "Edit Warehouse Entry" : "New Warehouse Entry"}</DialogTitle>
+            {draftRestored && (
+              <p className="text-xs text-muted-foreground">
+                Draft restored automatically.
+              </p>
+            )}
           </DialogHeader>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="Entry Date">
@@ -446,7 +547,57 @@ function WarehousingPage() {
             </div>
           </div>
           <DialogFooter className="flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            {draftRestored && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  clearWarehousingDraft();
+                  setDraftRestored(false);
+
+                  if (form.id) {
+                    const original = rows.find((r) => r.id === form.id);
+
+                    if (original) {
+                      setForm({
+                        id: original.id,
+                        entry_date: original.entry_date,
+                        reference_no: original.reference_no ?? "",
+                        farmer_name: original.farmer_name,
+                        customer_phone: (original as any).customer_phone ?? "",
+                        net_weight: String(original.net_weight),
+                        num_sacks: original.num_sacks != null ? String(original.num_sacks) : "",
+                        warehouse_in_date: original.warehouse_in_date,
+                        warehouse_out_date: original.warehouse_out_date ?? "",
+                        rate_per_kg_per_day: String(original.rate_per_kg_per_day ?? RATE_DEFAULT),
+                        total_amount: original.total_amount != null ? String(original.total_amount) : "",
+                        amount_received: original.amount_received != null ? String(original.amount_received) : "",
+                        payment_status: (original.payment_status ?? "pending") as PaymentStatus,
+                        remarks: original.remarks ?? "",
+                      });
+                    } else {
+                      setForm({ ...empty });
+                    }
+                  } else {
+                    setForm({ ...empty });
+                  }
+                }}
+              >
+                Discard Draft
+              </Button>
+            )}
+
+            <Button
+              variant="outline"
+              onClick={() => {
+                clearWarehousingDraft();
+                setDraftRestored(false);
+                setForm({ ...empty });
+                setOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
             <ConfirmSave
               variant="outline"
               disabled={save.isPending || !form.payment_status}

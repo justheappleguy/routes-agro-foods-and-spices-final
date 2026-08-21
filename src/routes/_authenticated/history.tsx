@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { Card, CardContent } from "@/components/ui/card";
@@ -49,6 +49,9 @@ type Row = {
   gross_amount: number;
   additional_charges: number | null;
   used_transportation: boolean | null;
+  transportation_amount: number | null;
+  transportation_rate_used: number | null;
+  transport_fee_per_kg: number | null;
   remarks: string | null;
   raw_qty_kg: number | null;
   dry_qty_kg: number | null;
@@ -84,7 +87,7 @@ function HistoryPage() {
   const [dispatchFilter, setDispatchFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [transportFilter, setTransportFilter] = useState<string>("all");
-  const [farmFilter, setFarmFilter] = useState<string>("all");
+  const [farmSearch, setFarmSearch] = useState("");
 
 
   // Dispatch dialog
@@ -111,7 +114,7 @@ function HistoryPage() {
 
 
   const { data, isLoading } = useQuery({
-    queryKey: ["purchases", "history", { from, to, q, dispatchFilter, statusFilter, transportFilter, farmFilter }],
+    queryKey: ["purchases", "history", { from, to, q, dispatchFilter, statusFilter, transportFilter }],
     queryFn: async () => {
       const BASE =
         "id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
@@ -125,7 +128,6 @@ function HistoryPage() {
         if (from) query = query.gte("purchase_date", from);
         if (to) query = query.lte("purchase_date", to);
         if (dispatchFilter !== "all") query = query.eq("dispatch_status", dispatchFilter);
-        if (farmFilter !== "all") query = query.eq("farm_id", farmFilter);
         if (transportFilter === "yes") query = query.eq("used_transportation", true);
         if (transportFilter === "no") query = query.eq("used_transportation", false);
         return query;
@@ -165,6 +167,16 @@ function HistoryPage() {
           (r.receipt_no ?? "").toLowerCase().includes(s),
         );
       }
+
+      // Farm name search. This works with both the current farm relation
+      // and the saved farm_name_snapshot on older records.
+      if (farmSearch.trim()) {
+        const s = farmSearch.trim().toLowerCase();
+        rows = rows.filter((r) =>
+          (r.farm_name_snapshot ?? r.farm?.name ?? "").toLowerCase().includes(s),
+        );
+      }
+
       if (statusFilter !== "all") {
         rows = rows.filter((r) => computeCollectionStatus(r) === statusFilter);
       }
@@ -345,7 +357,13 @@ function HistoryPage() {
 
   const rows = data?.rows ?? [];
   const selectedRows = rows.filter((r) => selected.has(r.id));
-  const dispatchableSelected = selectedRows.filter((r) => r.dispatch_status !== "dispatched" && !!r.dry_qty_kg);
+  const dispatchableSelected = selectedRows.filter(
+    (r) =>
+      r.dispatch_status !== "dispatched" &&
+      r.drying_date &&
+      r.polishing_date &&
+      r.dry_qty_kg != null,
+  );
 
   const toggleRow = (id: string) =>
     setSelected((prev) => {
@@ -431,8 +449,8 @@ function HistoryPage() {
     if (!data?.rows.length) { toast.error("Nothing to export"); return; }
     const header = [
       "Order #", "Date", "Farmer", "Farm", "Mobile",
-      "Raw Qty (kg)", "Bags (Raw)", "Rate", "Gross Amount", "Additional Charges", "Final Amount",
-      "Transport", "Dryer", "Drying Date", "Polishing Date",
+      "Raw Qty (kg)", "Bags (Raw)", "Rate", "Base Amount", "Transportation Charge (₹)", "Additional Charges", "Final Amount",
+      "Transport", "Transportation Rate (₹/kg)", "Dryer", "Drying Date", "Polishing Date",
       "Dry Qty (kg)", "Bags (Dry)", "Drying Ratio", "Dispatched (kg)", "Remaining in Godown (kg)",
       "Collection Status", "Dispatch Status", "Dispatch Type", "Dispatch Date",
       "Final Collection Date",
@@ -440,12 +458,32 @@ function HistoryPage() {
     ];
     const lines = data.rows.map((r) => {
       const status = computeCollectionStatus(r);
+      const rawQty = Number(r.raw_qty_kg ?? 0);
+      const rate = Number(r.rate ?? 0);
+      const baseAmount = rawQty * rate;
       const extras = Number(r.additional_charges ?? 0);
+      const storedTransportationFee = Number(r.transportation_amount ?? 0);
+      const legacyTransportationFee = r.used_transportation
+        ? Number(r.collection_charge ?? 0)
+        : 0;
+      const transportationRate = r.used_transportation
+        ? Number(r.transportation_rate_used ?? r.transport_fee_per_kg ?? 0)
+        : 0;
+      const calculatedTransportationFee = r.used_transportation
+        ? rawQty * transportationRate
+        : 0;
+      const transportationFee =
+        storedTransportationFee > 0
+          ? storedTransportationFee
+          : legacyTransportationFee > 0
+            ? legacyTransportationFee
+            : calculatedTransportationFee;
+      const finalAmount = baseAmount + transportationFee + extras;
       return [
         r.order_no ?? r.receipt_no ?? "",
         r.purchase_date, r.farmer?.name ?? "", r.farm_name_snapshot ?? r.farm?.name ?? "", r.farmer?.mobile ?? "",
-        r.raw_qty_kg ?? "", r.bags ?? r.sacks_count ?? "", r.rate, r.gross_amount, extras, Number(r.gross_amount) + extras,
-        r.used_transportation ? "Yes" : "No", r.dryer_no ?? "",
+        rawQty || "", r.bags ?? r.sacks_count ?? "", rate, baseAmount, transportationFee, extras, finalAmount,
+        r.used_transportation ? "Yes" : "No", transportationRate || "", r.dryer_no ?? "",
         r.drying_date ?? "", r.polishing_date ?? "",
         r.dry_qty_kg ?? "", r.total_sacks_used ?? r.dry_sacks_count ?? "", r.drying_ratio ?? "",
         Number(r.dispatched_qty_kg ?? 0), Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
@@ -488,7 +526,7 @@ function HistoryPage() {
     right,
     sticky = false,
   }: {
-    children: React.ReactNode;
+    children: ReactNode;
     right?: boolean;
     sticky?: boolean;
   }) => (
@@ -599,6 +637,14 @@ function HistoryPage() {
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5">
+            <Label>Farm Search</Label>
+            <Input
+              value={farmSearch}
+              onChange={(e) => setFarmSearch(e.target.value)}
+              placeholder="Search farm name…"
+            />
+          </div>
         </CardContent>
       </Card>
 
@@ -622,6 +668,7 @@ function HistoryPage() {
                 <H right>Dry Ratio</H>
                 <H right>In Godown</H>
                 <H right>Total</H>
+                <H right>Transportation Fee</H>
 
                 <H>Transport</H>
                 <H>Drying</H>
@@ -635,15 +682,34 @@ function HistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={22} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
+              {isLoading && <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
               {!isLoading && (data?.rows ?? []).length === 0 && (
-                <tr><td colSpan={22} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
+                <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
                 const ready = status === "ready_for_dispatch";
                 const dispatchState = dispatchStateOf(r);
                 const dispatched = dispatchState === "dispatched";
+
+                const rawQty = Number(r.raw_qty_kg ?? 0);
+                const storedTransportationFee = Number(r.transportation_amount ?? 0);
+                const legacyTransportationFee = r.used_transportation
+                  ? Number(r.collection_charge ?? 0)
+                  : 0;
+                const transportationRate = r.used_transportation
+                  ? Number(r.transportation_rate_used ?? r.transport_fee_per_kg ?? 0)
+                  : 0;
+                const calculatedTransportationFee = r.used_transportation
+                  ? rawQty * transportationRate
+                  : 0;
+                const transportationFee =
+                  storedTransportationFee > 0
+                    ? storedTransportationFee
+                    : legacyTransportationFee > 0
+                      ? legacyTransportationFee
+                      : calculatedTransportationFee;
+
                 return (
                   <tr key={r.id} className={`hover:bg-muted/40 even:bg-muted/10 transition-colors align-top ${selected.has(r.id) ? "bg-brand/5" : ""}`}>
                     <td className="px-3 py-3">
@@ -687,6 +753,9 @@ function HistoryPage() {
 
 
                     <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
+                    <td className="px-3 py-3 text-right tabular-nums font-medium">
+                      {r.used_transportation ? inr(transportationFee) : "—"}
+                    </td>
 
                     <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.drying_date ? fmtDate(r.drying_date) : "—"}</td>
@@ -709,11 +778,26 @@ function HistoryPage() {
                       )}
                     </td>
                     <td className="px-3 py-3">
-                      <StatusBadge status={dispatchState} kind="dispatch" />
-                      {dispatchState === "partially_dispatched" && (
-                        <div className="text-[10px] text-muted-foreground tabular-nums mt-1">
-                          Out {kg(Number(r.dispatched_qty_kg ?? 0))} · Left {kg(remainingOf(r))}
-                        </div>
+                      {r.drying_date && r.polishing_date && r.dry_qty_kg != null ? (
+                        <>
+                          {dispatchState === "partially_dispatched" ? (
+                            <StatusBadge status="partially_dispatched" kind="dispatch" />
+                          ) : dispatchState === "dispatched" ? (
+                            <StatusBadge status="dispatched" kind="dispatch" />
+                          ) : (
+                            <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium">
+                              In Warehouse
+                            </span>
+                          )}
+
+                          {dispatchState === "partially_dispatched" && (
+                            <div className="text-[10px] text-muted-foreground tabular-nums mt-1">
+                              Out {kg(Number(r.dispatched_qty_kg ?? 0))} · Left {kg(remainingOf(r))}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
                       )}
                     </td>
                     <td className="px-3 py-3 text-xs">
@@ -728,11 +812,10 @@ function HistoryPage() {
                       ))}
                     </td>
                     <td className="px-3 py-3 text-right">
-                      {canWrite && !dispatched && (
+                      {canWrite && !dispatched && r.drying_date && r.polishing_date && r.dry_qty_kg != null && (
                         <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
                           onClick={() => openDispatch(r)}
-                          disabled={!r.dry_qty_kg}
-                          title={!r.dry_qty_kg ? "Complete drying & polishing first" : "Dispatch this order"}>
+                          title="Dispatch this order">
                           <Truck className="size-3.5 mr-1" />Dispatch
                         </Button>
                       )}

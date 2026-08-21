@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
@@ -61,10 +61,19 @@ type FormState = {
   raw_bags: string;
 };
 
+const DRYING_DRAFT_KEY = "routes-drying-form-draft-v1";
+
 const emptyForm: FormState = {
   raw_qty_kg: "", sacks_count: "", dryer_no: "",
   drying_date: "", drying_time: "", polishing_date: "", polishing_time: "",
   dry_qty_kg: "", dry_sacks_count: "", raw_bags: "",
+};
+
+const addOneDayIso = (isoDate: string) => {
+  if (!isoDate) return "";
+  const date = new Date(`${isoDate}T00:00:00`);
+  date.setDate(date.getDate() + 1);
+  return date.toISOString().slice(0, 10);
 };
 
 function DryingPage() {
@@ -73,6 +82,54 @@ function DryingPage() {
   const [editing, setEditing] = useState<Row | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [q, setQ] = useState("");
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [dryerDrafts, setDryerDrafts] = useState<Record<string, string>>({});
+  const polishingDateAutoRef = useRef(true);
+
+  const readDryingDraft = (): { editingId: string; form: FormState } | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.localStorage.getItem(DRYING_DRAFT_KEY);
+      if (!raw) return null;
+
+      const parsed = JSON.parse(raw);
+
+      if (!parsed?.editingId || !parsed?.form) return null;
+
+      return {
+        editingId: String(parsed.editingId),
+        form: {
+          ...emptyForm,
+          ...parsed.form,
+        },
+      };
+    } catch {
+      window.localStorage.removeItem(DRYING_DRAFT_KEY);
+      return null;
+    }
+  };
+
+  const writeDryingDraft = (editingId: string, form: FormState) => {
+    if (typeof window === "undefined") return;
+
+    try {
+      window.localStorage.setItem(
+        DRYING_DRAFT_KEY,
+        JSON.stringify({
+          editingId,
+          form,
+          savedAt: Date.now(),
+        }),
+      );
+    } catch {
+      // Ignore storage failures; the form remains usable in memory.
+    }
+  };
+
+  const clearDryingDraft = () => {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(DRYING_DRAFT_KEY);
+  };
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["purchases", "drying"],
@@ -130,13 +187,19 @@ function DryingPage() {
       return;
     }
     setEditing(r);
+
+    const defaultDryingDate = r.drying_date ?? r.purchase_date ?? "";
+    const defaultPolishingDate = r.polishing_date ?? addOneDayIso(defaultDryingDate);
+
+    polishingDateAutoRef.current = !r.polishing_date;
+
     setForm({
       raw_qty_kg: r.raw_qty_kg?.toString() ?? "",
       sacks_count: r.sacks_count?.toString() ?? "",
       dryer_no: r.dryer_no ?? "",
-      drying_date: r.drying_date ?? "",
+      drying_date: defaultDryingDate,
       drying_time: r.drying_time ?? "",
-      polishing_date: r.polishing_date ?? "",
+      polishing_date: defaultPolishingDate,
       polishing_time: r.polishing_time ?? "",
       dry_qty_kg: r.dry_qty_kg?.toString() ?? "",
       dry_sacks_count: (r.total_sacks_used ?? r.dry_sacks_count)?.toString() ?? "",
@@ -144,13 +207,52 @@ function DryingPage() {
     });
   };
 
+  // Inline Dryer No. editor on the main Drying & Polishing table.
+  // Saving happens when the field loses focus or Enter is pressed.
+  const saveDryerNo = useMutation({
+    mutationFn: async ({ id, dryerNo }: { id: string; dryerNo: string }) => {
+      const { error } = await db
+        .from("purchases")
+        .update({ dryer_no: dryerNo.trim() || null })
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: (_data, variables) => {
+      setDryerDrafts((current) => {
+        const next = { ...current };
+        delete next[variables.id];
+        return next;
+      });
+      toast.success("Dryer No. updated");
+      qc.invalidateQueries({ queryKey: ["purchases"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const handleDryingDateChange = (value: string) => {
+    setForm((current) => ({
+      ...current,
+      drying_date: value,
+      polishing_date: polishingDateAutoRef.current ? addOneDayIso(value) : current.polishing_date,
+    }));
+  };
+
+  const handlePolishingDateChange = (value: string) => {
+    polishingDateAutoRef.current = false;
+    setForm((current) => ({ ...current, polishing_date: value }));
+  };
+
   const save = useMutation({
     mutationFn: async () => {
       if (!editing) return;
       if (!form.drying_date) throw new Error("Drying Date is required");
       if (!form.polishing_date) throw new Error("Polishing Date is required");
+      if (form.polishing_date < form.drying_date) {
+        throw new Error("Polishing Date cannot be before the Drying Date");
+      }
       if (!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0) throw new Error("Dry Quantity (kg) is required");
-      if (!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0) throw new Error("Total Number of Sacks Used is required");
+      if (form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0) throw new Error("Total Number of Sacks Used cannot be negative");
       const payload = {
         raw_qty_kg: form.raw_qty_kg ? Number(form.raw_qty_kg) : null,
         sacks_count: form.sacks_count ? Number(form.sacks_count) : null,
@@ -173,14 +275,52 @@ function DryingPage() {
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["sacks"] });
+      clearDryingDraft();
+      polishingDateAutoRef.current = true;
       setEditing(null);
+      setForm({ ...emptyForm });
+      setDraftRestored(false);
     },
     onError: (e: any) => toast.error(e.message),
   });
 
-  const setF = <K extends keyof FormState>(k: K, v: string) => setForm((s) => ({ ...s, [k]: v }));
+  // Persist the active drying/polishing form continuously.
+  // This survives refreshes, minimising the browser, switching tabs, and navigation away.
+  useEffect(() => {
+    if (!editing) return;
+    writeDryingDraft(editing.id, form);
+  }, [editing, form]);
 
-  const H = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
+  // Restore a saved draft after the purchase list has loaded.
+  useEffect(() => {
+    if (isLoading || editing) return;
+
+    const draft = readDryingDraft();
+    if (!draft) return;
+
+    const row = rows.find((r) => r.id === draft.editingId);
+
+    if (!row) {
+      clearDryingDraft();
+      return;
+    }
+
+    if (row.dispatch_status === "dispatched" && !isAdmin) {
+      clearDryingDraft();
+      return;
+    }
+
+    setEditing(row);
+    setForm(draft.form);
+    polishingDateAutoRef.current = false;
+    setDraftRestored(true);
+  }, [rows, isLoading, editing, isAdmin]);
+
+  const setF = <K extends keyof FormState>(k: K, v: string) =>
+    setForm((s) => ({ ...s, [k]: v }));
+
+
+  const H = ({ children, right }: { children: ReactNode; right?: boolean }) => (
     <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>
   );
 
@@ -203,7 +343,7 @@ function DryingPage() {
             <thead className="bg-muted/40 text-left">
               <tr>
                 <H>Order #</H><H>Date</H><H>Farmer</H>
-                <H right>Raw Qty</H><H right>Bags (Raw)</H><H>Dryer</H>
+                <H right>Raw Qty</H><H right>Bags (Raw)</H><H>Dryer No. (Editable)</H>
                 <H>Drying</H><H>Polishing</H>
                 <H right>Dry Qty</H><H right>Bags (Dry)</H><H right>Ratio</H>
 
@@ -246,7 +386,44 @@ function DryingPage() {
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
-                    <td className="px-3 py-3">{r.dryer_no ?? "—"}</td>
+                    <td className="px-3 py-2 min-w-[150px]">
+                      <Input
+                        value={dryerDrafts[r.id] ?? r.dryer_no ?? ""}
+                        placeholder="Enter dryer no."
+                        disabled={saveDryerNo.isPending}
+                        className="h-9 rounded-lg bg-background/60 tabular-nums"
+                        onChange={(e) =>
+                          setDryerDrafts((current) => ({ ...current, [r.id]: e.target.value }))
+                        }
+                        onBlur={(e) => {
+                          const value = e.target.value.trim();
+                          const current = (r.dryer_no ?? "").trim();
+                          if (value === current) {
+                            setDryerDrafts((currentDrafts) => {
+                              const next = { ...currentDrafts };
+                              delete next[r.id];
+                              return next;
+                            });
+                            return;
+                          }
+                          saveDryerNo.mutate({ id: r.id, dryerNo: value });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.currentTarget.blur();
+                          }
+                          if (e.key === "Escape") {
+                            setDryerDrafts((current) => {
+                              const next = { ...current };
+                              delete next[r.id];
+                              return next;
+                            });
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        aria-label={`Dryer No. for ${r.farmer?.name ?? "collection"}`}
+                      />
+                    </td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
@@ -278,7 +455,16 @@ function DryingPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
+      <Dialog
+        open={!!editing}
+        onOpenChange={(o) => {
+          if (o) return;
+          clearDryingDraft();
+          setEditing(null);
+          setForm({ ...emptyForm });
+          setDraftRestored(false);
+        }}
+      >
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
 
 
@@ -289,37 +475,95 @@ function DryingPage() {
               {" "}· Order {editing?.order_no ?? editing?.receipt_no ?? "—"}
             </DialogTitle>
           </DialogHeader>
+
+          {draftRestored && (
+            <div className="mx-6 mt-2 rounded-xl border border-brand/20 bg-brand/5 px-3 py-2 text-xs text-muted-foreground">
+              Draft restored automatically.
+            </div>
+          )}
+
+          <div className="mx-6 mt-2 rounded-xl bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            Dryer No. is editable directly in the main table.
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5"><Label>Raw Qty (kg) <span className="text-xs text-muted-foreground">(from Collection Entry)</span></Label>
               <Input readOnly type="number" step="0.01" value={form.raw_qty_kg} className="tabular-nums bg-muted/40 cursor-not-allowed" /></div>
             <div className="space-y-1.5"><Label>Bags (Raw) <span className="text-xs text-muted-foreground">(from Collection Entry)</span></Label>
               <Input readOnly value={form.raw_bags} className="tabular-nums bg-muted/40 cursor-not-allowed" /></div>
-            <div className="space-y-1.5"><Label>Dryer No.</Label>
-              <Input value={form.dryer_no} onChange={(e) => setF("dryer_no", e.target.value)} /></div>
             <div className="space-y-1.5"><Label>Date of Drying <span className="text-destructive">*</span></Label>
-              <Input type="date" max={todayIso()} required value={form.drying_date} onChange={(e) => setF("drying_date", e.target.value)}
+              <Input type="date" max={todayIso()} required value={form.drying_date} onChange={(e) => handleDryingDateChange(e.target.value)}
                 aria-invalid={!form.drying_date}
                 className={!form.drying_date ? "border-destructive" : ""} /></div>
             <div className="space-y-1.5"><Label>Time of Drying</Label>
               <Input type="time" value={form.drying_time} onChange={(e) => setF("drying_time", e.target.value)} /></div>
             <div className="hidden md:block" />
             <div className="space-y-1.5"><Label>Date of Polishing <span className="text-destructive">*</span></Label>
-              <Input type="date" max={todayIso()} required value={form.polishing_date} onChange={(e) => setF("polishing_date", e.target.value)}
-                aria-invalid={!form.polishing_date}
-                className={!form.polishing_date ? "border-destructive" : ""} /></div>
+              <Input
+                type="date"
+                min={form.drying_date || undefined}
+                max={todayIso()}
+                required
+                value={form.polishing_date}
+                onChange={(e) => setF("polishing_date", e.target.value)}
+                aria-invalid={
+                  !form.polishing_date ||
+                  (!!form.drying_date && form.polishing_date < form.drying_date)
+                }
+                className={
+                  !form.polishing_date ||
+                  (!!form.drying_date && form.polishing_date < form.drying_date)
+                    ? "border-destructive"
+                    : ""
+                }
+              />
+              {form.drying_date && form.polishing_date && form.polishing_date < form.drying_date && (
+                <p className="text-[11px] text-destructive">
+                  Polishing date cannot be before the drying date.
+                </p>
+              )}
+            </div>
             <div className="space-y-1.5"><Label>Time of Polishing</Label>
               <Input type="time" value={form.polishing_time} onChange={(e) => setF("polishing_time", e.target.value)} /></div>
             <div className="hidden md:block" />
             <div className="space-y-1.5"><Label>Dry Qty (kg) <span className="text-destructive">*</span></Label>
               <Input type="number" step="0.01" required value={form.dry_qty_kg} onChange={(e) => setF("dry_qty_kg", e.target.value)} aria-invalid={!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0} className={`tabular-nums ${!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0 ? "border-destructive" : ""}`} /></div>
             <div className="space-y-1.5"><Label>Bags (Dry) — Total Sacks Used <span className="text-destructive">*</span></Label>
-              <Input type="number" min="1" required value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)}
-                aria-invalid={!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0}
-                className={!form.dry_sacks_count || Number(form.dry_sacks_count) <= 0 ? "border-destructive" : ""} /></div>
+              <Input type="number" min="0" required value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)}
+                aria-invalid={form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0}
+                className={form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0 ? "border-destructive" : ""} /></div>
             <div className="space-y-1.5"><Label>Drying Ratio</Label>
               <Input readOnly value={dryingRatio ? dryingRatio.toFixed(2) : ""} placeholder="auto" className="tabular-nums bg-muted/40" /></div>
           </div>
           <DialogFooter className="flex-wrap gap-2">
+            {draftRestored && (
+              <Button
+                variant="ghost"
+                type="button"
+                onClick={() => {
+                  clearDryingDraft();
+                  setDraftRestored(false);
+
+                  if (editing) {
+                    setForm({
+                      raw_qty_kg: editing.raw_qty_kg?.toString() ?? "",
+                      sacks_count: editing.sacks_count?.toString() ?? "",
+                      dryer_no: editing.dryer_no ?? "",
+                      drying_date: editing.drying_date ?? "",
+                      drying_time: editing.drying_time ?? "",
+                      polishing_date: editing.polishing_date ?? "",
+                      polishing_time: editing.polishing_time ?? "",
+                      dry_qty_kg: editing.dry_qty_kg?.toString() ?? "",
+                      dry_sacks_count: (editing.total_sacks_used ?? editing.dry_sacks_count)?.toString() ?? "",
+                      raw_bags: (editing.bags ?? editing.sacks_count)?.toString() ?? "",
+                    });
+                  }
+                }}
+              >
+                Discard Draft
+              </Button>
+            )}
+
             <Button variant="ghost" onClick={() => {
               const msg = dryingMessage({
                 order_no: editing?.order_no ?? null,

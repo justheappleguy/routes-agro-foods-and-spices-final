@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/db";
 import { lotCharge, lotStorageDays, type WarehouseLot } from "@/lib/godown";
@@ -41,10 +41,19 @@ export const Route = createFileRoute("/_authenticated/payments")({
   component: PaymentsPage,
 });
 
-type Farmer = { id: string; name: string; mobile: string };
+type Farmer = {
+  id: string;
+  name: string;
+  mobile: string;
+  whatsapp?: string | null;
+  previous_balance?: number | null;
+  previous_balance_paid?: number | null;
+  previous_balance_date?: string | null;
+  previous_balance_note?: string | null;
+};
 
 type Receivable = {
-  source: "collection" | "drying" | "sorting" | "grading" | "warehouse" | "godown" | "sack";
+  source: "collection" | "drying" | "sorting" | "grading" | "warehouse" | "godown" | "sack" | "previous_balance";
   id: string;
   date: string;
   party: string;
@@ -61,7 +70,7 @@ type Receivable = {
 
 };
 
-export const SOURCE_LABEL: Record<string, string> = {
+const SOURCE_LABEL: Record<string, string> = {
   collection: "Collection",
   drying: "Collection",
   sorting: "Sorting",
@@ -69,6 +78,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   warehouse: "Godown (Manual)",
   godown: "Godown (Auto)",
   sack: "Sack Charges",
+  previous_balance: "Previous Balance",
 };
 
 type PaymentRow = {
@@ -86,6 +96,10 @@ type PaymentRow = {
   updated_at: string | null;
   farmer: { name: string } | null;
 };
+
+const PAYMENTS_LEDGER_DRAFT_KEY = "routes-payments-ledger-draft-v1";
+const PAYMENTS_PAY_DRAFT_KEY = "routes-payments-pay-draft-v1";
+const PAYMENTS_BULK_DRAFT_KEY = "routes-payments-bulk-draft-v1";
 
 const emptyLedger = {
   id: "" as string,
@@ -121,6 +135,39 @@ function PaymentsPage() {
   const [bulkRef, setBulkRef] = useState("");
   const [bulkNotes, setBulkNotes] = useState("");
   const [bulkDate, setBulkDate] = useState("");
+  const [ledgerDraftRestored, setLedgerDraftRestored] = useState(false);
+  const [payDraftRestored, setPayDraftRestored] = useState(false);
+  const [bulkDraftRestored, setBulkDraftRestored] = useState(false);
+
+  const clearLocalDraft = (key: string) => {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(key);
+  };
+
+  const writeLocalDraft = (key: string, value: unknown) => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({ value, savedAt: Date.now() }),
+      );
+    } catch {
+      // Ignore storage failures; the payment page remains usable.
+    }
+  };
+
+  const readLocalDraft = <T,>(key: string): T | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return (parsed?.value ?? null) as T | null;
+    } catch {
+      clearLocalDraft(key);
+      return null;
+    }
+  };
 
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -131,6 +178,34 @@ function PaymentsPage() {
   const [sortBy, setSortBy] = useState<string>("date_desc");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  // Persist all payment-entry dialogs while they are open.
+  useEffect(() => {
+    if (ledgerOpen) writeLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY, ledgerForm);
+  }, [ledgerOpen, ledgerForm]);
+
+  useEffect(() => {
+    if (!payOpen || !payTarget) return;
+    writeLocalDraft(PAYMENTS_PAY_DRAFT_KEY, {
+      targetKey: rowKey(payTarget),
+      payAmount,
+      payMethod,
+      payRef,
+      payNotes,
+      payDate,
+    });
+  }, [payOpen, payTarget, payAmount, payMethod, payRef, payNotes, payDate]);
+
+  useEffect(() => {
+    if (!bulkOpen) return;
+    writeLocalDraft(PAYMENTS_BULK_DRAFT_KEY, {
+      selected: Array.from(selected),
+      bulkMethod,
+      bulkRef,
+      bulkNotes,
+      bulkDate,
+    });
+  }, [bulkOpen, selected, bulkMethod, bulkRef, bulkNotes, bulkDate]);
 
   const rowKey = (r: Receivable) => `${r.source}-${r.id}`;
   const toggleRow = (r: Receivable) => setSelected((s) => {
@@ -150,9 +225,11 @@ function PaymentsPage() {
   const { data: farmers = [] } = useQuery({
     queryKey: ["farmers", "min"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("farmers").select("id,name,mobile").order("name");
+      const { data, error } = await (supabase.from("farmers") as any)
+        .select("id,name,mobile,whatsapp,previous_balance,previous_balance_paid,previous_balance_date,previous_balance_note")
+        .order("name");
       if (error) throw error;
-      return data as Farmer[];
+      return (data ?? []) as Farmer[];
     },
   });
 
@@ -190,6 +267,28 @@ function PaymentsPage() {
         dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
 
       }));
+      const previousBalances: Receivable[] = (farmers ?? [])
+        .map((f) => {
+          const total = Math.max(0, Number(f.previous_balance ?? 0));
+          const paid = Math.min(total, Math.max(0, Number(f.previous_balance_paid ?? 0)));
+          const pending = Math.max(0, total - paid);
+
+          return {
+            source: "previous_balance" as const,
+            id: `opening-${f.id}`,
+            date: f.previous_balance_date ?? "1900-01-01",
+            party: f.name,
+            farmer_id: f.id,
+            total,
+            paid,
+            pending,
+            status: (pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
+            reference: "Opening Balance",
+            weight: 0,
+          };
+        })
+        .filter((r) => r.total > 0);
+
       const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
         source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
         id: r.id,
@@ -335,11 +434,72 @@ function PaymentsPage() {
       }
 
 
-      return [...purchases, ...sortings, ...warehouses, ...godown, ...sacks];
+      return [...previousBalances, ...purchases, ...sortings, ...warehouses, ...godown, ...sacks];
 
 
     },
   });
+
+  // Restore an unfinished payment dialog after receivables are available.
+  useEffect(() => {
+    if (recLoading) return;
+
+    const payDraft = readLocalDraft<{
+      targetKey: string;
+      payAmount: string;
+      payMethod: string;
+      payRef: string;
+      payNotes: string;
+      payDate: string;
+    }>(PAYMENTS_PAY_DRAFT_KEY);
+
+    if (payDraft && !payOpen) {
+      const target = receivables.find((r) => rowKey(r) === payDraft.targetKey);
+      if (target) {
+        setPayTarget(target);
+        setPayAmount(payDraft.payAmount ?? "");
+        setPayMethod(payDraft.payMethod ?? "cash");
+        setPayRef(payDraft.payRef ?? "");
+        setPayNotes(payDraft.payNotes ?? "");
+        setPayDate(payDraft.payDate ?? "");
+        setPayOpen(true);
+        setPayDraftRestored(true);
+      } else {
+        clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
+      }
+    }
+
+    const ledgerDraft = readLocalDraft<typeof emptyLedger>(PAYMENTS_LEDGER_DRAFT_KEY);
+    if (ledgerDraft && !ledgerOpen) {
+      setLedgerForm({ ...emptyLedger, ...ledgerDraft });
+      setLedgerOpen(true);
+      setLedgerDraftRestored(true);
+    }
+
+    const bulkDraft = readLocalDraft<{
+      selected: string[];
+      bulkMethod: string;
+      bulkRef: string;
+      bulkNotes: string;
+      bulkDate: string;
+    }>(PAYMENTS_BULK_DRAFT_KEY);
+
+    if (bulkDraft && !bulkOpen) {
+      const validKeys = new Set(receivables.map(rowKey));
+      const restoredSelected = new Set(
+        (bulkDraft.selected ?? []).filter((k) => validKeys.has(k)),
+      );
+      setSelected(restoredSelected);
+      setBulkMethod(bulkDraft.bulkMethod ?? "cash");
+      setBulkRef(bulkDraft.bulkRef ?? "");
+      setBulkNotes(bulkDraft.bulkNotes ?? "");
+      setBulkDate(bulkDraft.bulkDate ?? "");
+      setBulkOpen(true);
+      setBulkDraftRestored(true);
+    }
+    // Restore only once after initial receivables load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recLoading]);
 
   const { data: ledgerRows = [], isLoading: ledgerLoading } = useQuery({
     queryKey: ["payments", "ledger"],
@@ -453,9 +613,19 @@ function PaymentsPage() {
     if (farmerFilter === "all" || !selectedFarmer) return null;
     const out = scopedPayments.filter((p) => p.direction === "out");
     const dates = out.map((p) => p.payment_date).sort();
+    const previousTotal = Math.max(0, Number(selectedFarmer.previous_balance ?? 0));
+    const previousPaid = Math.min(previousTotal, Math.max(0, Number(selectedFarmer.previous_balance_paid ?? 0)));
+    const previousPending = Math.max(0, previousTotal - previousPaid);
+
     return {
       name: selectedFarmer.name,
-      purchases: scopedReceivables.reduce((s, r) => s + r.total, 0),
+      purchases: scopedReceivables
+        .filter((r) => r.source !== "previous_balance")
+        .reduce((s, r) => s + r.total, 0),
+      previousBalance: previousTotal,
+      previousBalancePaid: previousPaid,
+      previousBalancePending: previousPending,
+      payable: scopedReceivables.reduce((s, r) => s + r.total, 0),
       paid: scopedReceivables.reduce((s, r) => s + r.paid, 0),
       pending: scopedReceivables.reduce((s, r) => s + r.pending, 0),
       paymentsCount: out.length,
@@ -569,10 +739,33 @@ function PaymentsPage() {
 
 
   const openPay = (r: Receivable) => {
-    setPayTarget(r);
-    setPayAmount(r.pending.toFixed(2));
-    setPayMethod("cash"); setPayRef(""); setPayNotes("");
-    setPayDate("");
+    const draft = readLocalDraft<{
+      targetKey: string;
+      payAmount: string;
+      payMethod: string;
+      payRef: string;
+      payNotes: string;
+      payDate: string;
+    }>(PAYMENTS_PAY_DRAFT_KEY);
+
+    if (draft?.targetKey === rowKey(r)) {
+      setPayTarget(r);
+      setPayAmount(draft.payAmount ?? r.pending.toFixed(2));
+      setPayMethod(draft.payMethod ?? "cash");
+      setPayRef(draft.payRef ?? "");
+      setPayNotes(draft.payNotes ?? "");
+      setPayDate(draft.payDate ?? "");
+      setPayDraftRestored(true);
+    } else {
+      setPayTarget(r);
+      setPayAmount(r.pending.toFixed(2));
+      setPayMethod("cash");
+      setPayRef("");
+      setPayNotes("");
+      setPayDate("");
+      setPayDraftRestored(false);
+    }
+
     setPayOpen(true);
   };
 
@@ -587,7 +780,29 @@ function PaymentsPage() {
       const newPending = Math.max(0, payTarget.total - newPaid);
       const newStatus: PaymentStatus = newPending <= 0 ? "paid" : "partial";
 
-      if (payTarget.source === "sack") {
+      if (payTarget.source === "previous_balance") {
+        if (!payTarget.farmer_id) throw new Error("Previous balance is not linked to a farmer");
+
+        const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
+          .select("previous_balance,previous_balance_paid")
+          .eq("id", payTarget.farmer_id)
+          .single();
+
+        if (farmerError) throw farmerError;
+
+        const previousTotal = Math.max(0, Number(farmerRow?.previous_balance ?? 0));
+        const previousPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? 0));
+        const openingPending = Math.max(0, previousTotal - previousPaid);
+        const openingPayment = Math.min(capped, openingPending);
+
+        const { error: updateFarmerError } = await (supabase.from("farmers") as any)
+          .update({
+            previous_balance_paid: previousPaid + openingPayment,
+          })
+          .eq("id", payTarget.farmer_id);
+
+        if (updateFarmerError) throw updateFarmerError;
+      } else if (payTarget.source === "sack") {
         const insSack = await db.from("sack_payments").insert({
           farmer_id: payTarget.farmer_id,
           payment_date: payDate,
@@ -635,6 +850,8 @@ function PaymentsPage() {
       qc.invalidateQueries({ queryKey: ["sacks"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setPayOpen(false);
+      setPayDraftRestored(false);
+      clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -659,8 +876,35 @@ function PaymentsPage() {
   const openBulkPay = () => {
     if (!bulkSelected.length) { toast.error("Select at least one pending receivable"); return; }
     if (bulkPartyCount > 1) { toast.error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer."); return; }
-    setBulkMethod("cash"); setBulkRef(""); setBulkNotes("");
+
+    const draft = readLocalDraft<{
+      selected: string[];
+      bulkMethod: string;
+      bulkRef: string;
+      bulkNotes: string;
+      bulkDate: string;
+    }>(PAYMENTS_BULK_DRAFT_KEY);
+
+    if (draft?.selected?.length) {
+      const selectedKeys = new Set(draft.selected);
+      const matchesCurrent = bulkSelected.every((r) => selectedKeys.has(rowKey(r)));
+      if (matchesCurrent) {
+        setSelected(new Set(draft.selected));
+        setBulkMethod(draft.bulkMethod ?? "cash");
+        setBulkRef(draft.bulkRef ?? "");
+        setBulkNotes(draft.bulkNotes ?? "");
+        setBulkDate(draft.bulkDate ?? "");
+        setBulkDraftRestored(true);
+        setBulkOpen(true);
+        return;
+      }
+    }
+
+    setBulkMethod("cash");
+    setBulkRef("");
+    setBulkNotes("");
     setBulkDate("");
+    setBulkDraftRestored(false);
     setBulkOpen(true);
   };
 
@@ -672,7 +916,29 @@ function PaymentsPage() {
       for (const r of bulkSelected) {
         const capped = r.pending;
         const newPaid = r.paid + capped;
-        if (r.source === "sack") {
+        if (r.source === "previous_balance") {
+          if (!r.farmer_id) throw new Error("Previous balance is not linked to a farmer");
+
+          const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
+            .select("previous_balance,previous_balance_paid")
+            .eq("id", r.farmer_id)
+            .single();
+
+          if (farmerError) throw farmerError;
+
+          const previousTotal = Math.max(0, Number(farmerRow?.previous_balance ?? 0));
+          const previousPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? 0));
+          const openingPending = Math.max(0, previousTotal - previousPaid);
+          const openingPayment = Math.min(capped, openingPending);
+
+          const { error: updateFarmerError } = await (supabase.from("farmers") as any)
+            .update({
+              previous_balance_paid: previousPaid + openingPayment,
+            })
+            .eq("id", r.farmer_id);
+
+          if (updateFarmerError) throw updateFarmerError;
+        } else if (r.source === "sack") {
           const insSack = await db.from("sack_payments").insert({
             farmer_id: r.farmer_id,
             payment_date: bulkDate,
@@ -722,6 +988,8 @@ function PaymentsPage() {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setBulkOpen(false);
       setSelected(new Set());
+      setBulkDraftRestored(false);
+      clearLocalDraft(PAYMENTS_BULK_DRAFT_KEY);
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -756,6 +1024,8 @@ function PaymentsPage() {
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setLedgerOpen(false);
+      setLedgerDraftRestored(false);
+      clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -769,7 +1039,12 @@ function PaymentsPage() {
     onError: (e: any) => toast.error(e.message),
   });
 
-  const openNewLedger = () => { setLedgerForm({ ...emptyLedger }); setLedgerOpen(true); };
+  const openNewLedger = () => {
+    clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
+    setLedgerDraftRestored(false);
+    setLedgerForm({ ...emptyLedger });
+    setLedgerOpen(true);
+  };
   const openEditLedger = (r: PaymentRow) => {
     setLedgerForm({
       id: r.id, payment_date: r.payment_date, kind: r.kind, direction: r.direction,
@@ -976,12 +1251,12 @@ function PaymentsPage() {
         <Card className="border-brand/30">
           <CardHeader><CardTitle className="text-base">Farmer Summary — {farmerSummary.name}</CardTitle></CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-6 gap-4 text-sm">
-            <Stat label="Total Purchase" value={inr(farmerSummary.purchases)} />
+            <Stat label="Current Purchases" value={inr(farmerSummary.purchases)} />
+            <Stat label="Previous Balance" value={inr(farmerSummary.previousBalance)} tone="text-amber-600 dark:text-amber-400" />
+            <Stat label="Previous Balance Pending" value={inr(farmerSummary.previousBalancePending)} tone="text-orange-600 dark:text-orange-400" />
             <Stat label="Total Paid" value={inr(farmerSummary.paid)} tone="text-emerald-600 dark:text-emerald-400" />
-            <Stat label="Pending Balance" value={inr(farmerSummary.pending)} tone="text-rose-600 dark:text-rose-400" />
+            <Stat label="Total Balance Due" value={inr(farmerSummary.pending)} tone="text-rose-600 dark:text-rose-400" />
             <Stat label="No. of Payments" value={String(farmerSummary.paymentsCount)} />
-            <Stat label="Last Payment" value={farmerSummary.lastPaymentDate ? fmtDate(farmerSummary.lastPaymentDate) : "—"} />
-            <Stat label="Collection Weight" value={`${farmerSummary.weight.toFixed(2)} kg`} />
           </CardContent>
         </Card>
       )}
@@ -1250,7 +1525,19 @@ function PaymentsPage() {
       </Card>
 
       {/* Record Payment Dialog */}
-      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+      <Dialog
+        open={payOpen}
+        onOpenChange={(next) => {
+          if (next) {
+            setPayOpen(true);
+            return;
+          }
+          setPayOpen(false);
+          setPayTarget(null);
+          setPayDraftRestored(false);
+          clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Record Payment</DialogTitle>
@@ -1282,8 +1569,32 @@ function PaymentsPage() {
               <F label="Notes"><Textarea rows={2} value={payNotes} onChange={(e) => setPayNotes(e.target.value)} /></F>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setPayOpen(false)}>Cancel</Button>
+          <DialogFooter className="flex-wrap gap-2">
+            {payDraftRestored && (
+              <Button
+                variant="ghost"
+                type="button"
+                onClick={() => {
+                  clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
+                  setPayDraftRestored(false);
+                  if (payTarget) {
+                    setPayAmount(payTarget.pending.toFixed(2));
+                    setPayMethod("cash");
+                    setPayRef("");
+                    setPayNotes("");
+                    setPayDate("");
+                  }
+                }}
+              >
+                Discard Draft
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => {
+              setPayOpen(false);
+              setPayTarget(null);
+              setPayDraftRestored(false);
+              clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
+            }}>Cancel</Button>
             <Button onClick={() => recordPayment.mutate()} disabled={recordPayment.isPending}>
               <Save className="size-4 mr-1.5" />
               {recordPayment.isPending ? "Saving…" : "Record Payment"}
@@ -1293,10 +1604,24 @@ function PaymentsPage() {
       </Dialog>
 
       {/* Manual Ledger Dialog */}
-      <Dialog open={ledgerOpen} onOpenChange={setLedgerOpen}>
+      <Dialog
+        open={ledgerOpen}
+        onOpenChange={(next) => {
+          if (next) {
+            setLedgerOpen(true);
+            return;
+          }
+          setLedgerOpen(false);
+          setLedgerDraftRestored(false);
+          clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
+        }}
+      >
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>{ledgerForm.id ? "Edit Ledger Entry" : "New Ledger Entry"}</DialogTitle>
+            {ledgerDraftRestored && (
+              <p className="text-xs text-muted-foreground">Draft restored automatically.</p>
+            )}
           </DialogHeader>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <F label="Date"><Input type="date" value={ledgerForm.payment_date} onChange={(e) => setLF("payment_date", e.target.value)} /></F>
@@ -1351,8 +1676,25 @@ function PaymentsPage() {
               <F label="Notes"><Textarea rows={2} value={ledgerForm.notes} onChange={(e) => setLF("notes", e.target.value)} /></F>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setLedgerOpen(false)}>Cancel</Button>
+          <DialogFooter className="flex-wrap gap-2">
+            {ledgerDraftRestored && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
+                  setLedgerDraftRestored(false);
+                  setLedgerForm({ ...emptyLedger });
+                }}
+              >
+                Discard Draft
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => {
+              setLedgerOpen(false);
+              setLedgerDraftRestored(false);
+              clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
+            }}>Cancel</Button>
             <Button onClick={() => saveLedger.mutate()} disabled={saveLedger.isPending}>
               <Save className="size-4 mr-1.5" />
               {saveLedger.isPending ? "Saving…" : ledgerForm.id ? "Update" : "Save"}
@@ -1362,10 +1704,24 @@ function PaymentsPage() {
       </Dialog>
 
       {/* Bulk Record Payment Dialog */}
-      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+      <Dialog
+        open={bulkOpen}
+        onOpenChange={(next) => {
+          if (next) {
+            setBulkOpen(true);
+            return;
+          }
+          setBulkOpen(false);
+          setBulkDraftRestored(false);
+          clearLocalDraft(PAYMENTS_BULK_DRAFT_KEY);
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Record Bulk Payment</DialogTitle>
+            {bulkDraftRestored && (
+              <p className="text-xs text-muted-foreground">Draft restored automatically.</p>
+            )}
             <DialogDescription>
               Mark {bulkSelected.length} receivable{bulkSelected.length === 1 ? "" : "s"} as fully paid ·
               Total {inr(bulkTotalPending)}
@@ -1400,8 +1756,28 @@ function PaymentsPage() {
               <F label="Notes"><Textarea rows={2} value={bulkNotes} onChange={(e) => setBulkNotes(e.target.value)} /></F>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setBulkOpen(false)}>Cancel</Button>
+          <DialogFooter className="flex-wrap gap-2">
+            {bulkDraftRestored && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  clearLocalDraft(PAYMENTS_BULK_DRAFT_KEY);
+                  setBulkDraftRestored(false);
+                  setBulkMethod("cash");
+                  setBulkRef("");
+                  setBulkNotes("");
+                  setBulkDate("");
+                }}
+              >
+                Discard Draft
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => {
+              setBulkOpen(false);
+              setBulkDraftRestored(false);
+              clearLocalDraft(PAYMENTS_BULK_DRAFT_KEY);
+            }}>Cancel</Button>
             <Button onClick={() => recordBulkPayment.mutate()} disabled={recordBulkPayment.isPending}>
               <Save className="size-4 mr-1.5" />
               {recordBulkPayment.isPending ? "Saving…" : `Mark ${bulkSelected.length} as Paid`}

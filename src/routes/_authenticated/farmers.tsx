@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,6 +23,7 @@ import { useAuth } from "@/lib/auth-context";
 export const Route = createFileRoute("/_authenticated/farmers")({
   validateSearch: (search: Record<string, unknown>) => ({
     new: search.new === true || search.new === "true" ? true : undefined,
+    from: search.from === "collection" ? "collection" : undefined,
   }),
   component: FarmersPage,
 });
@@ -42,6 +43,10 @@ type Farmer = {
   notes: string | null;
   default_rate_per_kg: number | null;
   collection_charge: number | null;
+  previous_balance: number | null;
+  previous_balance_paid: number | null;
+  previous_balance_date: string | null;
+  previous_balance_note: string | null;
 };
 
 type FarmRow = { id?: string; name: string; location: string | null; transportation_fee: number | null };
@@ -51,29 +56,72 @@ type FarmerDraft = Partial<Farmer> & { _farms?: FarmRow[] };
 /** Farmers with no explicit farms are treated as a single default farm. */
 export const DEFAULT_TRANSPORT_FEE = 1;
 
+const FARMER_DRAFT_KEY = "routes-farmer-form-draft-v1";
+
 const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
   farm_location: "", address: "", bank_name: "", account_number: "", ifsc_code: "", notes: "",
-  default_rate_per_kg: null, collection_charge: null, _farms: [],
+  default_rate_per_kg: null,
+  collection_charge: null,
+  previous_balance: 0,
+  previous_balance_paid: 0,
+  previous_balance_date: "",
+  previous_balance_note: "",
+  _farms: [],
 };
 
 
 
 function FarmersPage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { canWrite } = useAuth();
   const [search, setSearch] = useState("");
-  const wantsNew = Route.useSearch().new === true;
+  const farmerSearch = Route.useSearch();
+  const wantsNew = farmerSearch.new === true;
+  const openedFromCollection = farmerSearch.from === "collection";
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FarmerDraft | null>(null);
   const [profileFarmer, setProfileFarmer] = useState<Farmer | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
+
+  const readDraft = (): { mode: "new" | "edit"; data: FarmerDraft } | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.localStorage.getItem(FARMER_DRAFT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed?.data || !parsed?.mode) return null;
+      return parsed as { mode: "new" | "edit"; data: FarmerDraft };
+    } catch {
+      window.localStorage.removeItem(FARMER_DRAFT_KEY);
+      return null;
+    }
+  };
+
+  const writeDraft = (mode: "new" | "edit", data: FarmerDraft) => {
+    if (typeof window === "undefined" || !data) return;
+    try {
+      window.localStorage.setItem(
+        FARMER_DRAFT_KEY,
+        JSON.stringify({ mode, data, savedAt: Date.now() }),
+      );
+    } catch {
+      // Ignore storage failures; the form remains usable in memory.
+    }
+  };
+
+  const clearDraft = () => {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(FARMER_DRAFT_KEY);
+  };
 
   const { data: farmers = [], isLoading } = useQuery({
     queryKey: ["farmers"],
     queryFn: async () => {
       const { data, error } = await supabase.from("farmers").select("*").order("name");
       if (error) throw error;
-      return data as Farmer[];
+      return data as unknown as Farmer[];
     },
   });
 
@@ -95,6 +143,18 @@ function FarmersPage() {
           r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0)),
         );
       }
+
+      for (const farmer of farmers) {
+        const previousPending = Math.max(
+          0,
+          Number(farmer.previous_balance ?? 0) -
+          Number(farmer.previous_balance_paid ?? 0),
+        );
+        if (previousPending <= 0) continue;
+        const s = (acc[farmer.id] ??= { weight: 0, earned: 0, pending: 0 });
+        s.pending += previousPending;
+      }
+
       return acc;
     },
   });
@@ -127,13 +187,22 @@ function FarmersPage() {
 
   const exportCsv = () => {
     if (!filtered.length) { toast.error("Nothing to export"); return; }
-    const header = ["Name", "Mobile", "WhatsApp", "Panchayat", "District", "Default Rate/Kg",
-      "Bank", "Account Number", "IFSC", "Total Weight (kg)", "Total Earned", "Pending Balance"];
+    const header = [
+      "Name", "Mobile", "WhatsApp", "Location", "District", "Default Rate/Kg",
+      "Bank", "Account Number", "IFSC", "Previous Balance", "Previous Balance Paid",
+      "Previous Balance Pending", "Total Weight (kg)", "Total Earned", "Pending Balance"
+    ];
     const rows = filtered.map((f) => {
       const s = (stats as any)[f.id];
-      return [f.name, f.mobile, f.whatsapp ?? "", f.panchayat ?? "", f.district ?? "",
+      const previous = Number(f.previous_balance ?? 0);
+      const previousPaid = Number(f.previous_balance_paid ?? 0);
+      const previousPending = Math.max(0, previous - previousPaid);
+      return [
+        f.name, f.mobile, f.whatsapp ?? "", f.panchayat ?? "", f.district ?? "",
         f.default_rate_per_kg ?? "", f.bank_name ?? "", f.account_number ?? "", f.ifsc_code ?? "",
-        Number(s?.weight ?? 0).toFixed(2), Number(s?.earned ?? 0).toFixed(2), Number(s?.pending ?? 0).toFixed(2)];
+        previous.toFixed(2), previousPaid.toFixed(2), previousPending.toFixed(2),
+        Number(s?.weight ?? 0).toFixed(2), Number(s?.earned ?? 0).toFixed(2), Number(s?.pending ?? 0).toFixed(2)
+      ];
     });
     rows.push(["TOTAL", "", "", "", "", "", "", "", "",
       totals.weight.toFixed(2), totals.earned.toFixed(2), totals.pending.toFixed(2)]);
@@ -150,8 +219,33 @@ function FarmersPage() {
 
   const save = useMutation({
     mutationFn: async (payload: FarmerDraft) => {
-      if (payload.default_rate_per_kg == null || Number(payload.default_rate_per_kg) <= 0) {
-        throw new Error("Default Rate per Kg is required");
+      const normalizedName = String(payload.name ?? "").trim().toLowerCase();
+
+    if (!normalizedName) {
+      throw new Error("Farmer Name is required");
+    }
+
+    const { data: duplicateFarmers, error: duplicateCheckError } =
+      await supabase
+        .from("farmers")
+        .select("id, name")
+        .ilike("name", normalizedName);
+
+    if (duplicateCheckError) {
+  throw duplicateCheckError;
+    }
+
+    const hasDuplicateName = (duplicateFarmers ?? []).some(
+      (farmer) => farmer.id !== payload.id
+    );
+
+    if (hasDuplicateName) {
+      throw new Error(
+        `A farmer named "${String(payload.name).trim()}" already exists. Please use a different name.`,
+      );
+    }
+      if (payload.default_rate_per_kg == null || Number(payload.default_rate_per_kg) < 0) {
+        throw new Error("Default Rate per Kg cannot be negative");
       }
       const { _farms = [], ...rest } = payload;
       const clean: any = { ...rest };
@@ -161,6 +255,11 @@ function FarmersPage() {
       });
       clean.default_rate_per_kg = clean.default_rate_per_kg === null ? null : Number(clean.default_rate_per_kg);
       clean.collection_charge = clean.collection_charge === null ? null : Number(clean.collection_charge);
+      clean.previous_balance = clean.previous_balance === null ? 0 : Math.max(0, Number(clean.previous_balance ?? 0));
+      clean.previous_balance_date = clean.previous_balance_date || null;
+      clean.previous_balance_note = clean.previous_balance_note || null;
+      if (clean.id) delete clean.previous_balance_paid;
+      else clean.previous_balance_paid = Math.max(0, Number(clean.previous_balance_paid ?? 0));
 
       let farmerId = clean.id as string | undefined;
       if (farmerId) {
@@ -204,9 +303,23 @@ function FarmersPage() {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setDialogOpen(false);
       setEditing(null);
+      clearDraft();
+
+      // When the farmer was created from Collection Entry,
+      // return the user to the Collection Entry page after saving.
+      if (openedFromCollection) {
+        navigate({ to: "/purchase", replace: true });
+      }
     },
     onError: (e: any) => toast.error(e.message ?? "Save failed"),
   });
+
+  // Persist unsaved form changes so minimizing, refreshing, or switching pages does not lose work.
+  useEffect(() => {
+    if (!dialogOpen || !editing) return;
+    const mode: "new" | "edit" = editing.id ? "edit" : "new";
+    writeDraft(mode, editing);
+  }, [dialogOpen, editing]);
 
   const del = useMutation({
     mutationFn: async (id: string) => {
@@ -222,21 +335,50 @@ function FarmersPage() {
   });
 
 
-  const openNew = () => { setEditing({ ...empty, _farms: [] }); setDialogOpen(true); };
+  const openNew = () => {
+    setEditing({ ...empty, _farms: [] });
+    setDialogOpen(true);
+    setDraftRestored(false);
+  };
 
-  // Opened from the Collection entry page via "Create new farmer".
-  useEffect(() => {
-    if (wantsNew) openNew();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsNew]);
   const openEdit = async (f: Farmer) => {
     setEditing({ ...f, _farms: [] });
     setDialogOpen(true);
-    const { data } = await (supabase.from("farms") as any)
-      .select("id, name, location, transportation_fee").eq("farmer_id", f.id).order("name");
-    setEditing({ ...f, _farms: (data ?? []) as FarmRow[] });
+    setDraftRestored(false);
 
+    const { data } = await (supabase.from("farms") as any)
+      .select("id, name, location, transportation_fee")
+      .eq("farmer_id", f.id)
+      .order("name");
+
+    const editData = { ...f, _farms: (data ?? []) as FarmRow[] };
+
+    // If a draft for this same farmer exists, restore it instead of overwriting it.
+    const draft = readDraft();
+    if (draft?.mode === "edit" && draft.data.id === f.id) {
+      setEditing(draft.data);
+      setDraftRestored(true);
+    } else {
+      setEditing(editData);
+    }
   };
+
+  // Restore an unsaved farmer draft after refresh/tab switch/minimize.
+  useEffect(() => {
+    const draft = readDraft();
+
+    if (draft?.data) {
+      setEditing(draft.data);
+      setDialogOpen(true);
+      setDraftRestored(true);
+      return;
+    }
+
+    if (wantsNew) {
+      openNew();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsNew]);
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -248,9 +390,25 @@ function FarmersPage() {
         <div className="flex items-center gap-2">
         <Button variant="outline" onClick={exportCsv}><Download className="size-4 mr-1" />Export CSV</Button>
         {canWrite && (
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <Dialog
+            open={dialogOpen}
+            onOpenChange={(open) => {
+              setDialogOpen(open);
+              if (!open) {
+                clearDraft();
+                setEditing(null);
+              }
+            }}
+          >
             <DialogTrigger asChild>
-              <Button onClick={openNew}><Plus className="size-4 mr-1" />Add Farmer</Button>
+              <Button
+                onClick={() => {
+                  clearDraft();
+                  openNew();
+                }}
+              >
+                <Plus className="size-4 mr-1" />Add Farmer
+              </Button>
             </DialogTrigger>
             <FarmerFormDialog
               existing={farmers}
@@ -258,6 +416,7 @@ function FarmersPage() {
               onChange={setEditing}
               onSubmit={() => editing && save.mutate(editing)}
               busy={save.isPending}
+              draftRestored={draftRestored}
             />
           </Dialog>
         )}
@@ -268,7 +427,7 @@ function FarmersPage() {
         <CardContent className="p-4">
           <div className="relative max-w-md">
             <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input placeholder="Search by name, phone, or district..." className="pl-9"
+            <Input placeholder="Search by name, phone, location, or district..." className="pl-9"
               value={search} onChange={(e) => setSearch(e.target.value)} />
 
           </div>
@@ -286,16 +445,17 @@ function FarmersPage() {
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">District</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Weight</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Previous Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Pending Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading && (
-                <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
               )}
               {!isLoading && filtered.length === 0 && (
-                <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
+                <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
               )}
               {filtered.map((f) => (
                 <tr key={f.id} className="hover:bg-muted/30">
@@ -305,6 +465,7 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-muted-foreground">{f.district ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg((stats as any)[f.id]?.weight ?? 0)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr(Math.max(0, Number(f.previous_balance ?? 0) - Number(f.previous_balance_paid ?? 0)))}</td>
                   <td className="px-4 py-3 text-right tabular-nums font-medium text-rose-600 dark:text-rose-400">{inr((stats as any)[f.id]?.pending ?? 0)}</td>
 
                   <td className="px-4 py-3">
@@ -341,6 +502,9 @@ function FarmersPage() {
                   <td className="px-4 py-3" colSpan={4}>Total ({filtered.length} farmers)</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {inr(filtered.reduce((sum, f) => sum + Math.max(0, Number(f.previous_balance ?? 0) - Number(f.previous_balance_paid ?? 0)), 0))}
+                  </td>
                   <td className="px-4 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
                   <td className="px-4 py-3" />
                 </tr>
@@ -414,9 +578,17 @@ function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
         <div className="text-sm text-muted-foreground grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-1">
           <div><span className="text-foreground font-medium">Mobile:</span> {farmer.mobile}</div>
           {farmer.whatsapp && <div><span className="text-foreground font-medium">WhatsApp:</span> {farmer.whatsapp}</div>}
-          {farmer.panchayat && <div><span className="text-foreground font-medium">Panchayat:</span> {farmer.panchayat}</div>}
+          {farmer.panchayat && <div><span className="text-foreground font-medium">Location:</span> {farmer.panchayat}</div>}
           {farmer.district && <div><span className="text-foreground font-medium">District:</span> {farmer.district}</div>}
           {farmer.farm_location && <div className="col-span-2"><span className="text-foreground font-medium">Farm Location:</span> {farmer.farm_location}</div>}
+          {Number(farmer.previous_balance ?? 0) > 0 && (
+            <div><span className="text-foreground font-medium">Previous Balance:</span>{" "}
+              {inr(Math.max(0, Number(farmer.previous_balance ?? 0) - Number(farmer.previous_balance_paid ?? 0)))}
+            </div>
+          )}
+          {farmer.previous_balance_date && (
+            <div><span className="text-foreground font-medium">Balance Date:</span> {fmtDate(farmer.previous_balance_date)}</div>
+          )}
         </div>
 
         {isLoading ? (
@@ -554,13 +726,14 @@ function FarmerNameField({
 }
 
 function FarmerFormDialog({
-  value, onChange, onSubmit, busy, existing = [],
+  value, onChange, onSubmit, busy, existing = [], draftRestored = false,
 }: {
   existing?: Farmer[];
   value: FarmerDraft;
   onChange: (v: FarmerDraft) => void;
   onSubmit: () => void;
   busy: boolean;
+  draftRestored?: boolean;
 }) {
   const set = (k: keyof Farmer, v: string) => onChange({ ...value, [k]: v });
   const farms = value._farms ?? [];
@@ -571,14 +744,29 @@ function FarmerFormDialog({
     <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{value.id ? "Edit Farmer" : "Add Farmer"}</DialogTitle>
+        {draftRestored && (
+          <p className="text-xs text-muted-foreground">
+            Draft restored automatically.
+          </p>
+        )}
       </DialogHeader>
       <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <FarmerNameField value={v("name")} onChange={(x) => set("name", x)} existing={existing} currentId={value.id} />
           <FarmerField label="Mobile" name="mobile" required value={v("mobile")} onChange={(x) => set("mobile", x)} />
           <FarmerField label="WhatsApp Number" name="whatsapp" value={v("whatsapp")} onChange={(x) => set("whatsapp", x)} />
-          <FarmerField label="Panchayat" name="panchayat" value={v("panchayat")} onChange={(x) => set("panchayat", x)} />
-          <FarmerField label="District" name="district" value={v("district")} onChange={(x) => set("district", x)} />
+          <FarmerField
+            label="Location"
+            name="panchayat"
+            value={v("panchayat")}
+            onChange={(x) => set("panchayat", x)}
+          />
+          <FarmerField
+            label="District"
+            name="district"
+            value={v("district")}
+            onChange={(x) => set("district", x)}
+          />
         </div>
         <div className="space-y-1.5">
           <Label>Address</Label>
@@ -592,12 +780,45 @@ function FarmerFormDialog({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label>Default Rate per Kg (₹)<span className="text-destructive"> *</span></Label>
-            <Input type="number" step="0.01" min="0" required value={value.default_rate_per_kg ?? ""}
-              aria-invalid={value.default_rate_per_kg == null || Number(value.default_rate_per_kg) <= 0}
-              className={value.default_rate_per_kg == null || Number(value.default_rate_per_kg) <= 0 ? "border-destructive" : ""}
+            <Input type="number" step="0.01" min="0" required value={value.default_rate_per_kg ?? 0}
+              aria-invalid={value.default_rate_per_kg == null || Number(value.default_rate_per_kg) < 0}
+              className={value.default_rate_per_kg == null || Number(value.default_rate_per_kg) < 0 ? "border-destructive" : ""}
               onChange={(e) => onChange({ ...value, default_rate_per_kg: e.target.value === "" ? null : Number(e.target.value) })} />
             <p className="text-[11px] text-muted-foreground">Required. Auto-fills the rate in Collection Entry.</p>
           </div>
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+          <div>
+            <Label>Previous Balance</Label>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Carry forward the farmer's old balance. It will appear in Payments, Dashboard, statements and reminders.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
+            <div className="space-y-1.5">
+              <Label>Previous Balance (₹)</Label>
+              <Input type="number" step="0.01" min="0"
+                value={value.previous_balance ?? ""}
+                onChange={(e) => onChange({ ...value, previous_balance: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Balance Date</Label>
+              <Input type="date" value={value.previous_balance_date ?? ""}
+                onChange={(e) => set("previous_balance_date", e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Balance Note</Label>
+              <Input value={value.previous_balance_note ?? ""}
+                onChange={(e) => set("previous_balance_note", e.target.value)}
+                placeholder="Old register / opening balance" />
+            </div>
+          </div>
+          {Number(value.previous_balance_paid ?? 0) > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Already paid against previous balance: {inr(Number(value.previous_balance_paid ?? 0))}
+            </p>
+          )}
         </div>
 
         <div className="space-y-2 rounded-xl border border-border/60 p-3">
@@ -639,8 +860,28 @@ function FarmerFormDialog({
           <Label>Notes</Label>
           <Textarea rows={2} value={value.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />
         </div>
-        <DialogFooter>
-          <Button type="submit" disabled={busy}>{busy ? "Saving..." : "Save Farmer"}</Button>
+        <DialogFooter className="gap-2">
+          {draftRestored && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  window.localStorage.removeItem(FARMER_DRAFT_KEY);
+                }
+                if (value.id) {
+                  onChange({ ...value, _farms: value._farms ?? [] });
+                } else {
+                  onChange({ ...empty, _farms: [] });
+                }
+              }}
+            >
+              Discard Draft
+            </Button>
+          )}
+          <Button type="submit" disabled={busy}>
+            {busy ? "Saving..." : "Save Farmer"}
+          </Button>
         </DialogFooter>
       </form>
     </DialogContent>
