@@ -372,7 +372,7 @@ function DryingPage() {
               <tr>
                 <H>Order #</H><H>Date</H>
                 <H sticky stickyLeft="0px" stickyWidth="220px">Farmer</H>
-                <H right sticky stickyLeft="220px" stickyWidth="110px">Raw Qty</H>
+                <H right>Raw Qty</H>
                 <H right>Bags (Raw)</H><H>Dryer No. (Editable)</H>
                 <H>Drying</H><H>Polishing</H>
                 <H right>Dry Qty</H><H right>Bags (Dry)</H><H right>Ratio</H>
@@ -416,9 +416,7 @@ function DryingPage() {
                         <div className="truncate text-[11px] font-normal text-muted-foreground">{r.farm_name_snapshot ?? r.farm?.name}</div>
                       )}
                     </td>
-                    <td
-                      className="sticky left-[200px] sm:left-[220px] z-20 w-[100px] min-w-[100px] max-w-[100px] sm:w-[110px] sm:min-w-[110px] sm:max-w-[110px] px-3 py-3 text-right tabular-nums bg-card backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
-                    >
+                    <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                       {r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
