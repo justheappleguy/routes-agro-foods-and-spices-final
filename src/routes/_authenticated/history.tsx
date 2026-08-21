@@ -483,8 +483,26 @@ function HistoryPage() {
   }, [data?.rows]);
 
 
-  const H = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
-    <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>
+  const H = ({
+    children,
+    right,
+    sticky = false,
+  }: {
+    children: React.ReactNode;
+    right?: boolean;
+    sticky?: boolean;
+  }) => (
+    <th
+      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${
+        right ? "text-right" : ""
+      } ${
+        sticky
+          ? "sticky left-0 z-30 bg-card/95 backdrop-blur-md shadow-[2px_0_8px_rgba(0,0,0,0.08)]"
+          : ""
+      }`}
+    >
+      {children}
+    </th>
   );
 
   return (
@@ -586,7 +604,7 @@ function HistoryPage() {
 
       <Card>
         <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[1800px] text-sm">
             <thead className="bg-muted/40 text-left sticky top-0 z-10">
               <tr>
                 <th className="px-3 py-3 w-10">
@@ -594,7 +612,7 @@ function HistoryPage() {
                 </th>
                 <H>Order #</H>
                 <H>Date</H>
-                <H>Farmer</H>
+                <H sticky>Farmer</H>
                 <H>Farm</H>
                 <H>Mobile</H>
                 <H right>Raw Qty</H>
@@ -639,7 +657,13 @@ function HistoryPage() {
                         <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>
                       )}
                     </td>
-                    <td className="px-3 py-3 font-medium">{r.farmer?.name ?? "—"}</td>
+                    <td
+                      className={`sticky left-0 z-20 px-3 py-3 font-medium bg-card/95 backdrop-blur-md shadow-[2px_0_8px_rgba(0,0,0,0.08)] ${
+                        selected.has(r.id) ? "bg-brand/10" : ""
+                      }`}
+                    >
+                      {r.farmer?.name ?? "—"}
+                    </td>
                     <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>

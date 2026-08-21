@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Search, Save, MessageCircle, Check, Plus, Pencil, Trash2, Users, ArrowLeft, Sparkles, Eye } from "lucide-react";
 import { StatusBadge, computeCollectionStatus, dispatchDatesLabel } from "@/lib/order-status";
-import { ConfirmSave } from "@/components/ui/confirm-save";
 import { toast } from "sonner";
 import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
@@ -38,6 +37,7 @@ type Farmer = {
   mobile: string;
   whatsapp: string | null;
   district: string | null;
+  default_rate_per_kg?: number | null;
 };
 
 const num = (v: string | number | undefined) => {
@@ -75,6 +75,17 @@ function PurchaseEntryPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
   const [viewing, setViewing] = useState<any | null>(null);
+
+  // Transportation confirmation before saving
+  const [transportDialogOpen, setTransportDialogOpen] = useState(false);
+  const [transportChoice, setTransportChoice] = useState<"yes" | "no">("no");
+  const [transportRateDraft, setTransportRateDraft] = useState(
+    String(DEFAULT_TRANSPORT_RATE),
+  );
+  const [pendingSaveAction, setPendingSaveAction] = useState<
+    "save" | "send" | "preview" | null
+  >(null);
+  const [transportApplyToken, setTransportApplyToken] = useState(0);
 
   const { data: farmers = [], isLoading: farmersLoading } = useQuery({
     queryKey: ["farmers", "all"],
@@ -308,6 +319,11 @@ function PurchaseEntryPage() {
     setFarmerSearch("");
     setEditingId(null);
     setForm({ ...emptyForm, purchase_date: todayIso() });
+    setTransportDialogOpen(false);
+    setTransportChoice("no");
+    setTransportRateDraft(String(DEFAULT_TRANSPORT_RATE));
+    setPendingSaveAction(null);
+    setTransportApplyToken(0);
   };
 
   const openNew = () => {
@@ -368,16 +384,73 @@ function PurchaseEntryPage() {
   const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((s) => ({ ...s, [k]: v }));
 
-  const proceedToDetails = () => {
-    if (!farmer) { toast.error("Select a farmer to continue"); return; }
-    const f = farmers.find((x) => x.id === farmer.id) as any;
-    if (f && !editingId) {
+  const requestSaveWithTransport = (
+    action: "save" | "send" | "preview",
+  ) => {
+    if (save.isPending) return;
+
+    setPendingSaveAction(action);
+    setTransportChoice(form.used_transportation === "yes" ? "yes" : "no");
+    setTransportRateDraft(
+      form.transport_rate ||
+        selectedFarm?.transportation_fee?.toString() ||
+        String(DEFAULT_TRANSPORT_RATE),
+    );
+    setTransportDialogOpen(true);
+  };
+
+  const confirmTransportation = () => {
+    const chosenRate =
+      transportChoice === "yes"
+        ? transportRateDraft || String(DEFAULT_TRANSPORT_RATE)
+        : String(DEFAULT_TRANSPORT_RATE);
+
+    setForm((s) => ({
+      ...s,
+      used_transportation: transportChoice,
+      transport_rate: chosenRate,
+    }));
+
+    setTransportDialogOpen(false);
+    setTransportApplyToken((value) => value + 1);
+  };
+
+  useEffect(() => {
+    if (!transportApplyToken || !pendingSaveAction) return;
+
+    const action = pendingSaveAction;
+
+    setPendingSaveAction(null);
+    setTransportApplyToken(0);
+
+    if (action === "save") {
+      save.mutate();
+    } else if (action === "send") {
+      saveAndSend();
+    } else {
+      persistAndSend(false);
+    }
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transportApplyToken]);
+
+  const selectFarmerAndOpenDetails = (selectedFarmer: Farmer) => {
+    setFarmer(selectedFarmer);
+
+    // Preserve the existing default-rate and transportation-rate behavior
+    // that was previously applied when pressing the Continue button.
+    if (!editingId) {
       setForm((s) => ({
         ...s,
-        rate: s.rate || (f.default_rate_per_kg != null ? String(f.default_rate_per_kg) : ""),
+        rate: s.rate || (
+          (selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg != null
+            ? String((selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg)
+            : ""
+        ),
         transport_rate: s.transport_rate || String(DEFAULT_TRANSPORT_RATE),
       }));
     }
+
     setStep("details");
   };
 
@@ -614,7 +687,7 @@ function PurchaseEntryPage() {
                       <button
                         key={f.id}
                         type="button"
-                        onClick={() => setFarmer(f)}
+                        onClick={() => selectFarmerAndOpenDetails(f)}
                         className={cn(
                           "w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-muted/50 transition-colors",
                           selected && "bg-brand/10 hover:bg-brand/15",
@@ -640,9 +713,6 @@ function PurchaseEntryPage() {
 
               <DialogFooter className="pt-2">
                 <Button variant="outline" className="rounded-2xl" onClick={closeAndReset}>Cancel</Button>
-                <Button className="rounded-2xl" onClick={proceedToDetails} disabled={!farmer}>
-                  Continue
-                </Button>
               </DialogFooter>
             </div>
           ) : (
@@ -677,13 +747,13 @@ function PurchaseEntryPage() {
                     <Input className="h-11 rounded-xl" type="date" max={todayIso()} value={form.purchase_date} onChange={(e) => setF("purchase_date", e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>No. of Bags</Label>
-                    <Input className="h-11 rounded-xl" type="number" min="0" value={form.bags} onChange={(e) => setF("bags", e.target.value)} />
-                  </div>
-                  <div className="space-y-1.5">
                     <Label>Raw Quantity (kg)</Label>
                     <Input className="h-11 rounded-xl tabular-nums text-base" type="number" step="0.01" inputMode="decimal"
                       value={form.raw_qty_kg} onChange={(e) => setF("raw_qty_kg", e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>No. of Bags</Label>
+                    <Input className="h-11 rounded-xl" type="number" min="0" value={form.bags} onChange={(e) => setF("bags", e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Rate per Kg (₹)</Label>
@@ -716,36 +786,6 @@ function PurchaseEntryPage() {
                       <Input className="h-11 rounded-xl bg-muted/40" readOnly value="Default farm" />
                     </div>
                   )}
-                  <div className="space-y-1.5">
-                    <Label>Used Transportation</Label>
-                    <Select value={form.used_transportation} onValueChange={(v) => setF("used_transportation", v)}>
-                      <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="no">No</SelectItem>
-                        <SelectItem value="yes">Yes</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Transportation Rate (₹ / kg)</Label>
-                    <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"
-                      disabled={form.used_transportation !== "yes"}
-                      value={form.used_transportation === "yes" ? form.transport_rate : ""}
-                      onChange={(e) => setF("transport_rate", e.target.value)}
-                      placeholder={form.used_transportation === "yes" ? "Auto-loaded from farm" : "Transportation = No"} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Transportation Charge (₹)</Label>
-                    <Input className="h-11 rounded-xl tabular-nums bg-muted/40" readOnly
-                      value={form.used_transportation === "yes" ? calc.transport.toFixed(2) : ""}
-                      placeholder="Raw Qty × Rate" />
-                    {form.used_transportation === "yes" && (
-                      <p className="text-[11px] text-muted-foreground tabular-nums">
-                        {kg(num(form.raw_qty_kg))} × {inr(calc.transportRate)}/kg = {inr(calc.transport)}
-                      </p>
-                    )}
-                  </div>
-
                   <div className="space-y-1.5">
                     <Label>Additional Charges (₹)</Label>
                     <Input className="h-11 rounded-xl tabular-nums" type="number" step="0.01" min="0"
@@ -807,39 +847,176 @@ function PurchaseEntryPage() {
                 {(() => {
                   const farmMissing = farms.length > 1 && !form.farm_id;
                   const disabled = save.isPending || farmMissing;
+
                   return (
                     <>
-                      <ConfirmSave
+                      <Button
+                        type="button"
                         variant="ghost"
                         disabled={disabled}
-                        onConfirm={() => persistAndSend(false)}
-                        title="Save entry and preview on WhatsApp?"
-                        description="The entry is saved (or updated) first so the preview shows the real order number. Repeating this never creates a duplicate."
-                        trigger={<><Eye className="size-4 mr-2" />Save & Preview WhatsApp</>}
-                      />
-                      <ConfirmSave
+                        onClick={() => requestSaveWithTransport("preview")}
+                      >
+                        <Eye className="size-4 mr-2" />
+                        Save & Preview WhatsApp
+                      </Button>
+
+                      <Button
+                        type="button"
                         variant="outline"
                         disabled={disabled}
-                        onConfirm={saveAndSend}
-                        title={editingId ? "Update collection & send WhatsApp?" : "Save collection & send WhatsApp?"}
-                        description="Please confirm the details are correct. This will write the record and open WhatsApp."
-                        trigger={<><MessageCircle className="size-4 mr-2" />{editingId ? "Update & Send" : "Save & Send"}</>}
-                      />
-                      <ConfirmSave
+                        onClick={() => requestSaveWithTransport("send")}
+                      >
+                        <MessageCircle className="size-4 mr-2" />
+                        {editingId ? "Update & Send" : "Save & Send"}
+                      </Button>
+
+                      <Button
+                        type="button"
                         disabled={disabled}
-                        onConfirm={async () => {
-                          try { await save.mutateAsync(); closeAndReset(); } catch { /* handled */ }
-                        }}
-                        title={editingId ? "Update this collection?" : "Save this collection?"}
-                        description="Please review the entry before saving. This will write the record to the database."
-                        trigger={<><Save className="size-4 mr-2" />{save.isPending ? "Saving..." : editingId ? "Update Collection" : "Save Collection"}</>}
-                      />
+                        onClick={() => requestSaveWithTransport("save")}
+                      >
+                        <Save className="size-4 mr-2" />
+                        {save.isPending
+                          ? "Saving..."
+                          : editingId
+                            ? "Update Collection"
+                            : "Save Collection"}
+                      </Button>
                     </>
                   );
                 })()}
               </DialogFooter>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Transportation confirmation before saving */}
+      <Dialog
+        open={transportDialogOpen}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) {
+            setTransportDialogOpen(true);
+            return;
+          }
+          setTransportDialogOpen(false);
+          setPendingSaveAction(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-3xl border-border/60 bg-card/95 backdrop-blur-xl">
+          <DialogHeader>
+            <DialogTitle className="text-xl tracking-tight">
+              Transportation
+            </DialogTitle>
+            <DialogDescription>
+              Was transportation used for this collection?
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-5 py-2">
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setTransportChoice("no")}
+                className={cn(
+                  "rounded-2xl border p-4 text-left transition-all",
+                  transportChoice === "no"
+                    ? "border-border bg-muted shadow-sm"
+                    : "border-border/60 bg-background hover:bg-muted/50",
+                )}
+              >
+                <div className="text-base font-semibold">No</div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  No transportation charge
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTransportChoice("yes")}
+                className={cn(
+                  "rounded-2xl border p-4 text-left transition-all",
+                  transportChoice === "yes"
+                    ? "border-brand bg-brand/10 text-brand shadow-sm"
+                    : "border-border/60 bg-background hover:bg-brand/5",
+                )}
+              >
+                <div className="text-base font-semibold">Yes</div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  Apply transportation charge
+                </div>
+              </button>
+            </div>
+
+            {transportChoice === "yes" ? (
+              <div className="space-y-4 rounded-2xl border border-brand/20 bg-brand/5 p-4">
+                <div className="space-y-1.5">
+                  <Label>Transportation Rate (₹ / kg)</Label>
+                  <Input
+                    className="h-11 rounded-xl tabular-nums text-base"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    inputMode="decimal"
+                    value={transportRateDraft}
+                    onChange={(e) => setTransportRateDraft(e.target.value)}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Default rate is loaded from the selected farm when available.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-brand/20 bg-card/80 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">
+                      Raw Quantity
+                    </span>
+                    <span className="font-medium tabular-nums">
+                      {kg(num(form.raw_qty_kg))}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">
+                      Transportation Charge
+                    </span>
+                    <span className="font-semibold text-brand tabular-nums">
+                      {inr(num(form.raw_qty_kg) * num(transportRateDraft))}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-border/60 bg-muted/30 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm text-muted-foreground">
+                    Transportation Charge
+                  </span>
+                  <span className="font-semibold tabular-nums">
+                    ₹0.00
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setTransportDialogOpen(false);
+                setPendingSaveAction(null);
+              }}
+            >
+              Cancel
+            </Button>
+
+            <Button type="button" onClick={confirmTransportation} className="rounded-xl">
+              <Save className="size-4 mr-1.5" />
+              Confirm & Save
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
