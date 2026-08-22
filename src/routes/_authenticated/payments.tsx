@@ -107,7 +107,6 @@ const emptyLedger = {
   kind: "other" as "collection" | "sorting" | "other",
   direction: "in" as "in" | "out",
   farmer_id: "" as string,
-  party_name: "",
   amount: "",
   method: "cash",
   reference_no: "",
@@ -997,14 +996,16 @@ function PaymentsPage() {
   const saveLedger = useMutation({
     mutationFn: async () => {
       const amt = Number(ledgerForm.amount || 0);
+      if (!ledgerForm.farmer_id) throw new Error("Select a farmer");
       if (!amt) throw new Error("Amount is required");
       if (!ledgerForm.payment_date) throw new Error("Select the date");
       const payload = {
         payment_date: ledgerForm.payment_date,
         kind: ledgerForm.kind,
         direction: ledgerForm.direction,
-        farmer_id: ledgerForm.farmer_id || null,
-        party_name: ledgerForm.party_name || null,
+        farmer_id: ledgerForm.farmer_id,
+        // Ledger entries are now farmer-only. Keep the DB column null for new entries.
+        party_name: null,
         amount: amt,
         method: ledgerForm.method || null,
         reference_no: ledgerForm.reference_no || null,
@@ -1048,7 +1049,7 @@ function PaymentsPage() {
   const openEditLedger = (r: PaymentRow) => {
     setLedgerForm({
       id: r.id, payment_date: r.payment_date, kind: r.kind, direction: r.direction,
-      farmer_id: r.farmer_id ?? "", party_name: r.party_name ?? "",
+      farmer_id: r.farmer_id ?? "",
       amount: r.amount.toString(), method: r.method ?? "cash",
       reference_no: r.reference_no ?? "", notes: r.notes ?? "",
     });
@@ -1644,17 +1645,20 @@ function PaymentsPage() {
                 </SelectContent>
               </Select>
             </F>
-            <F label="Farmer (optional)">
-              <Select value={ledgerForm.farmer_id || "__none__"} onValueChange={(v) => setLF("farmer_id", v === "__none__" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder="Select farmer…" /></SelectTrigger>
+            <F label="Farmer" required>
+              <Select
+                value={ledgerForm.farmer_id}
+                onValueChange={(v) => setLF("farmer_id", v)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select farmer…" />
+                </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__none__">— None —</SelectItem>
-                  {farmers.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
+                  {farmers.map((f) => (
+                    <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-            </F>
-            <F label="Party Name (if not a farmer)">
-              <Input value={ledgerForm.party_name} onChange={(e) => setLF("party_name", e.target.value)} />
             </F>
             <F label="Amount (₹)" required>
               <Input type="number" step="0.01" className="tabular-nums" value={ledgerForm.amount} onChange={(e) => setLF("amount", e.target.value)} />

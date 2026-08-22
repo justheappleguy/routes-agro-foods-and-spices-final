@@ -197,6 +197,8 @@ function PurchaseEntryPage() {
       if (!form.purchase_date) throw new Error("Select the collection date");
       const qty = num(form.raw_qty_kg);
       if (!qty) throw new Error("Enter Raw Quantity");
+      const bags = Number(form.bags);
+      if (!Number.isFinite(bags) || bags < 0) throw new Error("Enter a valid No. of Bags");
       if (multiFarm && !form.farm_id) throw new Error("Select the farm for this collection");
       if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) {
         throw new Error("Please enter remarks for the additional charges.");
@@ -213,7 +215,7 @@ function PurchaseEntryPage() {
         // Snapshot so history stays accurate if the farm is renamed later.
         farm_name_snapshot: multiFarm ? (selectedFarm?.name ?? null) : null,
         product_id: null,
-        bags: form.bags ? Math.round(Number(form.bags)) : null,
+        bags: Math.round(bags),
         gross_weight: qty,
         net_weight: qty,
         rate: num(form.rate),
@@ -764,7 +766,7 @@ function PurchaseEntryPage() {
                       value={form.raw_qty_kg} onChange={(e) => setF("raw_qty_kg", e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>No. of Bags</Label>
+                    <Label>No. of Bags<span className="text-destructive"> *</span></Label>
                     <Input className="h-11 rounded-xl" type="number" min="0" value={form.bags} onChange={(e) => setF("bags", e.target.value)} />
                   </div>
                   <div className="space-y-1.5">

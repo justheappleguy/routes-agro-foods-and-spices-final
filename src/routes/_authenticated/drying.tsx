@@ -262,8 +262,8 @@ function DryingPage() {
         polishing_date: form.polishing_date || null,
         polishing_time: form.polishing_time || null,
         dry_qty_kg: form.dry_qty_kg ? Number(form.dry_qty_kg) : null,
-        dry_sacks_count: form.dry_sacks_count ? Number(form.dry_sacks_count) : null,
-        total_sacks_used: form.dry_sacks_count ? Number(form.dry_sacks_count) : null,
+        dry_sacks_count: form.dry_sacks_count === "" ? null : Number(form.dry_sacks_count),
+        total_sacks_used: form.dry_sacks_count === "" ? null : Number(form.dry_sacks_count),
         drying_ratio: dryingRatio,
         collection_status: "process_completed",
       };
@@ -361,18 +361,14 @@ function DryingPage() {
           className="max-w-xs" />
       </div>
 
-      <Card className="overflow-hidden">
-        <CardContent className="p-0">
-          <div
-            className="w-full overflow-x-auto overscroll-x-contain"
-            style={{ WebkitOverflowScrolling: "touch" }}
-          >
-            <table className="w-max min-w-[1500px] text-sm border-collapse">
+      <Card>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full min-w-[1500px] text-sm">
             <thead className="bg-muted/40 text-left">
               <tr>
                 <H>Order #</H><H>Date</H>
                 <H sticky stickyLeft="0px" stickyWidth="220px">Farmer</H>
-                <H right>Raw Qty</H>
+                <H right sticky stickyLeft="220px" stickyWidth="110px">Raw Qty</H>
                 <H right>Bags (Raw)</H><H>Dryer No. (Editable)</H>
                 <H>Drying</H><H>Polishing</H>
                 <H right>Dry Qty</H><H right>Bags (Dry)</H><H right>Ratio</H>
@@ -409,14 +405,18 @@ function DryingPage() {
                       {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                     </td>
                     <td
-                      className="sticky left-0 z-20 w-[200px] min-w-[200px] max-w-[200px] sm:w-[220px] sm:min-w-[220px] sm:max-w-[220px] px-3 py-3 font-medium bg-card backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.08)]"
+                      className="sticky z-20 w-[220px] min-w-[220px] max-w-[220px] px-3 py-3 font-medium bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.08)]"
+                      style={{ left: "0px" }}
                     >
-                      <div className="truncate">{r.farmer?.name ?? "—"}</div>
+                      <div>{r.farmer?.name ?? "—"}</div>
                       {(r.farm_name_snapshot ?? r.farm?.name) && (
-                        <div className="truncate text-[11px] font-normal text-muted-foreground">{r.farm_name_snapshot ?? r.farm?.name}</div>
+                        <div className="text-[11px] font-normal text-muted-foreground">{r.farm_name_snapshot ?? r.farm?.name}</div>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
+                    <td
+                      className="sticky z-20 w-[110px] min-w-[110px] max-w-[110px] px-3 py-3 text-right tabular-nums bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
+                      style={{ left: "220px" }}
+                    >
                       {r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
@@ -485,8 +485,7 @@ function DryingPage() {
                 );
               })}
             </tbody>
-            </table>
-          </div>
+          </table>
         </CardContent>
       </Card>
 
@@ -607,7 +606,7 @@ function DryingPage() {
                 raw_qty_kg: Number(form.raw_qty_kg || 0).toFixed(2),
                 dry_qty_kg: Number(form.dry_qty_kg || 0).toFixed(2),
                 ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
-                bags: form.dry_sacks_count || form.sacks_count || null,
+                bags: form.dry_sacks_count !== "" ? form.dry_sacks_count : (form.sacks_count !== "" ? form.sacks_count : null),
                 receiving_date: editing ? fmtDate(editing.purchase_date) : null,
               });
               window.alert(msg);
@@ -629,7 +628,7 @@ function DryingPage() {
                     raw_qty_kg: Number(form.raw_qty_kg || 0).toFixed(2),
                     dry_qty_kg: Number(form.dry_qty_kg || 0).toFixed(2),
                     ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
-                    bags: form.dry_sacks_count || form.sacks_count || null,
+                    bags: form.dry_sacks_count !== "" ? form.dry_sacks_count : (form.sacks_count !== "" ? form.sacks_count : null),
                     receiving_date: editing ? fmtDate(editing.purchase_date) : null,
                   });
                   openWhatsApp(phone, msg);
