@@ -904,11 +904,72 @@ function HistoryPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="max-h-40 overflow-y-auto rounded-lg border border-border divide-y divide-border text-xs">
+            {/* Farmer summary — bulk dispatch is restricted to one farmer */}
+            <div className="rounded-xl border border-border bg-muted/30 px-4 py-3">
+              <div className="text-[10px] uppercase tracking-wide font-semibold text-muted-foreground">
+                Farmer
+              </div>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-base font-semibold">
+                  {dispatchableSelected[0]?.farmer?.name ?? "—"}
+                </div>
+
+                <div className="flex items-center gap-3 text-xs tabular-nums">
+                  <div>
+                    <span className="text-muted-foreground">Total Raw: </span>
+                    <span className="font-semibold">
+                      {dispatchableSelected
+                        .reduce((sum, r) => sum + Number(r.raw_qty_kg ?? 0), 0)
+                        .toFixed(2)} kg
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-muted-foreground">Total Dry: </span>
+                    <span className="font-semibold">
+                      {dispatchableSelected
+                        .reduce((sum, r) => sum + Number(r.dry_qty_kg ?? 0), 0)
+                        .toFixed(2)} kg
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Selected orders with raw and dry quantities */}
+            <div className="max-h-48 overflow-y-auto rounded-xl border border-border divide-y divide-border">
               {dispatchableSelected.map((r) => (
-                <div key={r.id} className="px-3 py-2 flex items-center justify-between gap-2">
-                  <span className="font-mono">{r.order_no ?? r.receipt_no ?? "—"}</span>
-                  <span className="text-muted-foreground truncate">{r.farmer?.name ?? "—"}</span>
+                <div key={r.id} className="px-4 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-xs font-medium">
+                      {r.order_no ?? r.receipt_no ?? "—"}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {fmtDate(r.purchase_date)}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div className="rounded-lg bg-muted/40 px-3 py-2">
+                      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                        Raw Qty
+                      </div>
+                      <div className="mt-0.5 text-sm font-semibold tabular-nums">
+                        {Number(r.raw_qty_kg ?? 0).toFixed(2)} kg
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-muted/40 px-3 py-2">
+                      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                        Dry Qty
+                      </div>
+                      <div className="mt-0.5 text-sm font-semibold tabular-nums">
+                        {r.dry_qty_kg != null
+                          ? `${Number(r.dry_qty_kg).toFixed(2)} kg`
+                          : "—"}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>

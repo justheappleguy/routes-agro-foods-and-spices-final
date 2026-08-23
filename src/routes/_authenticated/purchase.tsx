@@ -22,10 +22,34 @@ import { StatusBadge, computeCollectionStatus, dispatchDatesLabel } from "@/lib/
 import { toast } from "sonner";
 import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
-import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
+import { openWhatsApp } from "@/lib/whatsapp";
 import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+
+const buildCollectionWhatsAppMessage = ({
+  farmerName,
+  farmName,
+  receivingDate,
+  rawQty,
+  transportationUsed,
+}: {
+  farmerName: string;
+  farmName?: string | null;
+  receivingDate: string;
+  rawQty: string;
+  transportationUsed: boolean;
+}) =>
+  `Dear ${farmerName},${farmName?.trim() ? `
+
+Farm Name: ${farmName.trim()}` : ""}
+
+Receiving Date: ${receivingDate}
+Raw Qty: ${rawQty}
+Transportation Used: ${transportationUsed ? "Yes" : "No"}
+
+Thank you,
+Routes Agro Foods and Spices`;
 
 export const Route = createFileRoute("/_authenticated/purchase")({
   component: PurchaseEntryPage,
@@ -37,6 +61,8 @@ type Farmer = {
   mobile: string;
   whatsapp: string | null;
   district: string | null;
+  // This is the farmer's saved collection-entry default rate.
+  // null is allowed; 0 is a valid value.
   default_rate_per_kg?: number | null;
 };
 
@@ -52,7 +78,7 @@ const emptyForm = {
   farm_id: "",
   bags: "",
   raw_qty_kg: "",
-  rate: "0",
+  rate: "",
   used_transportation: "no",
   transport_rate: String(DEFAULT_TRANSPORT_RATE),
   payment_status: "pending" as PaymentStatus,
@@ -78,7 +104,7 @@ function PurchaseEntryPage() {
 
   // Transportation confirmation before saving
   const [transportDialogOpen, setTransportDialogOpen] = useState(false);
-  const [transportChoice, setTransportChoice] = useState<"yes" | "no">("no");
+  const [transportChoice, setTransportChoice] = useState<"yes" | "no" | null>(null);
   const [transportRateDraft, setTransportRateDraft] = useState(
     String(DEFAULT_TRANSPORT_RATE),
   );
@@ -195,10 +221,18 @@ function PurchaseEntryPage() {
     mutationFn: async () => {
       if (!farmer) throw new Error("Select a farmer first");
       if (!form.purchase_date) throw new Error("Select the collection date");
+
+      // No. of Bags is mandatory, but 0 is a valid value.
+      if (
+        form.bags.trim() === "" ||
+        !Number.isFinite(Number(form.bags)) ||
+        Number(form.bags) < 0
+      ) {
+        throw new Error("No. of Bags is required. Enter 0 or a valid number.");
+      }
+
       const qty = num(form.raw_qty_kg);
       if (!qty) throw new Error("Enter Raw Quantity");
-      const bags = Number(form.bags);
-      if (!Number.isFinite(bags) || bags < 0) throw new Error("Enter a valid No. of Bags");
       if (multiFarm && !form.farm_id) throw new Error("Select the farm for this collection");
       if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) {
         throw new Error("Please enter remarks for the additional charges.");
@@ -215,7 +249,7 @@ function PurchaseEntryPage() {
         // Snapshot so history stays accurate if the farm is renamed later.
         farm_name_snapshot: multiFarm ? (selectedFarm?.name ?? null) : null,
         product_id: null,
-        bags: Math.round(bags),
+        bags: form.bags ? Math.round(Number(form.bags)) : null,
         gross_weight: qty,
         net_weight: qty,
         rate: num(form.rate),
@@ -275,21 +309,21 @@ function PurchaseEntryPage() {
     if (!f) { toast.error("Select a farmer"); return; }
     const phone = f.whatsapp || f.mobile;
     if (!phone) { toast.error("Farmer has no WhatsApp number"); return; }
-    openWhatsApp(phone, collectionMessage({
-      order_no: extra?.order_no ?? null,
-      farmer_name: f.name,
-      mobile: phone,
-      product: "Cardamom",
-      bags: data.bags || null,
-      raw_qty_kg: num(data.raw_qty_kg).toFixed(2),
-      rate: num(data.rate).toFixed(2),
-      net_amount: computed.total.toFixed(2),
-      date: fmtDate(data.purchase_date),
-      used_transportation: data.used_transportation === "yes",
-      drying_ratio: extra?.drying_ratio ?? null,
-      additional_charges: num(data.additional_charges) > 0 ? num(data.additional_charges).toFixed(2) : null,
-      remarks: data.additional_comments || data.remarks || null,
-    }));
+    openWhatsApp(
+      phone,
+      buildCollectionWhatsAppMessage({
+        farmerName: f.name,
+        farmName:
+          (data.farm_id
+            ? farms.find((farm) => farm.id === data.farm_id)?.name
+            : farms.length === 1
+              ? farms[0]?.name
+              : null) ?? null,
+        receivingDate: fmtDate(data.purchase_date),
+        rawQty: num(data.raw_qty_kg).toFixed(2),
+        transportationUsed: data.used_transportation === "yes",
+      }),
+    );
   };
 
   /**
@@ -340,9 +374,13 @@ function PurchaseEntryPage() {
   const loadEntry = (r: any) => {
     setEditingId(r.id);
     setFarmer(r.farmer ? {
-      id: r.farmer.id, name: r.farmer.name, mobile: r.farmer.mobile,
-      whatsapp: r.farmer.whatsapp, district: r.farmer.district,
-    } : null);
+        id: r.farmer.id,
+        name: r.farmer.name,
+        mobile: r.farmer.mobile,
+        whatsapp: r.farmer.whatsapp,
+        district: r.farmer.district,
+        default_rate_per_kg: r.farmer.default_rate_per_kg ?? null,
+      } : null);
     setForm({
       purchase_date: r.purchase_date,
       farm_id: r.farm_id ?? "",
@@ -366,21 +404,16 @@ function PurchaseEntryPage() {
     const phone = r.farmer?.whatsapp || r.farmer?.mobile;
     if (!phone) { toast.error("Farmer has no WhatsApp number"); return; }
     const extras = Number(r.additional_charges ?? 0);
-    openWhatsApp(phone, collectionMessage({
-      order_no: r.order_no ?? r.receipt_no ?? null,
-      farmer_name: r.farmer?.name ?? "Farmer",
-      mobile: phone,
-      product: "Cardamom",
-      bags: r.bags ?? null,
-      raw_qty_kg: Number(r.raw_qty_kg ?? 0).toFixed(2),
-      rate: Number(r.rate ?? 0).toFixed(2),
-      net_amount: Number(r.gross_amount ?? 0).toFixed(2),
-      date: fmtDate(r.purchase_date),
-      used_transportation: !!r.used_transportation,
-      drying_ratio: r.drying_ratio ?? null,
-      additional_charges: extras > 0 ? extras.toFixed(2) : null,
-      remarks: r.additional_comments || r.remarks || null,
-    }));
+    openWhatsApp(
+      phone,
+      buildCollectionWhatsAppMessage({
+        farmerName: r.farmer?.name ?? "Farmer",
+        farmName: r.farm_name_snapshot ?? r.farm?.name ?? null,
+        receivingDate: fmtDate(r.purchase_date),
+        rawQty: Number(r.raw_qty_kg ?? 0).toFixed(2),
+        transportationUsed: !!r.used_transportation,
+      }),
+    );
   };
 
   const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
@@ -392,7 +425,10 @@ function PurchaseEntryPage() {
     if (save.isPending) return;
 
     setPendingSaveAction(action);
-    setTransportChoice(form.used_transportation === "yes" ? "yes" : "no");
+
+    // Require the user to explicitly choose Yes or No every time before saving.
+    setTransportChoice(null);
+
     setTransportRateDraft(
       form.transport_rate ||
         selectedFarm?.transportation_fee?.toString() ||
@@ -402,6 +438,12 @@ function PurchaseEntryPage() {
   };
 
   const confirmTransportation = () => {
+    // Do not allow saving until the user explicitly selects Yes or No.
+    if (transportChoice === null) {
+      toast.error("Please select Yes or No for transportation.");
+      return;
+    }
+
     const chosenRate =
       transportChoice === "yes"
         ? transportRateDraft || String(DEFAULT_TRANSPORT_RATE)
@@ -448,21 +490,57 @@ function PurchaseEntryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transportApplyToken]);
 
-  const selectFarmerAndOpenDetails = (selectedFarmer: Farmer) => {
+  const selectFarmerAndOpenDetails = async (selectedFarmer: Farmer) => {
     setFarmer(selectedFarmer);
 
-    // Preserve the existing default-rate and transportation-rate behavior
-    // that was previously applied when pressing the Continue button.
+    // For a NEW collection, always load the farmer's CURRENT saved
+    // default rate. Do not rely only on the farmer object held in the
+    // React Query list because that list can contain an older cached value.
+    //
+    // Zero is a valid default rate, so use nullish checking instead of
+    // truthy/falsy checking.
     if (!editingId) {
+      const cachedDefaultRate = selectedFarmer.default_rate_per_kg ?? 0;
+
+      // Set the cached value immediately so the form is responsive.
       setForm((s) => ({
         ...s,
-        rate: s.rate !== "" ? s.rate : (
-          (selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg != null
-            ? String((selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg)
-            : "0"
-        ),
+        rate: String(cachedDefaultRate),
         transport_rate: s.transport_rate || String(DEFAULT_TRANSPORT_RATE),
       }));
+
+      // Then fetch the latest farmer record directly from Supabase.
+      // This guarantees that a rate changed on the Farmers page is
+      // reflected in Collection Entry even if the farmer list is stale.
+      try {
+        const { data: latestFarmer, error } = await supabase
+          .from("farmers")
+          .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge")
+          .eq("id", selectedFarmer.id)
+          .single();
+
+        if (error) throw error;
+
+        const latestDefaultRate = latestFarmer?.default_rate_per_kg ?? 0;
+
+        setFarmer((current) =>
+          current
+            ? {
+                ...current,
+                ...latestFarmer,
+                default_rate_per_kg: latestDefaultRate,
+              }
+            : current,
+        );
+
+        setForm((s) => ({
+          ...s,
+          rate: String(latestDefaultRate),
+        }));
+      } catch (error) {
+        // Keep the cached value if the refresh request fails.
+        console.error("[Collection Entry] Failed to refresh farmer default rate:", error);
+      }
     }
 
     setStep("details");
@@ -766,8 +844,12 @@ function PurchaseEntryPage() {
                       value={form.raw_qty_kg} onChange={(e) => setF("raw_qty_kg", e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>No. of Bags<span className="text-destructive"> *</span></Label>
-                    <Input className="h-11 rounded-xl" type="number" min="0" value={form.bags} onChange={(e) => setF("bags", e.target.value)} />
+                    <Label>
+                      No. of Bags <span className="text-destructive">*</span>
+                    </Label>
+                    <Input className="h-11 rounded-xl" type="number" min="0"
+                    required value={form.bags} onChange={(e) => setF("bags", e.target.value)} aria-invalid={form.bags.trim() === ""}
+                  />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Rate per Kg (₹)</Label>
@@ -962,7 +1044,12 @@ function PurchaseEntryPage() {
               </button>
             </div>
 
-            {transportChoice === "yes" ? (
+            {transportChoice === null ? (
+              <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-muted-foreground">
+                <span className="font-medium text-destructive">Selection required:</span>{" "}
+                Please select either <strong>Yes</strong> or <strong>No</strong> before saving.
+              </div>
+            ) : transportChoice === "yes" ? (
               <div className="space-y-4 rounded-2xl border border-brand/20 bg-brand/5 p-4">
                 <div className="space-y-1.5">
                   <Label>Transportation Rate (₹ / kg)</Label>
@@ -1026,7 +1113,12 @@ function PurchaseEntryPage() {
               Cancel
             </Button>
 
-            <Button type="button" onClick={confirmTransportation} className="rounded-xl">
+            <Button
+              type="button"
+              onClick={confirmTransportation}
+              disabled={transportChoice === null}
+              className="rounded-xl"
+            >
               <Save className="size-4 mr-1.5" />
               Confirm & Save
             </Button>

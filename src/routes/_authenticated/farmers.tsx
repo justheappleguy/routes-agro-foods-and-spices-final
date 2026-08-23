@@ -23,7 +23,12 @@ import { useAuth } from "@/lib/auth-context";
 export const Route = createFileRoute("/_authenticated/farmers")({
   validateSearch: (search: Record<string, unknown>) => ({
     new: search.new === true || search.new === "true" ? true : undefined,
-    from: search.from === "collection" ? "collection" : undefined,
+    from:
+      search.from === "collection"
+        ? "collection"
+        : search.from === "sorting"
+          ? "sorting"
+          : undefined,
   }),
   component: FarmersPage,
 });
@@ -57,6 +62,7 @@ type FarmerDraft = Partial<Farmer> & { _farms?: FarmRow[] };
 export const DEFAULT_TRANSPORT_FEE = 1;
 
 const FARMER_DRAFT_KEY = "routes-farmer-form-draft-v1";
+const SORTING_DRAFT_KEY = "routes-sorting-form-draft-v1";
 
 const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
@@ -80,6 +86,7 @@ function FarmersPage() {
   const farmerSearch = Route.useSearch();
   const wantsNew = farmerSearch.new === true;
   const openedFromCollection = farmerSearch.from === "collection";
+  const openedFromSorting = farmerSearch.from === "sorting";
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FarmerDraft | null>(null);
   const [profileFarmer, setProfileFarmer] = useState<Farmer | null>(null);
@@ -295,7 +302,7 @@ function FarmersPage() {
         }
       }
     },
-    onSuccess: () => {
+    onSuccess: (_data, savedFarmer: FarmerDraft) => {
       toast.success("Farmer saved");
 
       qc.invalidateQueries({ queryKey: ["farmers"] });
@@ -307,6 +314,41 @@ function FarmersPage() {
 
       // When the farmer was created from Collection Entry,
       // return the user to the Collection Entry page after saving.
+      if (openedFromSorting) {
+        // Put the newly created farmer into the saved Sorting form draft
+        // before returning to the Sorting page.
+        try {
+          const rawSortingDraft = window.localStorage.getItem(SORTING_DRAFT_KEY);
+
+          if (rawSortingDraft) {
+            const parsed = JSON.parse(rawSortingDraft);
+            if (parsed?.form) {
+              parsed.form = {
+                ...parsed.form,
+                customer_name: String(savedFarmer?.name ?? "").trim(),
+                customer_phone:
+                  String(
+                    savedFarmer?.whatsapp ??
+                      savedFarmer?.mobile ??
+                      "",
+                  ).trim(),
+              };
+              parsed.savedAt = Date.now();
+
+              window.localStorage.setItem(
+                SORTING_DRAFT_KEY,
+                JSON.stringify(parsed),
+              );
+            }
+          }
+        } catch {
+          // Keep the farmer save successful even if local draft storage fails.
+        }
+
+        navigate({ to: "/sorting", replace: true });
+        return;
+      }
+
       if (openedFromCollection) {
         navigate({ to: "/purchase", replace: true });
       }

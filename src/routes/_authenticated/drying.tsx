@@ -13,10 +13,37 @@ import { Save, MessageCircle, Eye, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { kg, fmtDate, fmtTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
-import { openWhatsApp, dryingMessage } from "@/lib/whatsapp";
+import { openWhatsApp } from "@/lib/whatsapp";
 import { StatusBadge, computeCollectionStatus, dispatchStateOf, dispatchDatesLabel } from "@/lib/order-status";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { ConfirmSave } from "@/components/ui/confirm-save";
+
+const buildDryingWhatsAppMessage = ({
+  farmerName,
+  farmName,
+  receivingDate,
+  rawQty,
+  dryQty,
+  ratio,
+}: {
+  farmerName: string;
+  farmName?: string | null;
+  receivingDate: string;
+  rawQty: string;
+  dryQty: string;
+  ratio: string;
+}) =>
+  `Dear ${farmerName},${farmName?.trim() ? `
+
+Farm Name: ${farmName.trim()}` : ""}
+
+Receiving Date: ${receivingDate}
+Raw Qty: ${rawQty}
+Dry Qty: ${dryQty}
+Ratio (Raw: Dry:): ${ratio}
+
+Thank you,
+Routes Agro Foods and Spices`;
 
 export const Route = createFileRoute("/_authenticated/drying")({
   component: DryingPage,
@@ -69,11 +96,49 @@ const emptyForm: FormState = {
   dry_qty_kg: "", dry_sacks_count: "", raw_bags: "",
 };
 
-const addOneDayIso = (isoDate: string) => {
-  if (!isoDate) return "";
-  const date = new Date(`${isoDate}T00:00:00`);
-  date.setDate(date.getDate() + 1);
-  return date.toISOString().slice(0, 10);
+/**
+ * Returns exactly one calendar day after an HTML date value.
+ *
+ * Important: do NOT use new Date(isoDate) or local-time arithmetic here.
+ * Date inputs are calendar dates, not timestamps. Parsing through UTC keeps
+ * the result stable across India/UTC/browser timezone differences.
+ *
+ * Accepts:
+ *   YYYY-MM-DD
+ *   YYYY-MM-DDTHH:mm:ss... (defensive support for database values)
+ */
+const addOneDayIso = (dateValue: string | null | undefined): string => {
+  if (!dateValue) return "";
+
+  const match = String(dateValue).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return "";
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
+    return "";
+  }
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  // Reject impossible dates such as 2026-02-31.
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return "";
+  }
+
+  date.setUTCDate(date.getUTCDate() + 1);
+
+  return [
+    date.getUTCFullYear().toString().padStart(4, "0"),
+    (date.getUTCMonth() + 1).toString().padStart(2, "0"),
+    date.getUTCDate().toString().padStart(2, "0"),
+  ].join("-");
 };
 
 function DryingPage() {
@@ -189,9 +254,14 @@ function DryingPage() {
     setEditing(r);
 
     const defaultDryingDate = r.drying_date ?? r.purchase_date ?? "";
-    const defaultPolishingDate = r.polishing_date ?? addOneDayIso(defaultDryingDate);
 
-    polishingDateAutoRef.current = !r.polishing_date;
+    // Always initialize polishing to exactly one day after drying.
+    // This corrects existing records where both dates are the same.
+    const defaultPolishingDate = defaultDryingDate
+      ? addOneDayIso(defaultDryingDate)
+      : "";
+
+    polishingDateAutoRef.current = true;
 
     setForm({
       raw_qty_kg: r.raw_qty_kg?.toString() ?? "",
@@ -231,26 +301,37 @@ function DryingPage() {
   });
 
   const handleDryingDateChange = (value: string) => {
+    const nextPolishingDate = addOneDayIso(value);
+
     setForm((current) => ({
       ...current,
       drying_date: value,
-      polishing_date: polishingDateAutoRef.current ? addOneDayIso(value) : current.polishing_date,
+      polishing_date: nextPolishingDate,
     }));
+
+    polishingDateAutoRef.current = true;
   };
 
   const handlePolishingDateChange = (value: string) => {
-    polishingDateAutoRef.current = false;
-    setForm((current) => ({ ...current, polishing_date: value }));
+    // Keep polishing exactly one day after drying.
+    // Any value supplied to this field is normalized to the required date.
+    setForm((current) => ({
+      ...current,
+      polishing_date: current.drying_date ? addOneDayIso(current.drying_date) : "",
+    }));
+    polishingDateAutoRef.current = true;
   };
 
   const save = useMutation({
     mutationFn: async () => {
       if (!editing) return;
       if (!form.drying_date) throw new Error("Drying Date is required");
-      if (!form.polishing_date) throw new Error("Polishing Date is required");
-      if (form.polishing_date < form.drying_date) {
-        throw new Error("Polishing Date cannot be before the Drying Date");
-      }
+
+      // NEVER use a stored/stale polishing date.
+      // Polishing is always derived directly from the drying date.
+      const calculatedPolishingDate = addOneDayIso(form.drying_date);
+
+      if (!calculatedPolishingDate) throw new Error("Polishing Date could not be calculated");
       if (!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0) throw new Error("Dry Quantity (kg) is required");
       if (form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0) throw new Error("Total Number of Sacks Used cannot be negative");
       const payload = {
@@ -259,7 +340,7 @@ function DryingPage() {
         dryer_no: form.dryer_no || null,
         drying_date: form.drying_date || null,
         drying_time: form.drying_time || null,
-        polishing_date: form.polishing_date || null,
+        polishing_date: calculatedPolishingDate || null,
         polishing_time: form.polishing_time || null,
         dry_qty_kg: form.dry_qty_kg ? Number(form.dry_qty_kg) : null,
         dry_sacks_count: form.dry_sacks_count === "" ? null : Number(form.dry_sacks_count),
@@ -311,8 +392,19 @@ function DryingPage() {
     }
 
     setEditing(row);
-    setForm(draft.form);
-    polishingDateAutoRef.current = false;
+
+    // Restore the draft, but ALWAYS derive polishing date from drying date.
+    // This prevents an old saved draft (for example 21/08 + 21/08)
+    // from putting the incorrect polishing date back into the form.
+    const restoredDryingDate = draft.form.drying_date || row.drying_date || row.purchase_date || "";
+    const restoredForm = {
+      ...draft.form,
+      drying_date: restoredDryingDate,
+      polishing_date: restoredDryingDate ? addOneDayIso(restoredDryingDate) : "",
+    };
+
+    setForm(restoredForm);
+    polishingDateAutoRef.current = true;
     setDraftRestored(true);
   }, [rows, isLoading, editing, isAdmin]);
 
@@ -366,9 +458,10 @@ function DryingPage() {
           <table className="w-full min-w-[1500px] text-sm">
             <thead className="bg-muted/40 text-left">
               <tr>
-                <H>Order #</H><H>Date</H>
-                <H sticky stickyLeft="0px" stickyWidth="220px">Farmer</H>
-                <H right sticky stickyLeft="220px" stickyWidth="110px">Raw Qty</H>
+                <H>Order #</H>
+                <H sticky stickyLeft="0px" stickyWidth="110px">Date</H>
+                <H>Farmer</H>
+                <H right sticky stickyLeft="110px" stickyWidth="110px">Raw Qty</H>
                 <H right>Bags (Raw)</H><H>Dryer No. (Editable)</H>
                 <H>Drying</H><H>Polishing</H>
                 <H right>Dry Qty</H><H right>Bags (Dry)</H><H right>Ratio</H>
@@ -395,27 +488,29 @@ function DryingPage() {
                       ? "process_completed"
                       : collectionStatus;
                 return (
-                  <tr key={r.id} className="hover:bg-muted/30">
+                  <tr key={r.id} className="group hover:bg-muted/30">
                     <td className="px-3 py-3 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
-                    <td className="px-3 py-3 whitespace-nowrap">
+                    <td
+                      className="sticky z-20 w-[110px] min-w-[110px] max-w-[110px] px-3 py-3 whitespace-nowrap bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
+                      style={{ left: "0px" }}
+                    >
                       <div>{fmtDate(r.purchase_date)}</div>
                       {dispatchDatesLabel(r) !== "—" && (
                         <div className="text-[10px] text-muted-foreground">collected {dispatchDatesLabel(r, " + ")}</div>
                       )}
                       {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                     </td>
-                    <td
-                      className="sticky z-20 w-[220px] min-w-[220px] max-w-[220px] px-3 py-3 font-medium bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.08)]"
-                      style={{ left: "0px" }}
-                    >
+                    <td className="px-3 py-3 font-medium">
                       <div>{r.farmer?.name ?? "—"}</div>
                       {(r.farm_name_snapshot ?? r.farm?.name) && (
-                        <div className="text-[11px] font-normal text-muted-foreground">{r.farm_name_snapshot ?? r.farm?.name}</div>
+                        <div className="text-[11px] font-normal text-muted-foreground">
+                          {r.farm_name_snapshot ?? r.farm?.name}
+                        </div>
                       )}
                     </td>
                     <td
                       className="sticky z-20 w-[110px] min-w-[110px] max-w-[110px] px-3 py-3 text-right tabular-nums bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
-                      style={{ left: "220px" }}
+                      style={{ left: "110px" }}
                     >
                       {r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}
                     </td>
@@ -535,27 +630,11 @@ function DryingPage() {
             <div className="space-y-1.5"><Label>Date of Polishing <span className="text-destructive">*</span></Label>
               <Input
                 type="date"
-                min={form.drying_date || undefined}
-                max={todayIso()}
                 required
-                value={form.polishing_date}
-                onChange={(e) => setF("polishing_date", e.target.value)}
-                aria-invalid={
-                  !form.polishing_date ||
-                  (!!form.drying_date && form.polishing_date < form.drying_date)
-                }
-                className={
-                  !form.polishing_date ||
-                  (!!form.drying_date && form.polishing_date < form.drying_date)
-                    ? "border-destructive"
-                    : ""
-                }
+                value={addOneDayIso(form.drying_date)}
+                readOnly
+                aria-label="Date of Polishing"
               />
-              {form.drying_date && form.polishing_date && form.polishing_date < form.drying_date && (
-                <p className="text-[11px] text-destructive">
-                  Polishing date cannot be before the drying date.
-                </p>
-              )}
             </div>
             <div className="space-y-1.5"><Label>Time of Polishing</Label>
               <Input type="time" value={form.polishing_time} onChange={(e) => setF("polishing_time", e.target.value)} /></div>
@@ -585,7 +664,9 @@ function DryingPage() {
                       dryer_no: editing.dryer_no ?? "",
                       drying_date: editing.drying_date ?? "",
                       drying_time: editing.drying_time ?? "",
-                      polishing_date: editing.polishing_date ?? "",
+                      polishing_date: editing.drying_date
+                        ? addOneDayIso(editing.drying_date)
+                        : addOneDayIso(editing.purchase_date ?? ""),
                       polishing_time: editing.polishing_time ?? "",
                       dry_qty_kg: editing.dry_qty_kg?.toString() ?? "",
                       dry_sacks_count: (editing.total_sacks_used ?? editing.dry_sacks_count)?.toString() ?? "",
@@ -599,15 +680,13 @@ function DryingPage() {
             )}
 
             <Button variant="ghost" onClick={() => {
-              const msg = dryingMessage({
-                order_no: editing?.order_no ?? null,
-                farmer_name: editing?.farmer?.name ?? "",
-                product: "Cardamom",
-                raw_qty_kg: Number(form.raw_qty_kg || 0).toFixed(2),
-                dry_qty_kg: Number(form.dry_qty_kg || 0).toFixed(2),
+              const msg = buildDryingWhatsAppMessage({
+                farmerName: editing?.farmer?.name ?? "",
+                farmName: editing?.farm_name_snapshot ?? editing?.farm?.name ?? null,
+                receivingDate: editing ? fmtDate(editing.purchase_date) : "—",
+                rawQty: Number(form.raw_qty_kg || 0).toFixed(2),
+                dryQty: Number(form.dry_qty_kg || 0).toFixed(2),
                 ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
-                bags: form.dry_sacks_count !== "" ? form.dry_sacks_count : (form.sacks_count !== "" ? form.sacks_count : null),
-                receiving_date: editing ? fmtDate(editing.purchase_date) : null,
               });
               window.alert(msg);
             }}><Eye className="size-4 mr-1.5" />Preview</Button>
@@ -621,15 +700,13 @@ function DryingPage() {
                 try {
                   await save.mutateAsync();
                   const phone = editing?.farmer?.mobile ?? "";
-                  const msg = dryingMessage({
-                    order_no: editing?.order_no ?? null,
-                    farmer_name: editing?.farmer?.name ?? "",
-                    product: "Cardamom",
-                    raw_qty_kg: Number(form.raw_qty_kg || 0).toFixed(2),
-                    dry_qty_kg: Number(form.dry_qty_kg || 0).toFixed(2),
+                  const msg = buildDryingWhatsAppMessage({
+                    farmerName: editing?.farmer?.name ?? "",
+                    farmName: editing?.farm_name_snapshot ?? editing?.farm?.name ?? null,
+                    receivingDate: editing ? fmtDate(editing.purchase_date) : "—",
+                    rawQty: Number(form.raw_qty_kg || 0).toFixed(2),
+                    dryQty: Number(form.dry_qty_kg || 0).toFixed(2),
                     ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
-                    bags: form.dry_sacks_count !== "" ? form.dry_sacks_count : (form.sacks_count !== "" ? form.sacks_count : null),
-                    receiving_date: editing ? fmtDate(editing.purchase_date) : null,
                   });
                   openWhatsApp(phone, msg);
                 } catch { /* handled */ }
