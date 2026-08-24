@@ -56,7 +56,7 @@ type Farmer = {
 
 type FarmRow = { id?: string; name: string; location: string | null; transportation_fee: number | null };
 
-type FarmerDraft = Partial<Farmer> & { _farms?: FarmRow[] };
+type FarmerDraft = Partial<Farmer> & { _farms?: FarmRow[]; _farmsLoaded?: boolean };
 
 /** Farmers with no explicit farms are treated as a single default farm. */
 export const DEFAULT_TRANSPORT_FEE = 1;
@@ -74,6 +74,7 @@ const empty: FarmerDraft = {
   previous_balance_date: "",
   previous_balance_note: "",
   _farms: [],
+  _farmsLoaded: true,
 };
 
 
@@ -91,6 +92,7 @@ function FarmersPage() {
   const [editing, setEditing] = useState<FarmerDraft | null>(null);
   const [profileFarmer, setProfileFarmer] = useState<Farmer | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
+  const [formHydrated, setFormHydrated] = useState(false);
 
   const readDraft = (): { mode: "new" | "edit"; data: FarmerDraft } | null => {
     if (typeof window === "undefined") return null;
@@ -254,7 +256,7 @@ function FarmersPage() {
       if (payload.default_rate_per_kg == null || Number(payload.default_rate_per_kg) < 0) {
         throw new Error("Default Rate per Kg cannot be negative");
       }
-      const { _farms = [], ...rest } = payload;
+      const { _farms = [], _farmsLoaded = false, ...rest } = payload;
       const clean: any = { ...rest };
       // Strip empty strings for nullable fields
       Object.keys(clean).forEach((k) => {
@@ -278,27 +280,50 @@ function FarmersPage() {
         farmerId = (data as { id: string }).id;
       }
 
-      // Sync farms: one farmer can own several farms (same phone number).
-      const named = _farms.filter((f) => f.name.trim() !== "");
-      const { data: existing } = await supabase.from("farms").select("id").eq("farmer_id", farmerId!);
-      const keepIds = new Set(named.filter((f) => f.id).map((f) => f.id as string));
-      const removed = (existing ?? []).map((r: { id: string }) => r.id).filter((id) => !keepIds.has(id));
-      if (removed.length) {
-        const { error } = await supabase.from("farms").delete().in("id", removed);
-        if (error) throw error;
+      // Sync farms only after the edit form has successfully loaded the current farms.
+      // This prevents a failed/unfinished farm load from deleting existing farms.
+      if (payload.id && payload._farmsLoaded !== true) {
+        throw new Error("Farm data has not finished loading. Please wait a moment and try again.");
       }
-      for (const f of named) {
-        const fields: any = {
-          name: f.name.trim(),
-          location: f.location || null,
-          transportation_fee: f.transportation_fee == null ? DEFAULT_TRANSPORT_FEE : Number(f.transportation_fee),
-        };
-        if (f.id) {
-          const { error } = await (supabase.from("farms") as any).update(fields).eq("id", f.id);
+
+      if (payload._farmsLoaded === true) {
+        const named = _farms.filter((f) => f.name.trim() !== "");
+        const { data: existing, error: existingError } = await supabase
+          .from("farms")
+          .select("id")
+          .eq("farmer_id", farmerId!);
+        if (existingError) throw existingError;
+
+        const keepIds = new Set(named.filter((f) => f.id).map((f) => f.id as string));
+        const removed = (existing ?? [])
+          .map((r: { id: string }) => r.id)
+          .filter((id) => !keepIds.has(id));
+
+        if (removed.length) {
+          const { error } = await supabase.from("farms").delete().in("id", removed);
           if (error) throw error;
-        } else {
-          const { error } = await (supabase.from("farms") as any).insert({ farmer_id: farmerId!, ...fields });
-          if (error) throw error;
+        }
+
+        for (const f of named) {
+          const fields: any = {
+            name: f.name.trim(),
+            location: f.location || null,
+            transportation_fee:
+              f.transportation_fee == null
+                ? DEFAULT_TRANSPORT_FEE
+                : Number(f.transportation_fee),
+          };
+          if (f.id) {
+            const { error } = await (supabase.from("farms") as any)
+              .update(fields)
+              .eq("id", f.id)
+              .eq("farmer_id", farmerId!);
+            if (error) throw error;
+          } else {
+            const { error } = await (supabase.from("farms") as any)
+              .insert({ farmer_id: farmerId!, ...fields });
+            if (error) throw error;
+          }
         }
       }
     },
@@ -358,10 +383,10 @@ function FarmersPage() {
 
   // Persist unsaved form changes so minimizing, refreshing, or switching pages does not lose work.
   useEffect(() => {
-    if (!dialogOpen || !editing) return;
+    if (!dialogOpen || !editing || !formHydrated) return;
     const mode: "new" | "edit" = editing.id ? "edit" : "new";
-    writeDraft(mode, editing);
-  }, [dialogOpen, editing]);
+    writeDraft(mode, { ...editing, _farmsLoaded: true });
+  }, [dialogOpen, editing, formHydrated]);
 
   const del = useMutation({
     mutationFn: async (id: string) => {
@@ -378,31 +403,52 @@ function FarmersPage() {
 
 
   const openNew = () => {
-    setEditing({ ...empty, _farms: [] });
+    setFormHydrated(true);
+    setEditing({ ...empty, _farms: [], _farmsLoaded: true });
     setDialogOpen(true);
     setDraftRestored(false);
   };
 
   const openEdit = async (f: Farmer) => {
-    setEditing({ ...f, _farms: [] });
+    // Never write the temporary empty farm list to localStorage while the real
+    // farm data is still loading. That was causing existing farms to disappear.
+    setFormHydrated(false);
+    setEditing({ ...f, _farms: [], _farmsLoaded: false });
     setDialogOpen(true);
     setDraftRestored(false);
 
-    const { data } = await (supabase.from("farms") as any)
+    const { data, error } = await (supabase.from("farms") as any)
       .select("id, name, location, transportation_fee")
       .eq("farmer_id", f.id)
       .order("name");
 
-    const editData = { ...f, _farms: (data ?? []) as FarmRow[] };
+    if (error) {
+      setFormHydrated(false);
+      toast.error(`Could not load farms: ${error.message}`);
+      return;
+    }
 
-    // If a draft for this same farmer exists, restore it instead of overwriting it.
+    const editData: FarmerDraft = {
+      ...f,
+      _farms: (data ?? []) as FarmRow[],
+      _farmsLoaded: true,
+    };
+
+    // Restore only a fully-hydrated edit draft. Older drafts without the
+    // marker are ignored so they cannot overwrite the farms loaded from DB.
     const draft = readDraft();
-    if (draft?.mode === "edit" && draft.data.id === f.id) {
-      setEditing(draft.data);
+    if (
+      draft?.mode === "edit" &&
+      draft.data.id === f.id &&
+      draft.data._farmsLoaded === true
+    ) {
+      setEditing({ ...draft.data, _farmsLoaded: true });
       setDraftRestored(true);
     } else {
       setEditing(editData);
     }
+
+    setFormHydrated(true);
   };
 
   // Restore an unsaved farmer draft after refresh/tab switch/minimize.
@@ -410,10 +456,15 @@ function FarmersPage() {
     const draft = readDraft();
 
     if (draft?.data) {
-      setEditing(draft.data);
-      setDialogOpen(true);
-      setDraftRestored(true);
-      return;
+      if (draft.mode === "new") {
+        setFormHydrated(true);
+        setEditing({ ...draft.data, _farmsLoaded: true });
+        setDialogOpen(true);
+        setDraftRestored(true);
+        return;
+      }
+      // For edit drafts, farms must be reloaded from the database by openEdit.
+      // Do not restore an edit draft here because it may contain an old/empty farm list.
     }
 
     if (wantsNew) {
@@ -456,7 +507,14 @@ function FarmersPage() {
               existing={farmers}
               value={editing ?? empty}
               onChange={setEditing}
-              onSubmit={() => editing && save.mutate(editing)}
+              onSubmit={() => {
+                if (!editing) return;
+                if (editing.id && editing._farmsLoaded !== true) {
+                  toast.error("Please wait for the farmer's farms to finish loading.");
+                  return;
+                }
+                save.mutate(editing);
+              }}
               busy={save.isPending}
               draftRestored={draftRestored}
             />
@@ -921,7 +979,7 @@ function FarmerFormDialog({
               Discard Draft
             </Button>
           )}
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || !value._farmsLoaded}>
             {busy ? "Saving..." : "Save Farmer"}
           </Button>
         </DialogFooter>
