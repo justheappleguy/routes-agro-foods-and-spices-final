@@ -33,7 +33,10 @@ export type FestivalTheme =
   | "christmas"
   | "new-year"
   | "independence-day"
-  | "republic-day";
+  | "republic-day"
+  | "easter"
+  | "eid"
+  | "muharram";
 
 export type FestivalState = {
   active: boolean;
@@ -95,6 +98,22 @@ function getFestivalTheme(festival: Festival | null): FestivalTheme | null {
     if (value === "new-year" || value === "new-years-day" || value === "new-year-day") return "new-year";
     if (value === "independence-day") return "independence-day";
     if (value === "republic-day") return "republic-day";
+    if (
+      value === "easter" ||
+      value === "easter-sunday"
+    ) return "easter";
+    if (
+      value === "eid" ||
+      value === "eid-ul-fitr" ||
+      value === "eid-al-fitr" ||
+      value === "eid-ul-adha" ||
+      value === "eid-al-adha"
+    ) return "eid";
+    if (
+      value === "muharram" ||
+      value === "muharram-day" ||
+      value === "islamic-new-year"
+    ) return "muharram";
   }
 
   const name = normalize(getFestivalName(festival));
@@ -106,6 +125,18 @@ function getFestivalTheme(festival: Festival | null): FestivalTheme | null {
   if (name.includes("new-year") || name.includes("new-years")) return "new-year";
   if (name.includes("independence-day")) return "independence-day";
   if (name.includes("republic-day")) return "republic-day";
+  if (name.includes("easter")) return "easter";
+  if (
+    name.includes("eid-ul-fitr") ||
+    name.includes("eid-al-fitr") ||
+    name.includes("eid-ul-adha") ||
+    name.includes("eid-al-adha") ||
+    name === "eid"
+  ) return "eid";
+  if (
+    name.includes("muharram") ||
+    name.includes("islamic-new-year")
+  ) return "muharram";
 
   return null;
 }
@@ -120,6 +151,9 @@ function removeFestivalClasses(root: HTMLElement): void {
     "festival-new-year",
     "festival-independence-day",
     "festival-republic-day",
+    "festival-easter",
+    "festival-eid",
+    "festival-muharram",
   );
 
   Array.from(root.classList)
@@ -172,6 +206,9 @@ function getFestivalGreeting(theme: FestivalTheme): string {
     case "new-year": return "Happy New Year";
     case "independence-day": return "Happy Independence Day";
     case "republic-day": return "Happy Republic Day";
+    case "easter": return "Happy Easter";
+    case "eid": return "Eid Mubarak";
+    case "muharram": return "Muharram Mubarak";
   }
 }
 
@@ -723,6 +760,174 @@ function TricolorOverlay({ theme }: { theme: "independence-day" | "republic-day"
    FESTIVAL VISUAL LAYER
    ============================================================ */
 
+
+/* ============================================================
+   EASTER
+   ============================================================ */
+
+function EasterOverlay() {
+  const petals = Array.from(
+    { length: 18 },
+    (_, index) => index,
+  );
+
+  const eggs = Array.from(
+    { length: 7 },
+    (_, index) => index,
+  );
+
+  return (
+    <>
+      <GlowField theme="easter" />
+      <div className="easter-bloom-haze" />
+
+      <div className="easter-eggs">
+        {eggs.map((index) => (
+          <span
+            key={index}
+            style={
+              {
+                "--i": index,
+                "--x": `${8 + ((index * 15) % 86)}%`,
+                "--y": `${8 + ((index * 19) % 70)}%`,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </div>
+
+      <div className="easter-petals">
+        {petals.map((index) => (
+          <span
+            key={index}
+            style={
+              {
+                "--i": index,
+                left: `${8 + ((index * 17) % 90)}%`,
+                top: `${4 + ((index * 29) % 82)}%`,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </div>
+
+      <FloatingParticles
+        theme="easter"
+        count={12}
+      />
+    </>
+  );
+}
+
+/* ============================================================
+   EID
+   ============================================================ */
+
+function EidOverlay() {
+  const lanterns = Array.from(
+    { length: 5 },
+    (_, index) => index,
+  );
+
+  const stars = Array.from(
+    { length: 18 },
+    (_, index) => index,
+  );
+
+  return (
+    <>
+      <GlowField theme="eid" />
+
+      <div className="eid-moon">
+        <span />
+      </div>
+
+      <div className="eid-stars">
+        {stars.map((index) => (
+          <span
+            key={index}
+            style={
+              {
+                "--i": index,
+                left: `${7 + ((index * 19) % 88)}%`,
+                top: `${6 + ((index * 23) % 72)}%`,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </div>
+
+      <div className="eid-lanterns">
+        {lanterns.map((index) => (
+          <span
+            key={index}
+            style={
+              {
+                "--i": index,
+              } as CSSProperties
+            }
+          >
+            <i />
+            <b />
+          </span>
+        ))}
+      </div>
+
+      <FloatingParticles
+        theme="eid"
+        count={10}
+      />
+    </>
+  );
+}
+
+/* ============================================================
+   MUHARRAM
+   ============================================================ */
+
+function MuharramOverlay() {
+  const stars = Array.from(
+    { length: 16 },
+    (_, index) => index,
+  );
+
+  return (
+    <>
+      <GlowField theme="muharram" />
+
+      <div className="muharram-crescent">
+        <span />
+      </div>
+
+      <div className="muharram-stars">
+        {stars.map((index) => (
+          <span
+            key={index}
+            style={
+              {
+                "--i": index,
+                left: `${8 + ((index * 21) % 86)}%`,
+                top: `${8 + ((index * 27) % 72)}%`,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </div>
+
+      <div className="muharram-glass">
+        <span />
+        <span />
+        <span />
+      </div>
+
+      <FloatingParticles
+        theme="muharram"
+        count={8}
+      />
+    </>
+  );
+}
+
 function FestivalVisualLayer({ theme }: { theme: FestivalTheme }) {
   let content: ReactNode = null;
 
@@ -735,6 +940,15 @@ function FestivalVisualLayer({ theme }: { theme: FestivalTheme }) {
     case "independence-day":
     case "republic-day":
       content = <TricolorOverlay theme={theme} />;
+      break;
+    case "easter":
+      content = <EasterOverlay />;
+      break;
+    case "eid":
+      content = <EidOverlay />;
+      break;
+    case "muharram":
+      content = <MuharramOverlay />;
       break;
   }
 
@@ -904,6 +1118,9 @@ body[data-festival-active="true"] { overflow-x: hidden; }
 .festival-greeting-christmas { color: #166534; }
 .festival-greeting-new-year { color: #6b21a8; }
 .festival-greeting-independence-day, .festival-greeting-republic-day { color: #1d4ed8; }
+.festival-greeting-easter { color: #a16207; }
+.festival-greeting-eid { color: #047857; }
+.festival-greeting-muharram { color: #334155; }
 
 @keyframes festival-greeting-in { from { opacity: 0; transform: translate(-50%, -8px) scale(0.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
 @keyframes festival-greeting-line { 0%, 100% { opacity: 0.22; transform: scaleX(0.72); } 50% { opacity: 0.52; transform: scaleX(1); } }
@@ -1370,6 +1587,364 @@ body[data-festival-active="true"] { overflow-x: hidden; }
     width: 190px;
     height: 330px;
   }
+}
+
+
+/* ------------------------------------------------------------
+   EASTER
+   ------------------------------------------------------------ */
+
+.festival-greeting-easter { color: #a16207; }
+
+.easter-bloom-haze {
+  position: absolute;
+  inset: 16% 12% 18%;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      ellipse,
+      rgba(253, 224, 71, 0.11),
+      transparent 65%
+    );
+  filter: blur(34px);
+  animation:
+    festival-live-glow
+    8s
+    ease-in-out
+    infinite;
+}
+
+.easter-eggs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.easter-eggs span {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: clamp(13px, 1.3vw, 20px);
+  height: clamp(17px, 1.7vw, 26px);
+  border-radius: 52% 48% 46% 54%;
+  background:
+    linear-gradient(
+      145deg,
+      #fffdf5 0%,
+      #fde68a 48%,
+      #f59e0b 100%
+    );
+  box-shadow:
+    inset 1px 1px 3px rgba(255,255,255,0.55),
+    0 4px 12px rgba(120, 53, 15, 0.08);
+  opacity: 0.7;
+  animation:
+    easter-egg-float
+    calc(7s + var(--i) * .37s)
+    ease-in-out
+    calc(var(--i) * -.55s)
+    infinite;
+}
+
+.easter-eggs span:nth-child(2n) {
+  background:
+    linear-gradient(
+      145deg,
+      #fff7fb,
+      #fbcfe8 55%,
+      #ec4899
+    );
+}
+
+.easter-eggs span:nth-child(3n) {
+  background:
+    linear-gradient(
+      145deg,
+      #f0fdf4,
+      #bbf7d0 52%,
+      #22c55e
+    );
+}
+
+.easter-petals {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.easter-petals span {
+  position: absolute;
+  width: 7px;
+  height: 16px;
+  border-radius: 80% 20% 80% 20%;
+  transform: rotate(calc(var(--i) * 37deg));
+  background:
+    linear-gradient(
+      135deg,
+      #ffffff,
+      #fde68a 52%,
+      #f59e0b
+    );
+  opacity: 0.35;
+  animation:
+    festival-float
+    calc(5.5s + var(--i) * .23s)
+    ease-in-out
+    calc(var(--i) * -.4s)
+    infinite;
+}
+
+@keyframes easter-egg-float {
+  0%, 100% {
+    transform:
+      translate3d(0,0,0)
+      rotate(-3deg);
+  }
+
+  50% {
+    transform:
+      translate3d(0,-8px,0)
+      rotate(4deg);
+  }
+}
+
+/* ------------------------------------------------------------
+   EID
+   ------------------------------------------------------------ */
+
+.festival-greeting-eid { color: #047857; }
+
+.eid-moon {
+  position: absolute;
+  top: 8%;
+  right: 4%;
+  width: clamp(58px, 5.8vw, 86px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle at 32% 30%,
+      rgba(255,255,255,0.9),
+      transparent 13%
+    ),
+    linear-gradient(
+      145deg,
+      #fff7c2,
+      #f1c453 54%,
+      #b7791f 100%
+    );
+  box-shadow:
+    0 10px 28px rgba(120, 53, 15, 0.08);
+  animation:
+    festival-float
+    7s
+    ease-in-out
+    infinite;
+}
+
+.eid-moon span {
+  position: absolute;
+  width: 82%;
+  height: 82%;
+  top: -8%;
+  right: -9%;
+  border-radius: 50%;
+  background:
+    rgba(255,255,255,0.96);
+}
+
+.eid-stars,
+.muharram-stars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.eid-stars span,
+.muharram-stars span {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background:
+    rgba(217, 180, 75, 0.72);
+  box-shadow:
+    0 0 8px rgba(217, 180, 75, 0.34);
+  animation:
+    festival-twinkle
+    calc(2.8s + var(--i) * .13s)
+    ease-in-out
+    calc(var(--i) * -.17s)
+    infinite;
+}
+
+.eid-lanterns {
+  position: absolute;
+  top: 4%;
+  left: 50%;
+  width: min(520px, 50vw);
+  height: 160px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.eid-lanterns > span {
+  position: absolute;
+  top: calc(
+    8px +
+    (var(--i) * 13px)
+  );
+  left: calc(
+    8% +
+    (var(--i) * 21%)
+  );
+  width: 20px;
+  height: 33px;
+  border-radius: 46% 46% 40% 40%;
+  background:
+    linear-gradient(
+      180deg,
+      #fef3c7,
+      #eab308 52%,
+      #b45309 100%
+    );
+  box-shadow:
+    0 8px 18px rgba(146,64,14,0.12),
+    inset 0 0 7px rgba(255,255,255,0.45);
+  animation:
+    festival-float
+    calc(5.5s + var(--i) * .45s)
+    ease-in-out
+    calc(var(--i) * -.3s)
+    infinite;
+}
+
+.eid-lanterns > span::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -10px;
+  width: 1px;
+  height: 12px;
+  transform: translateX(-50%);
+  background:
+    rgba(120,53,15,0.36);
+}
+
+.eid-lanterns i {
+  position: absolute;
+  left: 50%;
+  bottom: -12px;
+  width: 24px;
+  height: 12px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle,
+      #fff7c2 0 20%,
+      #f59e0b 52%,
+      transparent 72%
+    );
+  filter: blur(1px);
+}
+
+.eid-lanterns b {
+  position: absolute;
+  inset: 7px 8px;
+  border:
+    1px solid rgba(255,255,255,0.42);
+  border-radius: 5px;
+}
+
+/* ------------------------------------------------------------
+   MUHARRAM
+   ------------------------------------------------------------ */
+
+.festival-greeting-muharram { color: #334155; }
+
+.muharram-crescent {
+  position: absolute;
+  top: 8%;
+  right: 5%;
+  width: clamp(56px, 5vw, 78px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    linear-gradient(
+      145deg,
+      #f8fafc,
+      #94a3b8 70%,
+      #475569 100%
+    );
+  box-shadow:
+    0 12px 30px rgba(30,41,59,0.08);
+  animation:
+    festival-float
+    8s
+    ease-in-out
+    infinite;
+}
+
+.muharram-crescent span {
+  position: absolute;
+  width: 82%;
+  height: 82%;
+  top: -8%;
+  right: -12%;
+  border-radius: 50%;
+  background:
+    rgba(255,255,255,0.98);
+}
+
+.muharram-stars span {
+  background:
+    rgba(100,116,139,0.7);
+  box-shadow:
+    0 0 8px rgba(100,116,139,0.26);
+}
+
+.muharram-glass {
+  position: absolute;
+  left: 7%;
+  bottom: 8%;
+  width: 170px;
+  height: 58px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.muharram-glass span {
+  display: block;
+  width: 20px;
+  height: 42px;
+  border-radius:
+    2px 2px 8px 8px;
+  border:
+    1px solid rgba(100,116,139,0.28);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(226,232,240,0.55),
+      rgba(100,116,139,0.2)
+    );
+  transform-origin: bottom;
+  animation:
+    festival-float
+    calc(5.8s + var(--i, 0) * .4s)
+    ease-in-out
+    infinite;
+}
+
+.muharram-glass span:nth-child(2) {
+  height: 52px;
+}
+
+.muharram-glass span:nth-child(3) {
+  height: 36px;
 }
 
 `;
