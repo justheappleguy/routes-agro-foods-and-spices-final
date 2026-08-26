@@ -492,7 +492,7 @@ function OnamOverlay() {
           aria-hidden="true"
         >
           <span />
-          <b>Happy Onam</b>
+          <b></b>
           <span />
         </div>
 
