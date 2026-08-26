@@ -1,0 +1,2 @@
+[functions.festival-theme]
+verify_jwt = false
