@@ -106,7 +106,7 @@ export function AppShell() {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="relative flex min-h-screen w-full bg-background text-foreground">
+      <div className="relative flex min-h-screen w-full text-foreground">
         {/* mobile scrim */}
         {mobileOpen && (
           <div

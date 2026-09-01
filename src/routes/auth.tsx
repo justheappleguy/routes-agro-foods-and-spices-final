@@ -58,7 +58,7 @@ function AuthPage() {
   };
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-background">
+    <div className="relative min-h-screen w-full overflow-hidden">
       {/* Ambient background */}
       <div aria-hidden className="absolute inset-0 -z-10">
         <div className="absolute -top-40 -left-40 size-[520px] rounded-full bg-brand/25 blur-3xl" />
