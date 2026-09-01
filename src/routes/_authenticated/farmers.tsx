@@ -264,7 +264,8 @@ function FarmersPage() {
       });
       clean.default_rate_per_kg = clean.default_rate_per_kg === null ? null : Number(clean.default_rate_per_kg);
       clean.collection_charge = clean.collection_charge === null ? null : Number(clean.collection_charge);
-      clean.previous_balance = clean.previous_balance === null ? 0 : Math.max(0, Number(clean.previous_balance ?? 0));
+      // Negative = advance / extra money paid by the farmer (a credit).
+      clean.previous_balance = clean.previous_balance === null ? 0 : Number(clean.previous_balance ?? 0);
       clean.previous_balance_date = clean.previous_balance_date || null;
       clean.previous_balance_note = clean.previous_balance_note || null;
       if (clean.id) delete clean.previous_balance_paid;
