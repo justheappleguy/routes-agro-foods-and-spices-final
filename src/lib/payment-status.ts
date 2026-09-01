@@ -18,3 +18,36 @@ export const paymentStatusTone = (v: string | null | undefined): string => {
     default: return "text-rose-600 dark:text-rose-400";
   }
 };
+
+/* ------------------------------------------------------------------ *
+ * Previous balance can be negative: that means the farmer paid extra
+ * (an advance / credit). `previous_balance_paid` doubles as "credit
+ * used" for negative balances, so the same two columns describe both.
+ * ------------------------------------------------------------------ */
+export function previousBalanceParts(
+  previousBalance: number | null | undefined,
+  previousBalancePaid: number | null | undefined,
+) {
+  const raw = Number(previousBalance ?? 0);
+  const settled = Math.max(0, Number(previousBalancePaid ?? 0));
+  if (raw < 0) {
+    const creditTotal = Math.abs(raw);
+    return {
+      isCredit: true,
+      due: 0,
+      paid: 0,
+      creditTotal,
+      creditUsed: Math.min(creditTotal, settled),
+      creditAvailable: Math.max(0, creditTotal - settled),
+    };
+  }
+  const paid = Math.min(raw, settled);
+  return {
+    isCredit: false,
+    due: Math.max(0, raw - paid),
+    paid,
+    creditTotal: 0,
+    creditUsed: 0,
+    creditAvailable: 0,
+  };
+}
