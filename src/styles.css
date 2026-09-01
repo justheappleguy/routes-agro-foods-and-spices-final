@@ -182,7 +182,9 @@
   html, body { height: 100%; }
   body {
     background-color: var(--color-background);
-    background-image: var(--app-bg);
+    background-image: var(--app-bg), var(--app-bg-image);
+    background-size: cover, cover;
+    background-position: center, center top;
     background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
