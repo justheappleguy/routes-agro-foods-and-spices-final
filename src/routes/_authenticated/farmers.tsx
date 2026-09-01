@@ -201,9 +201,10 @@ function FarmersPage() {
     ];
     const rows = filtered.map((f) => {
       const s = (stats as any)[f.id];
+      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
       const previous = Number(f.previous_balance ?? 0);
-      const previousPaid = Number(f.previous_balance_paid ?? 0);
-      const previousPending = Math.max(0, previous - previousPaid);
+      const previousPaid = pb.isCredit ? pb.creditUsed : pb.paid;
+      const previousPending = pb.isCredit ? -pb.creditAvailable : pb.due;
       return [
         f.name, f.mobile, f.whatsapp ?? "", f.panchayat ?? "", f.district ?? "",
         f.default_rate_per_kg ?? "", f.bank_name ?? "", f.account_number ?? "", f.ifsc_code ?? "",
@@ -564,7 +565,14 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-muted-foreground">{f.district ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg((stats as any)[f.id]?.weight ?? 0)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{inr(Math.max(0, Number(f.previous_balance ?? 0) - Number(f.previous_balance_paid ?? 0)))}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {(() => {
+                      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+                      return pb.isCredit
+                        ? <span className="text-emerald-600 dark:text-emerald-400">-{inr(pb.creditAvailable)} adv.</span>
+                        : inr(pb.due);
+                    })()}
+                  </td>
                   <td className="px-4 py-3 text-right tabular-nums font-medium text-rose-600 dark:text-rose-400">{inr((stats as any)[f.id]?.pending ?? 0)}</td>
 
                   <td className="px-4 py-3">
@@ -602,7 +610,10 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">
-                    {inr(filtered.reduce((sum, f) => sum + Math.max(0, Number(f.previous_balance ?? 0) - Number(f.previous_balance_paid ?? 0)), 0))}
+                    {inr(filtered.reduce((sum, f) => {
+                      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+                      return sum + pb.due - pb.creditAvailable;
+                    }, 0))}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
                   <td className="px-4 py-3" />
@@ -682,7 +693,13 @@ function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
           {farmer.farm_location && <div className="col-span-2"><span className="text-foreground font-medium">Farm Location:</span> {farmer.farm_location}</div>}
           {Number(farmer.previous_balance ?? 0) > 0 && (
             <div><span className="text-foreground font-medium">Previous Balance:</span>{" "}
-              {inr(Math.max(0, Number(farmer.previous_balance ?? 0) - Number(farmer.previous_balance_paid ?? 0)))}
+              {inr(previousBalanceParts(farmer.previous_balance, farmer.previous_balance_paid).due)}
+            </div>
+          )}
+          {Number(farmer.previous_balance ?? 0) < 0 && (
+            <div className="text-emerald-600 dark:text-emerald-400">
+              <span className="font-medium">Advance (extra paid):</span>{" "}
+              {inr(previousBalanceParts(farmer.previous_balance, farmer.previous_balance_paid).creditAvailable)}
             </div>
           )}
           {farmer.previous_balance_date && (
