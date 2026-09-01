@@ -268,9 +268,11 @@ function PaymentsPage() {
       }));
       const previousBalances: Receivable[] = (farmers ?? [])
         .map((f) => {
-          const total = Math.max(0, Number(f.previous_balance ?? 0));
-          const paid = Math.min(total, Math.max(0, Number(f.previous_balance_paid ?? 0)));
-          const pending = Math.max(0, total - paid);
+          const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+          // Negative previous balance = advance paid by the farmer, not a receivable.
+          const total = pb.isCredit ? 0 : Math.max(0, Number(f.previous_balance ?? 0));
+          const paid = pb.paid;
+          const pending = pb.due;
 
           return {
             source: "previous_balance" as const,
@@ -612,9 +614,10 @@ function PaymentsPage() {
     if (farmerFilter === "all" || !selectedFarmer) return null;
     const out = scopedPayments.filter((p) => p.direction === "out");
     const dates = out.map((p) => p.payment_date).sort();
-    const previousTotal = Math.max(0, Number(selectedFarmer.previous_balance ?? 0));
-    const previousPaid = Math.min(previousTotal, Math.max(0, Number(selectedFarmer.previous_balance_paid ?? 0)));
-    const previousPending = Math.max(0, previousTotal - previousPaid);
+    const pb = previousBalanceParts(selectedFarmer.previous_balance, selectedFarmer.previous_balance_paid);
+    const previousTotal = pb.isCredit ? 0 : Math.max(0, Number(selectedFarmer.previous_balance ?? 0));
+    const previousPaid = pb.paid;
+    const previousPending = pb.due;
 
     return {
       name: selectedFarmer.name,
@@ -630,8 +633,26 @@ function PaymentsPage() {
       paymentsCount: out.length,
       lastPaymentDate: dates.length ? dates[dates.length - 1] : null,
       weight: scopedReceivables.reduce((s, r) => s + (r.weight ?? 0), 0),
+      advanceAvailable: pb.creditAvailable,
     };
   }, [farmerFilter, selectedFarmer, scopedReceivables, scopedPayments]);
+
+  // Advance (extra money already paid) available per farmer, usable against pending bills.
+  const advanceByFarmer = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const f of farmers) {
+      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+      if (pb.creditAvailable > 0) m.set(f.id, pb.creditAvailable);
+    }
+    return m;
+  }, [farmers]);
+
+  const payAdvanceAvailable = payTarget?.farmer_id
+    ? (advanceByFarmer.get(payTarget.farmer_id) ?? 0)
+    : 0;
+  const payAdvanceApplied = payTarget
+    ? Math.min(payAdvanceAvailable, payTarget.pending)
+    : 0;
 
   // Month-based reporting: opening (carried forward) → closing balance.
   const monthly = useMemo(() => {
