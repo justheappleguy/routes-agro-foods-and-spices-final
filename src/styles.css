@@ -1,6 +1,6 @@
-@import "tailwindcss" source(none);
-@source "../src";
+@import "tailwindcss";
 @import "tw-animate-css";
+@source "../src";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -46,12 +46,13 @@
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-border: var(--sidebar-border);
+  --color-header: var(--header);
   --color-glass: var(--glass-border);
   --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
 }
 
-/* Cardamom & Spice theme — Light (plantation glass, background visible) */
+/* Cardamom & Spice theme — Light */
 :root {
   --radius: 0.9rem;
   --background: oklch(0.995 0.008 120 / 0.52);
@@ -77,17 +78,21 @@
   --brand-foreground: oklch(0.99 0.015 120);
   --brand-soft: oklch(0.68 0.14 138);
   --brand-muted: oklch(0.93 0.04 138 / 0.75);
-  --accent-orange: oklch(0.68 0.16 48);   /* chilli */
+  --accent-orange: oklch(0.68 0.16 48);
   --accent-sky: oklch(0.62 0.11 205);
-  --accent-violet: oklch(0.55 0.13 320);  /* clove */
+  --accent-violet: oklch(0.55 0.13 320);
   --accent-rose: oklch(0.60 0.18 20);
-  --accent-amber: oklch(0.76 0.16 78);    /* turmeric */
+  --accent-amber: oklch(0.76 0.16 78);
   --accent-teal: oklch(0.63 0.11 180);
-  --accent-lime: oklch(0.72 0.17 128);    /* fresh cardamom */
+  --accent-lime: oklch(0.72 0.17 128);
   --success: oklch(0.58 0.14 148);
   --warning: oklch(0.76 0.16 78);
   --info: oklch(0.62 0.11 205);
-  --sidebar: oklch(0.985 0.010 125 / 0.68);
+  
+  /* Highly transparent shell for Light Mode */
+  --sidebar: oklch(0.985 0.010 125 / 0.35);
+  --header: oklch(1 0.004 120 / 0.35);
+  
   --sidebar-foreground: oklch(0.20 0.045 150);
   --sidebar-border: oklch(0.92 0.014 125 / 0.55);
   --chart-1: oklch(0.46 0.14 148);
@@ -97,8 +102,7 @@
   --chart-5: oklch(0.40 0.07 160);
 }
 
-
-/* Cardamom & Spice theme — Dark (deep plantation glass, reference style) */
+/* Cardamom & Spice theme — Dark */
 .dark {
   --background: oklch(0.16 0.028 152);
   --foreground: oklch(0.95 0.015 125);
@@ -133,7 +137,11 @@
   --success: oklch(0.76 0.15 145);
   --warning: oklch(0.84 0.15 82);
   --info: oklch(0.72 0.10 205);
-  --sidebar: oklch(0.175 0.028 152);
+  
+  /* Highly transparent shell for Dark Mode */
+  --sidebar: oklch(0.175 0.028 152 / 0.35);
+  --header: oklch(0.22 0.032 152 / 0.35);
+  
   --sidebar-foreground: oklch(0.93 0.015 125);
   --sidebar-border: oklch(0.30 0.035 150);
   --chart-1: oklch(0.86 0.21 128);
@@ -178,7 +186,6 @@
     radial-gradient(circle at 8% 90%, rgba(34, 96, 62, 0.22), transparent 50%);
 }
 
-
 @layer base {
   * { border-color: var(--color-border); }
   html, body { height: 100%; }
@@ -195,7 +202,6 @@
     text-rendering: optimizeLegibility;
   }
   .tabular-nums { font-variant-numeric: tabular-nums; }
-  /* Readability boost: clearer small text, labels, numbers and chart ticks */
   table { font-size: 0.9375rem; }
   th { font-weight: 650; color: var(--color-foreground); }
   td { font-weight: 450; }
@@ -233,7 +239,6 @@
   .glass-header { backdrop-filter: blur(26px) saturate(180%); }
 }
 
-/* Reduce blur/raise opacity on small screens for readability + perf */
 @media (max-width: 767px) {
   :root { --glass-bg: rgba(255, 255, 255, 0.72); --glass-bg-soft: rgba(255, 255, 255, 0.56); }
   .dark { --glass-bg: rgba(20, 34, 25, 0.88); --glass-bg-soft: rgba(20, 34, 25, 0.80); }
@@ -276,11 +281,11 @@
 }
 
 @utility glass-nav {
-  background-color: color-mix(in srgb, var(--color-sidebar) 92%, transparent);
+  background-color: color-mix(in srgb, var(--color-sidebar) 100%, transparent);
 }
 
 @utility glass-header {
-  background-color: color-mix(in srgb, var(--color-card) 90%, transparent);
+  background-color: color-mix(in srgb, var(--color-header) 100%, transparent);
 }
 
 @utility glass-hover {
@@ -289,7 +294,6 @@
 }
 
 .liquid-blob { display: none !important; }
-
 
 /* Colourful accents --------------------------------------------------- */
 @utility hero-gradient {
@@ -348,3 +352,447 @@
   .anim-truck-drive, .anim-coin-drop, .anim-ripple, .anim-pop,
   .anim-dot-bounce, .anim-fade-in { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* =========================================================
+   OPERATION PAGE GLASS HEADER
+   =========================================================
+
+   IMPORTANT:
+   - Dashboard is NOT affected.
+   - Operation pages are detected from their existing layout:
+       max-w-[100rem] / max-w-[120rem] / max-w-7xl
+       + the flex-wrap/items-end/justify-between header row.
+   - The dashboard uses a SECTION as its first child, so it does
+     not match these selectors.
+   ========================================================= */
+
+
+/* =========================================================
+   1. OPERATION PAGE TITLE AREA
+   ========================================================= */
+
+/* 100rem pages:
+   Payments, Sorting & Grading, Drying & Polishing, etc. */
+div[class~="max-w-[100rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child,
+
+/* 120rem pages:
+   Collection and Dispatch and any other wide operation page */
+div[class~="max-w-[120rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child,
+
+/* 7xl operation pages:
+   Warehouse Stocks and similar pages.
+   Dashboard is safe because its first child is <section>, not this
+   flex header row. */
+div[class~="max-w-7xl"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child {
+  position: relative;
+
+  width: fit-content;
+  max-width: min(100%, 900px);
+
+  padding: 11px 16px;
+
+  border-radius: 14px;
+
+  background:
+    rgba(235, 245, 238, 0.42) !important;
+
+  border:
+    1px solid rgba(255, 255, 255, 0.30) !important;
+
+  backdrop-filter:
+    blur(10px)
+    saturate(125%);
+
+  -webkit-backdrop-filter:
+    blur(10px)
+    saturate(125%);
+
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.10);
+
+  isolation: isolate;
+}
+
+
+/* =========================================================
+   2. PAGE TITLE
+   ========================================================= */
+
+div[class~="max-w-[100rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1,
+
+div[class~="max-w-[120rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1,
+
+div[class~="max-w-7xl"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1 {
+  margin: 0 !important;
+
+  padding: 0 !important;
+
+  background: transparent !important;
+
+  border: 0 !important;
+
+  box-shadow: none !important;
+
+  color:
+    rgba(8, 27, 16, 0.98) !important;
+
+  font-weight:
+    800 !important;
+
+  line-height:
+    1.25;
+
+  text-shadow:
+    0 1px 1px rgba(255, 255, 255, 0.30);
+}
+
+
+/* =========================================================
+   3. PAGE DESCRIPTION
+   ========================================================= */
+
+div[class~="max-w-[100rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1 + p,
+
+div[class~="max-w-[120rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1 + p,
+
+div[class~="max-w-7xl"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1 + p {
+  margin:
+    4px 0 0 0 !important;
+
+  padding:
+    0 !important;
+
+  background:
+    transparent !important;
+
+  border:
+    0 !important;
+
+  box-shadow:
+    none !important;
+
+  color:
+    rgba(25, 48, 34, 0.88) !important;
+
+  font-weight:
+    550;
+
+  line-height:
+    1.45;
+}
+
+
+/* =========================================================
+   4. SEARCH / ACTION SIDE OF HEADER
+   ========================================================= */
+
+div[class~="max-w-[100rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:last-child,
+
+div[class~="max-w-[120rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:last-child,
+
+div[class~="max-w-7xl"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:last-child {
+  display: flex;
+
+  flex-wrap: wrap;
+
+  align-items: center;
+
+  gap: 0.5rem;
+}
+
+
+/* =========================================================
+   5. HEADER SEARCH INPUT
+   ========================================================= */
+
+div[class~="max-w-[100rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  input,
+
+div[class~="max-w-[120rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  input,
+
+div[class~="max-w-7xl"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  input {
+  background:
+    rgba(235, 245, 238, 0.28) !important;
+
+  border:
+    1px solid rgba(255, 255, 255, 0.28) !important;
+
+  color:
+    rgba(15, 34, 21, 0.96) !important;
+
+  backdrop-filter:
+    blur(7px);
+
+  -webkit-backdrop-filter:
+    blur(7px);
+}
+
+
+/* =========================================================
+   6. OPERATION PAGE MAIN CARDS
+   ========================================================= */
+
+div[class~="max-w-[100rem]"][class~="mx-auto"]
+  [data-slot="card"],
+
+div[class~="max-w-[120rem]"][class~="mx-auto"]
+  [data-slot="card"],
+
+div[class~="max-w-7xl"][class~="mx-auto"]
+  [data-slot="card"] {
+  background:
+    rgba(235, 245, 238, 0.36) !important;
+
+  border:
+    1px solid rgba(255, 255, 255, 0.28) !important;
+
+  box-shadow:
+    0 7px 24px rgba(0, 0, 0, 0.09) !important;
+
+  backdrop-filter:
+    blur(8px)
+    saturate(120%);
+
+  -webkit-backdrop-filter:
+    blur(8px)
+    saturate(120%);
+}
+
+
+/* =========================================================
+   7. LIGHT MODE TEXT CONTRAST
+   ========================================================= */
+
+:root:not(.dark)
+  div[class~="max-w-[100rem]"][class~="mx-auto"]
+  .text-muted-foreground,
+
+:root:not(.dark)
+  div[class~="max-w-[120rem]"][class~="mx-auto"]
+  .text-muted-foreground,
+
+:root:not(.dark)
+  div[class~="max-w-7xl"][class~="mx-auto"]
+  .text-muted-foreground {
+  color:
+    rgba(38, 57, 45, 0.86) !important;
+
+  opacity:
+    1 !important;
+}
+
+
+/* Labels */
+
+:root:not(.dark)
+  div[class~="max-w-[100rem]"][class~="mx-auto"]
+  label,
+
+:root:not(.dark)
+  div[class~="max-w-[120rem]"][class~="mx-auto"]
+  label,
+
+:root:not(.dark)
+  div[class~="max-w-7xl"][class~="mx-auto"]
+  label {
+  color:
+    rgba(14, 32, 21, 0.96) !important;
+
+  font-weight:
+    650;
+}
+
+
+/* =========================================================
+   8. TABLE TEXT
+   ========================================================= */
+
+:root:not(.dark)
+  div[class~="max-w-[100rem]"][class~="mx-auto"]
+  table th,
+
+:root:not(.dark)
+  div[class~="max-w-[120rem]"][class~="mx-auto"]
+  table th,
+
+:root:not(.dark)
+  div[class~="max-w-7xl"][class~="mx-auto"]
+  table th {
+  color:
+    rgba(8, 27, 16, 0.96) !important;
+
+  font-weight:
+    800 !important;
+}
+
+
+:root:not(.dark)
+  div[class~="max-w-[100rem]"][class~="mx-auto"]
+  table td,
+
+:root:not(.dark)
+  div[class~="max-w-[120rem]"][class~="mx-auto"]
+  table td,
+
+:root:not(.dark)
+  div[class~="max-w-7xl"][class~="mx-auto"]
+  table td {
+  color:
+    rgba(15, 32, 21, 0.94) !important;
+
+  font-weight:
+    550;
+}
+
+
+/* =========================================================
+   9. DARK MODE
+   ========================================================= */
+
+.dark
+  div[class~="max-w-[100rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child,
+
+.dark
+  div[class~="max-w-[120rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child,
+
+.dark
+  div[class~="max-w-7xl"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child {
+  background:
+    rgba(7, 29, 14, 0.48) !important;
+
+  border-color:
+    rgba(150, 210, 155, 0.15) !important;
+}
+
+
+.dark
+  div[class~="max-w-[100rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1,
+
+.dark
+  div[class~="max-w-[120rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1,
+
+.dark
+  div[class~="max-w-7xl"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1 {
+  color:
+    rgba(245, 255, 247, 0.98) !important;
+}
+
+
+.dark
+  div[class~="max-w-[100rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1 + p,
+
+.dark
+  div[class~="max-w-[120rem]"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1 + p,
+
+.dark
+  div[class~="max-w-7xl"][class~="mx-auto"]
+  > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+  > div:first-child
+  > h1 + p {
+  color:
+    rgba(215, 232, 219, 0.88) !important;
+}
+
+
+/* =========================================================
+   10. MOBILE
+   ========================================================= */
+
+@media (max-width: 768px) {
+  div[class~="max-w-[100rem]"][class~="mx-auto"]
+    > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+    > div:first-child,
+
+  div[class~="max-w-[120rem]"][class~="mx-auto"]
+    > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+    > div:first-child,
+
+  div[class~="max-w-7xl"][class~="mx-auto"]
+    > div[class~="flex"][class~="flex-wrap"][class~="items-end"][class~="justify-between"][class~="gap-4"]:first-child
+    > div:first-child {
+    width: 100%;
+
+    padding:
+      9px 12px;
+
+    border-radius:
+      11px;
+  }
+}
+
+
+/* =========================================================
+   11. DASHBOARD SAFETY
+   ========================================================= */
+
+/*
+   DO NOT add generic rules such as:
+
+   main h1
+   main > div h1
+   .max-w-7xl h1
+   .max-w-7xl > div
+
+   The dashboard also uses max-w-7xl.
+
+   The selectors above only target an operation-page header row
+   whose FIRST CHILD is the title/description column. The
+   dashboard starts with its own hero <section>, so its title
+   remains untouched.
+*/

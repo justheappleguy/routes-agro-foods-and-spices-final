@@ -173,7 +173,6 @@ function RootShell({
         <HeadContent />
       </head>
 
-      {/* TRANSPARENT BODY */}
       <body className="bg-transparent">
         {children}
         <Scripts />
@@ -219,29 +218,45 @@ function RootComponent() {
           <AuthProvider>
             <AuthListener />
 
-            {/* GLOBAL CARDAMOM IMAGE */}
-            <div className="fixed inset-0 z-0 overflow-hidden">
+            {/* =====================================================
+                GLOBAL CARDAMOM BACKGROUND
+                Slightly softened for better text readability
+                ===================================================== */}
+            <div className="fixed inset-0 z-0 overflow-hidden bg-black">
+              {/* Background image */}
               <div
-                className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+                aria-hidden
+                className="absolute -inset-[6px] bg-cover bg-center bg-no-repeat"
                 style={{
                   backgroundImage: `url(${cardamomBackground})`,
+                  filter:
+                    "blur(2px) brightness(0.76) saturate(0.95)",
+                  transform: "scale(1.015)",
                 }}
               />
 
-              {/* DARK OVERLAY */}
+              {/* Very light haze */}
               <div
                 aria-hidden
-                className="absolute inset-0 bg-black/45"
+                className="absolute inset-0 bg-white/10"
               />
 
-              {/* GREEN ATMOSPHERE */}
+              {/* Subtle dark readability layer */}
               <div
                 aria-hidden
-                className="absolute inset-0 bg-gradient-to-br from-emerald-950/25 via-transparent to-green-950/35"
+                className="absolute inset-0 bg-black/12"
+              />
+
+              {/* Gentle green atmosphere */}
+              <div
+                aria-hidden
+                className="absolute inset-0 bg-gradient-to-br from-emerald-950/18 via-transparent to-green-950/24"
               />
             </div>
 
-            {/* ALL PAGE CONTENT — TRANSPARENT */}
+            {/* =====================================================
+                ALL PAGE CONTENT
+                ===================================================== */}
             <div className="relative z-10 min-h-screen bg-transparent">
               <Outlet />
             </div>
