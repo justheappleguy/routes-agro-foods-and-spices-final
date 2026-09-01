@@ -9,7 +9,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("dark");
 
   useEffect(() => {
-    const stored = (typeof window !== "undefined" && localStorage.getItem("graamya-theme")) as Theme | null;
+    const stored = (typeof window !== "undefined" && localStorage.getItem("routes-theme")) as Theme | null;
     setThemeState(stored ?? "dark");
   }, []);
 
@@ -17,7 +17,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.classList.remove("light", "dark");
     root.classList.add(theme);
-    try { localStorage.setItem("graamya-theme", theme); } catch {}
+    try { localStorage.setItem("routes-theme", theme); } catch {}
   }, [theme]);
 
   const setTheme = (t: Theme) => setThemeState(t);
