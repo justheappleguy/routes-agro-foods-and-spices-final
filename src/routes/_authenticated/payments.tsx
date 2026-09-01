@@ -759,6 +759,8 @@ function PaymentsPage() {
 
 
   const openPay = (r: Receivable) => {
+    const adv = r.farmer_id ? Math.min(advanceByFarmer.get(r.farmer_id) ?? 0, r.pending) : 0;
+    const cashDue = Math.max(0, r.pending - adv);
     const draft = readLocalDraft<{
       targetKey: string;
       payAmount: string;
@@ -770,7 +772,7 @@ function PaymentsPage() {
 
     if (draft?.targetKey === rowKey(r)) {
       setPayTarget(r);
-      setPayAmount(draft.payAmount ?? r.pending.toFixed(2));
+      setPayAmount(draft.payAmount ?? cashDue.toFixed(2));
       setPayMethod(draft.payMethod ?? "cash");
       setPayRef(draft.payRef ?? "");
       setPayNotes(draft.payNotes ?? "");
@@ -778,7 +780,7 @@ function PaymentsPage() {
       setPayDraftRestored(true);
     } else {
       setPayTarget(r);
-      setPayAmount(r.pending.toFixed(2));
+      setPayAmount(cashDue.toFixed(2));
       setPayMethod("cash");
       setPayRef("");
       setPayNotes("");
@@ -792,13 +794,29 @@ function PaymentsPage() {
   const recordPayment = useMutation({
     mutationFn: async () => {
       if (!payTarget) throw new Error("Missing target");
-      const amt = Number(payAmount || 0);
-      if (!amt || amt <= 0) throw new Error("Enter a valid amount");
+      const amt = Math.max(0, Number(payAmount || 0));
       if (!payDate) throw new Error("Select the payment date");
-      const capped = Math.min(amt, payTarget.pending);
+      // Advance (extra money the farmer paid earlier) is settled first.
+      const advanceUsed = payTarget.source === "previous_balance" ? 0 : Math.min(payAdvanceApplied, payTarget.pending);
+      const cash = Math.min(amt, Math.max(0, payTarget.pending - advanceUsed));
+      if (cash <= 0 && advanceUsed <= 0) throw new Error("Enter a valid amount");
+      const capped = cash + advanceUsed;
       const newPaid = payTarget.paid + capped;
       const newPending = Math.max(0, payTarget.total - newPaid);
       const newStatus: PaymentStatus = newPending <= 0 ? "paid" : "partial";
+
+      if (advanceUsed > 0 && payTarget.farmer_id) {
+        const { data: fRow, error: fErr } = await (supabase.from("farmers") as any)
+          .select("previous_balance_paid")
+          .eq("id", payTarget.farmer_id)
+          .single();
+        if (fErr) throw fErr;
+        const used = Math.max(0, Number(fRow?.previous_balance_paid ?? 0));
+        const { error: uErr } = await (supabase.from("farmers") as any)
+          .update({ previous_balance_paid: used + advanceUsed })
+          .eq("id", payTarget.farmer_id);
+        if (uErr) throw uErr;
+      }
 
       if (payTarget.source === "previous_balance") {
         if (!payTarget.farmer_id) throw new Error("Previous balance is not linked to a farmer");
@@ -852,10 +870,11 @@ function PaymentsPage() {
         kind, direction: "out",
         farmer_id: payTarget.farmer_id,
         party_name: payTarget.farmer_id ? null : payTarget.party,
-        amount: capped,
+        amount: cash,
         method: payMethod || null,
         reference_no: payRef || payTarget.reference || null,
-        notes: payNotes || `Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`,
+        notes: (payNotes || `Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`)
+          + (advanceUsed > 0 ? ` (₹${advanceUsed.toFixed(2)} adjusted from advance)` : ""),
         created_by: user?.id ?? null,
       });
       if (ins.error) throw ins.error;
@@ -864,6 +883,7 @@ function PaymentsPage() {
       play("payment", "Payment recorded");
       toast.success("Payment recorded");
       qc.invalidateQueries({ queryKey: ["receivables"] });
+      qc.invalidateQueries({ queryKey: ["farmers"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["sorting"] });
