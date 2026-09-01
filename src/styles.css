@@ -98,31 +98,31 @@
 }
 
 
-/* Cardamom & Spice theme — Dark (deep plantation green) */
+/* Cardamom & Spice theme — Dark (deep plantation glass, reference style) */
 .dark {
-  --background: oklch(0.19 0.024 155);
-  --foreground: oklch(0.96 0.012 120);
-  --card: oklch(0.235 0.028 155);
-  --card-foreground: oklch(0.96 0.012 120);
-  --popover: oklch(0.235 0.028 155);
-  --popover-foreground: oklch(0.96 0.012 120);
-  --primary: oklch(0.78 0.17 132);
-  --primary-foreground: oklch(0.18 0.03 150);
-  --secondary: oklch(0.27 0.03 155);
-  --secondary-foreground: oklch(0.96 0.012 120);
-  --muted: oklch(0.27 0.03 155);
-  --muted-foreground: oklch(0.84 0.025 135);
-  --accent: oklch(0.31 0.045 145);
-  --accent-foreground: oklch(0.96 0.012 120);
+  --background: oklch(0.16 0.028 152);
+  --foreground: oklch(0.95 0.015 125);
+  --card: oklch(0.22 0.032 152);
+  --card-foreground: oklch(0.95 0.015 125);
+  --popover: oklch(0.22 0.032 152);
+  --popover-foreground: oklch(0.95 0.015 125);
+  --primary: oklch(0.86 0.21 128);
+  --primary-foreground: oklch(0.20 0.045 150);
+  --secondary: oklch(0.27 0.035 152);
+  --secondary-foreground: oklch(0.95 0.015 125);
+  --muted: oklch(0.27 0.035 152);
+  --muted-foreground: oklch(0.80 0.03 135);
+  --accent: oklch(0.32 0.05 148);
+  --accent-foreground: oklch(0.95 0.015 125);
   --destructive: oklch(0.64 0.19 28);
   --destructive-foreground: oklch(0.99 0.01 120);
-  --border: oklch(0.40 0.045 150);
-  --input: oklch(0.38 0.04 150);
-  --ring: oklch(0.78 0.17 132 / 0.5);
-  --brand: oklch(0.78 0.17 132);
-  --brand-foreground: oklch(0.18 0.03 150);
-  --brand-soft: oklch(0.62 0.12 142);
-  --brand-muted: oklch(0.34 0.05 145);
+  --border: oklch(0.36 0.045 150);
+  --input: oklch(0.34 0.04 150);
+  --ring: oklch(0.86 0.21 128 / 0.5);
+  --brand: oklch(0.86 0.21 128);
+  --brand-foreground: oklch(0.20 0.045 150);
+  --brand-soft: oklch(0.66 0.14 140);
+  --brand-muted: oklch(0.32 0.05 148);
   --accent-orange: oklch(0.75 0.16 50);
   --accent-sky: oklch(0.72 0.10 205);
   --accent-violet: oklch(0.68 0.13 320);
