@@ -136,11 +136,11 @@
   --sidebar: oklch(0.205 0.026 155);
   --sidebar-foreground: oklch(0.94 0.012 120);
   --sidebar-border: oklch(0.30 0.03 150);
-  --chart-1: oklch(0.78 0.17 132);
-  --chart-2: oklch(0.66 0.12 160);
-  --chart-3: oklch(0.84 0.15 82);
-  --chart-4: oklch(0.75 0.16 50);
-  --chart-5: oklch(0.60 0.09 200);
+  --chart-1: oklch(0.80 0.18 132);
+  --chart-2: oklch(0.76 0.13 160);
+  --chart-3: oklch(0.86 0.15 82);
+  --chart-4: oklch(0.78 0.17 50);
+  --chart-5: oklch(0.72 0.10 200);
 }
 
 /* ==========================================================================
@@ -186,8 +186,18 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     font-feature-settings: "cv11", "ss01";
+    text-rendering: optimizeLegibility;
   }
   .tabular-nums { font-variant-numeric: tabular-nums; }
+  /* Readability boost: clearer small text, labels, numbers and chart ticks */
+  table { font-size: 0.9375rem; }
+  th { font-weight: 650; color: var(--color-foreground); }
+  td { font-weight: 450; }
+  .text-muted-foreground { color: var(--color-muted-foreground); }
+  .text-xs { letter-spacing: 0.01em; }
+  .recharts-text { fill: var(--color-foreground); font-weight: 550; }
+  .recharts-legend-item-text { color: var(--color-foreground) !important; font-weight: 550; }
+  strong, b { font-weight: 700; }
 }
 
 /* Core glass surfaces --------------------------------------------------- */
