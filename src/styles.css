@@ -154,6 +154,7 @@
   --glass-highlight: rgba(255, 255, 255, 0.72);
   --glass-shadow: 0 10px 34px rgba(28, 60, 36, 0.10);
   --glass-reflection: linear-gradient(135deg, rgba(255, 255, 255, 0.24), transparent 35%);
+  --app-bg-image: none;
   --app-bg:
     radial-gradient(circle at 12% 14%, rgba(76, 155, 88, 0.16), transparent 42%),
     radial-gradient(circle at 86% 70%, rgba(196, 154, 54, 0.12), transparent 44%),
@@ -168,6 +169,7 @@
   --glass-highlight: rgba(215, 255, 205, 0.10);
   --glass-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
   --glass-reflection: linear-gradient(135deg, rgba(205, 255, 195, 0.09), transparent 35%);
+  --app-bg-image: url("/__l5e/assets-v1/7a37224f-1d40-4a44-9726-eb1432601948/bg-plantation.jpg");
   --app-bg:
     radial-gradient(ellipse 90% 60% at 50% -10%, rgba(74, 150, 84, 0.22), transparent 60%),
     radial-gradient(circle at 88% 78%, rgba(190, 225, 90, 0.08), transparent 45%),
