@@ -1238,6 +1238,7 @@ function FarmerFormDialog({
                 <Input
                   type="number"
                   step="0.01"
+                  placeholder="e.g. 1200 or -300"
                   value={value.previous_balance ?? ""}
                   onChange={(e) =>
                     onChange({
@@ -1250,10 +1251,15 @@ function FarmerFormDialog({
                   }
                 />
 
+                <p className="text-[11px] text-muted-foreground">
+                  Positive = amount the farmer owes.
+                  Negative = farmer advance/credit.
+                </p>
+
                 {Number(value.previous_balance ?? 0) < 0 && (
                   <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                     Advance / extra money:{" "}
-                    {inr(
+                    -{inr(
                       Math.abs(
                         Number(value.previous_balance ?? 0),
                       ),
@@ -1456,6 +1462,7 @@ function FarmerFormDialog({
                       <Input
                         type="number"
                         step="0.01"
+                        placeholder="e.g. 1200 or -300"
                         value={f.opening_balance ?? 0}
                         onChange={(e) =>
                           setFarms(
@@ -1474,10 +1481,15 @@ function FarmerFormDialog({
                         }
                       />
 
+                      <div className="text-[11px] text-muted-foreground">
+                        Enter a positive amount if the farmer owes the company.
+                        Enter a negative amount for an advance/credit.
+                      </div>
+
                       {Number(f.opening_balance ?? 0) < 0 && (
                         <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                           Advance / credit:{" "}
-                          {inr(
+                          -{inr(
                             Math.abs(
                               Number(
                                 f.opening_balance ?? 0,
