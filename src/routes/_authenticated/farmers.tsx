@@ -154,14 +154,11 @@ function FarmersPage() {
       }
 
       for (const farmer of farmers) {
-        const previousPending = Math.max(
-          0,
-          Number(farmer.previous_balance ?? 0) -
-          Number(farmer.previous_balance_paid ?? 0),
-        );
-        if (previousPending <= 0) continue;
+        const p = previousBalanceParts(farmer.previous_balance, farmer.previous_balance_paid);
+        if (p.due <= 0 && p.creditAvailable <= 0) continue;
         const s = (acc[farmer.id] ??= { weight: 0, earned: 0, pending: 0 });
-        s.pending += previousPending;
+        // Advance money the farmer already paid reduces what is still owed to them.
+        s.pending = Math.max(0, s.pending + p.due - p.creditAvailable);
       }
 
       return acc;
