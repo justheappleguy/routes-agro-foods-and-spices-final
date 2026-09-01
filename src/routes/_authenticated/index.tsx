@@ -528,12 +528,12 @@ function Dashboard() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data?.monthlyChart ?? []} barGap={2} barCategoryGap="18%">
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                    <XAxis dataKey="month" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} />
-                    <YAxis stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => inrShort(v)} />
-                    <Tooltip formatter={(v: number) => inr(v)} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <XAxis dataKey="month" stroke="var(--foreground)" fontSize={13} fontWeight={600} tickLine={false} axisLine={false} />
+                    <YAxis stroke="var(--foreground)" fontSize={13} fontWeight={600} tickLine={false} axisLine={false} tickFormatter={(v) => inrShort(v)} />
+                    <Tooltip formatter={(v: number) => inr(v)} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)", fontWeight: 600 }} labelStyle={{ color: "var(--foreground)" }} />
+                    <Legend wrapperStyle={{ fontSize: 13, fontWeight: 600 }} />
                     <Bar dataKey="revenue" name="Total Revenue" fill="var(--brand)" radius={[6, 6, 0, 0]} />
-                    <Bar dataKey="received" name="Total Payment Received" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="received" name="Total Payment Received" fill="var(--accent-sky)" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
             </ChartScroller>
@@ -550,10 +550,10 @@ function Dashboard() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data?.monthlyChartKg ?? []}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                    <XAxis dataKey="month" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} />
-                    <YAxis stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${Math.round(v)}`} />
-                    <Tooltip formatter={(v: number) => kg(v)} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }} />
-                    <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                    <XAxis dataKey="month" stroke="var(--foreground)" fontSize={13} fontWeight={600} tickLine={false} axisLine={false} />
+                    <YAxis stroke="var(--foreground)" fontSize={13} fontWeight={600} tickLine={false} axisLine={false} tickFormatter={(v) => `${Math.round(v)}`} />
+                    <Tooltip formatter={(v: number) => kg(v)} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)", fontWeight: 600 }} labelStyle={{ color: "var(--foreground)" }} />
+                    <Bar dataKey="value" fill="var(--accent-sky)" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
             </ChartScroller>

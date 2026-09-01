@@ -65,7 +65,7 @@
   --secondary: oklch(0.955 0.020 120);
   --secondary-foreground: oklch(0.30 0.05 150);
   --muted: oklch(0.955 0.016 120);
-  --muted-foreground: oklch(0.50 0.03 140);
+  --muted-foreground: oklch(0.40 0.035 140);
   --accent: oklch(0.93 0.045 135);
   --accent-foreground: oklch(0.28 0.07 150);
   --destructive: oklch(0.55 0.20 30);
@@ -111,13 +111,13 @@
   --secondary: oklch(0.27 0.03 155);
   --secondary-foreground: oklch(0.96 0.012 120);
   --muted: oklch(0.27 0.03 155);
-  --muted-foreground: oklch(0.72 0.03 135);
+  --muted-foreground: oklch(0.84 0.025 135);
   --accent: oklch(0.31 0.045 145);
   --accent-foreground: oklch(0.96 0.012 120);
   --destructive: oklch(0.64 0.19 28);
   --destructive-foreground: oklch(0.99 0.01 120);
-  --border: oklch(0.31 0.03 150);
-  --input: oklch(0.29 0.03 150);
+  --border: oklch(0.40 0.045 150);
+  --input: oklch(0.38 0.04 150);
   --ring: oklch(0.78 0.17 132 / 0.5);
   --brand: oklch(0.78 0.17 132);
   --brand-foreground: oklch(0.18 0.03 150);
@@ -136,11 +136,11 @@
   --sidebar: oklch(0.205 0.026 155);
   --sidebar-foreground: oklch(0.94 0.012 120);
   --sidebar-border: oklch(0.30 0.03 150);
-  --chart-1: oklch(0.78 0.17 132);
-  --chart-2: oklch(0.66 0.12 160);
-  --chart-3: oklch(0.84 0.15 82);
-  --chart-4: oklch(0.75 0.16 50);
-  --chart-5: oklch(0.60 0.09 200);
+  --chart-1: oklch(0.80 0.18 132);
+  --chart-2: oklch(0.76 0.13 160);
+  --chart-3: oklch(0.86 0.15 82);
+  --chart-4: oklch(0.78 0.17 50);
+  --chart-5: oklch(0.72 0.10 200);
 }
 
 /* ==========================================================================
@@ -186,8 +186,18 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     font-feature-settings: "cv11", "ss01";
+    text-rendering: optimizeLegibility;
   }
   .tabular-nums { font-variant-numeric: tabular-nums; }
+  /* Readability boost: clearer small text, labels, numbers and chart ticks */
+  table { font-size: 0.9375rem; }
+  th { font-weight: 650; color: var(--color-foreground); }
+  td { font-weight: 450; }
+  .text-muted-foreground { color: var(--color-muted-foreground); }
+  .text-xs { letter-spacing: 0.01em; }
+  .recharts-text { fill: var(--color-foreground); font-weight: 550; }
+  .recharts-legend-item-text { color: var(--color-foreground) !important; font-weight: 550; }
+  strong, b { font-weight: 700; }
 }
 
 /* Core glass surfaces --------------------------------------------------- */
