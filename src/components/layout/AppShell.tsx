@@ -84,18 +84,15 @@ export function AppShell() {
         to={item.to as string}
         onClick={() => setMobileOpen(false)}
         className={cn(
-          "group relative flex items-center rounded-xl text-sm font-medium transition-colors duration-200",
+          "group relative flex items-center rounded-full text-sm font-medium transition-all duration-200",
           "min-h-11 px-3 gap-3",
           active
-            ? "bg-primary/10 text-primary"
+            ? "bg-primary text-primary-foreground shadow-[0_6px_20px_-4px] shadow-primary/40"
             : "text-sidebar-foreground/70 hover:bg-muted hover:text-sidebar-foreground",
           !expanded && "justify-center px-0 gap-0",
         )}
       >
-        {active && (
-          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-primary" />
-        )}
-        <Icon className={cn("size-[18px] shrink-0", active ? "text-primary" : "text-muted-foreground group-hover:text-foreground")} />
+        <Icon className={cn("size-[18px] shrink-0", active ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground")} />
         <span className={cn("truncate", !expanded && "hidden")}>{item.label}</span>
       </Link>
     );
