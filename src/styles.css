@@ -220,7 +220,7 @@
 /* Reduce blur/raise opacity on small screens for readability + perf */
 @media (max-width: 767px) {
   :root { --glass-bg: rgba(255, 255, 255, 0.86); --glass-bg-soft: rgba(255, 255, 255, 0.78); }
-  .dark { --glass-bg: rgba(24, 24, 27, 0.86); --glass-bg-soft: rgba(24, 24, 27, 0.78); }
+  .dark { --glass-bg: rgba(20, 34, 25, 0.88); --glass-bg-soft: rgba(20, 34, 25, 0.80); }
   @supports (backdrop-filter: blur(20px)) {
     .glass, .glass-card, .glass-panel, .card-elevated, .glass-nav, .glass-header {
       backdrop-filter: blur(14px) saturate(150%);
