@@ -864,6 +864,7 @@ function PaymentsPage() {
         if (upd.error) throw upd.error;
       }
 
+      if (cash <= 0) return; // fully settled from the farmer's advance
       const kind = (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "collection";
       const ins = await supabase.from("payments").insert({
         payment_date: payDate,
@@ -1594,6 +1595,12 @@ function PaymentsPage() {
             <F label="Amount (₹)" required>
               <Input type="number" step="0.01" className="tabular-nums" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
             </F>
+            {payAdvanceApplied > 0 && (
+              <div className="md:col-span-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                Advance available: {inr(payAdvanceAvailable)} · {inr(payAdvanceApplied)} will be adjusted
+                automatically against this bill, so only {inr(Math.max(0, (payTarget?.pending ?? 0) - payAdvanceApplied))} needs to be paid.
+              </div>
+            )}
             <F label="Method">
               <Select value={payMethod} onValueChange={setPayMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -1620,7 +1627,7 @@ function PaymentsPage() {
                   clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
                   setPayDraftRestored(false);
                   if (payTarget) {
-                    setPayAmount(payTarget.pending.toFixed(2));
+                    setPayAmount(Math.max(0, payTarget.pending - payAdvanceApplied).toFixed(2));
                     setPayMethod("cash");
                     setPayRef("");
                     setPayNotes("");
