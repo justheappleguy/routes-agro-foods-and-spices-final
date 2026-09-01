@@ -898,9 +898,18 @@ function FarmerFormDialog({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
             <div className="space-y-1.5">
               <Label>Previous Balance (₹)</Label>
-              <Input type="number" step="0.01" min="0"
+              <Input type="number" step="0.01"
                 value={value.previous_balance ?? ""}
-                onChange={(e) => onChange({ ...value, previous_balance: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })} />
+                onChange={(e) => onChange({ ...value, previous_balance: e.target.value === "" ? 0 : Number(e.target.value) })} />
+              <p className="text-[11px] text-muted-foreground">
+                Use a negative value (e.g. -5000) if the farmer paid extra. That advance is
+                automatically adjusted against their future pending payments.
+              </p>
+              {Number(value.previous_balance ?? 0) < 0 && (
+                <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  Advance / extra money: {inr(Math.abs(Number(value.previous_balance ?? 0)))}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label>Balance Date</Label>
