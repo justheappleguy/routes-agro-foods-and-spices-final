@@ -24,7 +24,7 @@ import { Plus, Pencil, Trash2, Save, Wallet, ArrowDownCircle, ArrowUpCircle, Ind
 import { toast } from "sonner";
 import { inr, fmtDate, fmtDateTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
-import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, previousBalanceParts, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
 import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -268,9 +268,11 @@ function PaymentsPage() {
       }));
       const previousBalances: Receivable[] = (farmers ?? [])
         .map((f) => {
-          const total = Math.max(0, Number(f.previous_balance ?? 0));
-          const paid = Math.min(total, Math.max(0, Number(f.previous_balance_paid ?? 0)));
-          const pending = Math.max(0, total - paid);
+          const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+          // Negative previous balance = advance paid by the farmer, not a receivable.
+          const total = pb.isCredit ? 0 : Math.max(0, Number(f.previous_balance ?? 0));
+          const paid = pb.paid;
+          const pending = pb.due;
 
           return {
             source: "previous_balance" as const,
@@ -612,9 +614,10 @@ function PaymentsPage() {
     if (farmerFilter === "all" || !selectedFarmer) return null;
     const out = scopedPayments.filter((p) => p.direction === "out");
     const dates = out.map((p) => p.payment_date).sort();
-    const previousTotal = Math.max(0, Number(selectedFarmer.previous_balance ?? 0));
-    const previousPaid = Math.min(previousTotal, Math.max(0, Number(selectedFarmer.previous_balance_paid ?? 0)));
-    const previousPending = Math.max(0, previousTotal - previousPaid);
+    const pb = previousBalanceParts(selectedFarmer.previous_balance, selectedFarmer.previous_balance_paid);
+    const previousTotal = pb.isCredit ? 0 : Math.max(0, Number(selectedFarmer.previous_balance ?? 0));
+    const previousPaid = pb.paid;
+    const previousPending = pb.due;
 
     return {
       name: selectedFarmer.name,
@@ -630,8 +633,26 @@ function PaymentsPage() {
       paymentsCount: out.length,
       lastPaymentDate: dates.length ? dates[dates.length - 1] : null,
       weight: scopedReceivables.reduce((s, r) => s + (r.weight ?? 0), 0),
+      advanceAvailable: pb.creditAvailable,
     };
   }, [farmerFilter, selectedFarmer, scopedReceivables, scopedPayments]);
+
+  // Advance (extra money already paid) available per farmer, usable against pending bills.
+  const advanceByFarmer = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const f of farmers) {
+      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+      if (pb.creditAvailable > 0) m.set(f.id, pb.creditAvailable);
+    }
+    return m;
+  }, [farmers]);
+
+  const payAdvanceAvailable = payTarget?.farmer_id
+    ? (advanceByFarmer.get(payTarget.farmer_id) ?? 0)
+    : 0;
+  const payAdvanceApplied = payTarget
+    ? Math.min(payAdvanceAvailable, payTarget.pending)
+    : 0;
 
   // Month-based reporting: opening (carried forward) → closing balance.
   const monthly = useMemo(() => {
@@ -738,6 +759,8 @@ function PaymentsPage() {
 
 
   const openPay = (r: Receivable) => {
+    const adv = r.farmer_id ? Math.min(advanceByFarmer.get(r.farmer_id) ?? 0, r.pending) : 0;
+    const cashDue = Math.max(0, r.pending - adv);
     const draft = readLocalDraft<{
       targetKey: string;
       payAmount: string;
@@ -749,7 +772,7 @@ function PaymentsPage() {
 
     if (draft?.targetKey === rowKey(r)) {
       setPayTarget(r);
-      setPayAmount(draft.payAmount ?? r.pending.toFixed(2));
+      setPayAmount(draft.payAmount ?? cashDue.toFixed(2));
       setPayMethod(draft.payMethod ?? "cash");
       setPayRef(draft.payRef ?? "");
       setPayNotes(draft.payNotes ?? "");
@@ -757,7 +780,7 @@ function PaymentsPage() {
       setPayDraftRestored(true);
     } else {
       setPayTarget(r);
-      setPayAmount(r.pending.toFixed(2));
+      setPayAmount(cashDue.toFixed(2));
       setPayMethod("cash");
       setPayRef("");
       setPayNotes("");
@@ -771,13 +794,29 @@ function PaymentsPage() {
   const recordPayment = useMutation({
     mutationFn: async () => {
       if (!payTarget) throw new Error("Missing target");
-      const amt = Number(payAmount || 0);
-      if (!amt || amt <= 0) throw new Error("Enter a valid amount");
+      const amt = Math.max(0, Number(payAmount || 0));
       if (!payDate) throw new Error("Select the payment date");
-      const capped = Math.min(amt, payTarget.pending);
+      // Advance (extra money the farmer paid earlier) is settled first.
+      const advanceUsed = payTarget.source === "previous_balance" ? 0 : Math.min(payAdvanceApplied, payTarget.pending);
+      const cash = Math.min(amt, Math.max(0, payTarget.pending - advanceUsed));
+      if (cash <= 0 && advanceUsed <= 0) throw new Error("Enter a valid amount");
+      const capped = cash + advanceUsed;
       const newPaid = payTarget.paid + capped;
       const newPending = Math.max(0, payTarget.total - newPaid);
       const newStatus: PaymentStatus = newPending <= 0 ? "paid" : "partial";
+
+      if (advanceUsed > 0 && payTarget.farmer_id) {
+        const { data: fRow, error: fErr } = await (supabase.from("farmers") as any)
+          .select("previous_balance_paid")
+          .eq("id", payTarget.farmer_id)
+          .single();
+        if (fErr) throw fErr;
+        const used = Math.max(0, Number(fRow?.previous_balance_paid ?? 0));
+        const { error: uErr } = await (supabase.from("farmers") as any)
+          .update({ previous_balance_paid: used + advanceUsed })
+          .eq("id", payTarget.farmer_id);
+        if (uErr) throw uErr;
+      }
 
       if (payTarget.source === "previous_balance") {
         if (!payTarget.farmer_id) throw new Error("Previous balance is not linked to a farmer");
@@ -825,16 +864,18 @@ function PaymentsPage() {
         if (upd.error) throw upd.error;
       }
 
+      if (cash <= 0) return; // fully settled from the farmer's advance
       const kind = (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "collection";
       const ins = await supabase.from("payments").insert({
         payment_date: payDate,
         kind, direction: "out",
         farmer_id: payTarget.farmer_id,
         party_name: payTarget.farmer_id ? null : payTarget.party,
-        amount: capped,
+        amount: cash,
         method: payMethod || null,
         reference_no: payRef || payTarget.reference || null,
-        notes: payNotes || `Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`,
+        notes: (payNotes || `Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`)
+          + (advanceUsed > 0 ? ` (₹${advanceUsed.toFixed(2)} adjusted from advance)` : ""),
         created_by: user?.id ?? null,
       });
       if (ins.error) throw ins.error;
@@ -843,6 +884,7 @@ function PaymentsPage() {
       play("payment", "Payment recorded");
       toast.success("Payment recorded");
       qc.invalidateQueries({ queryKey: ["receivables"] });
+      qc.invalidateQueries({ queryKey: ["farmers"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["sorting"] });
@@ -1255,6 +1297,9 @@ function PaymentsPage() {
             <Stat label="Current Purchases" value={inr(farmerSummary.purchases)} />
             <Stat label="Previous Balance" value={inr(farmerSummary.previousBalance)} tone="text-amber-600 dark:text-amber-400" />
             <Stat label="Previous Balance Pending" value={inr(farmerSummary.previousBalancePending)} tone="text-orange-600 dark:text-orange-400" />
+            {farmerSummary.advanceAvailable > 0 && (
+              <Stat label="Advance (Extra Paid)" value={inr(farmerSummary.advanceAvailable)} tone="text-emerald-600 dark:text-emerald-400" />
+            )}
             <Stat label="Total Paid" value={inr(farmerSummary.paid)} tone="text-emerald-600 dark:text-emerald-400" />
             <Stat label="Total Balance Due" value={inr(farmerSummary.pending)} tone="text-rose-600 dark:text-rose-400" />
             <Stat label="No. of Payments" value={String(farmerSummary.paymentsCount)} />
@@ -1553,6 +1598,12 @@ function PaymentsPage() {
             <F label="Amount (₹)" required>
               <Input type="number" step="0.01" className="tabular-nums" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
             </F>
+            {payAdvanceApplied > 0 && (
+              <div className="md:col-span-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                Advance available: {inr(payAdvanceAvailable)} · {inr(payAdvanceApplied)} will be adjusted
+                automatically against this bill, so only {inr(Math.max(0, (payTarget?.pending ?? 0) - payAdvanceApplied))} needs to be paid.
+              </div>
+            )}
             <F label="Method">
               <Select value={payMethod} onValueChange={setPayMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -1579,7 +1630,7 @@ function PaymentsPage() {
                   clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
                   setPayDraftRestored(false);
                   if (payTarget) {
-                    setPayAmount(payTarget.pending.toFixed(2));
+                    setPayAmount(Math.max(0, payTarget.pending - payAdvanceApplied).toFixed(2));
                     setPayMethod("cash");
                     setPayRef("");
                     setPayNotes("");

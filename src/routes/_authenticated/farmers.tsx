@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Plus, Pencil, Trash2, Search, Eye, Download } from "lucide-react";
 import { inr, kg, fmtDate, todayIso } from "@/lib/format";
+import { previousBalanceParts } from "@/lib/payment-status";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 
@@ -154,14 +155,11 @@ function FarmersPage() {
       }
 
       for (const farmer of farmers) {
-        const previousPending = Math.max(
-          0,
-          Number(farmer.previous_balance ?? 0) -
-          Number(farmer.previous_balance_paid ?? 0),
-        );
-        if (previousPending <= 0) continue;
+        const p = previousBalanceParts(farmer.previous_balance, farmer.previous_balance_paid);
+        if (p.due <= 0 && p.creditAvailable <= 0) continue;
         const s = (acc[farmer.id] ??= { weight: 0, earned: 0, pending: 0 });
-        s.pending += previousPending;
+        // Advance money the farmer already paid reduces what is still owed to them.
+        s.pending = Math.max(0, s.pending + p.due - p.creditAvailable);
       }
 
       return acc;
@@ -203,9 +201,10 @@ function FarmersPage() {
     ];
     const rows = filtered.map((f) => {
       const s = (stats as any)[f.id];
+      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
       const previous = Number(f.previous_balance ?? 0);
-      const previousPaid = Number(f.previous_balance_paid ?? 0);
-      const previousPending = Math.max(0, previous - previousPaid);
+      const previousPaid = pb.isCredit ? pb.creditUsed : pb.paid;
+      const previousPending = pb.isCredit ? -pb.creditAvailable : pb.due;
       return [
         f.name, f.mobile, f.whatsapp ?? "", f.panchayat ?? "", f.district ?? "",
         f.default_rate_per_kg ?? "", f.bank_name ?? "", f.account_number ?? "", f.ifsc_code ?? "",
@@ -264,7 +263,8 @@ function FarmersPage() {
       });
       clean.default_rate_per_kg = clean.default_rate_per_kg === null ? null : Number(clean.default_rate_per_kg);
       clean.collection_charge = clean.collection_charge === null ? null : Number(clean.collection_charge);
-      clean.previous_balance = clean.previous_balance === null ? 0 : Math.max(0, Number(clean.previous_balance ?? 0));
+      // Negative = advance / extra money paid by the farmer (a credit).
+      clean.previous_balance = clean.previous_balance === null ? 0 : Number(clean.previous_balance ?? 0);
       clean.previous_balance_date = clean.previous_balance_date || null;
       clean.previous_balance_note = clean.previous_balance_note || null;
       if (clean.id) delete clean.previous_balance_paid;
@@ -565,7 +565,14 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-muted-foreground">{f.district ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg((stats as any)[f.id]?.weight ?? 0)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{inr(Math.max(0, Number(f.previous_balance ?? 0) - Number(f.previous_balance_paid ?? 0)))}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {(() => {
+                      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+                      return pb.isCredit
+                        ? <span className="text-emerald-600 dark:text-emerald-400">-{inr(pb.creditAvailable)} adv.</span>
+                        : inr(pb.due);
+                    })()}
+                  </td>
                   <td className="px-4 py-3 text-right tabular-nums font-medium text-rose-600 dark:text-rose-400">{inr((stats as any)[f.id]?.pending ?? 0)}</td>
 
                   <td className="px-4 py-3">
@@ -603,7 +610,10 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">
-                    {inr(filtered.reduce((sum, f) => sum + Math.max(0, Number(f.previous_balance ?? 0) - Number(f.previous_balance_paid ?? 0)), 0))}
+                    {inr(filtered.reduce((sum, f) => {
+                      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+                      return sum + pb.due - pb.creditAvailable;
+                    }, 0))}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
                   <td className="px-4 py-3" />
@@ -683,7 +693,13 @@ function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
           {farmer.farm_location && <div className="col-span-2"><span className="text-foreground font-medium">Farm Location:</span> {farmer.farm_location}</div>}
           {Number(farmer.previous_balance ?? 0) > 0 && (
             <div><span className="text-foreground font-medium">Previous Balance:</span>{" "}
-              {inr(Math.max(0, Number(farmer.previous_balance ?? 0) - Number(farmer.previous_balance_paid ?? 0)))}
+              {inr(previousBalanceParts(farmer.previous_balance, farmer.previous_balance_paid).due)}
+            </div>
+          )}
+          {Number(farmer.previous_balance ?? 0) < 0 && (
+            <div className="text-emerald-600 dark:text-emerald-400">
+              <span className="font-medium">Advance (extra paid):</span>{" "}
+              {inr(previousBalanceParts(farmer.previous_balance, farmer.previous_balance_paid).creditAvailable)}
             </div>
           )}
           {farmer.previous_balance_date && (
@@ -898,9 +914,18 @@ function FarmerFormDialog({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
             <div className="space-y-1.5">
               <Label>Previous Balance (₹)</Label>
-              <Input type="number" step="0.01" min="0"
+              <Input type="number" step="0.01"
                 value={value.previous_balance ?? ""}
-                onChange={(e) => onChange({ ...value, previous_balance: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })} />
+                onChange={(e) => onChange({ ...value, previous_balance: e.target.value === "" ? 0 : Number(e.target.value) })} />
+              <p className="text-[11px] text-muted-foreground">
+                Use a negative value (e.g. -5000) if the farmer paid extra. That advance is
+                automatically adjusted against their future pending payments.
+              </p>
+              {Number(value.previous_balance ?? 0) < 0 && (
+                <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  Advance / extra money: {inr(Math.abs(Number(value.previous_balance ?? 0)))}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label>Balance Date</Label>
