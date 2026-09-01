@@ -51,32 +51,32 @@
   --font-mono: 'Geist Mono', ui-monospace, monospace;
 }
 
-/* Cardamom & Spice theme — Light (warm cream + green cardamom pod) */
+/* Cardamom & Spice theme — Light (clean warm white + green cardamom pod) */
 :root {
   --radius: 0.9rem;
-  --background: oklch(0.977 0.012 120);
-  --foreground: oklch(0.24 0.035 150);
-  --card: oklch(0.995 0.006 120);
-  --card-foreground: oklch(0.24 0.035 150);
-  --popover: oklch(0.995 0.006 120);
-  --popover-foreground: oklch(0.24 0.035 150);
+  --background: oklch(0.995 0.008 120);
+  --foreground: oklch(0.22 0.035 150);
+  --card: oklch(1 0.004 120);
+  --card-foreground: oklch(0.22 0.035 150);
+  --popover: oklch(1 0.004 120);
+  --popover-foreground: oklch(0.22 0.035 150);
   --primary: oklch(0.50 0.13 148);
   --primary-foreground: oklch(0.985 0.02 120);
-  --secondary: oklch(0.955 0.020 120);
+  --secondary: oklch(0.975 0.014 120);
   --secondary-foreground: oklch(0.30 0.05 150);
-  --muted: oklch(0.955 0.016 120);
-  --muted-foreground: oklch(0.40 0.035 140);
-  --accent: oklch(0.93 0.045 135);
+  --muted: oklch(0.975 0.012 120);
+  --muted-foreground: oklch(0.42 0.035 140);
+  --accent: oklch(0.955 0.035 135);
   --accent-foreground: oklch(0.28 0.07 150);
   --destructive: oklch(0.55 0.20 30);
   --destructive-foreground: oklch(0.99 0.01 120);
-  --border: oklch(0.915 0.018 125);
-  --input: oklch(0.94 0.016 125);
+  --border: oklch(0.925 0.014 125);
+  --input: oklch(0.955 0.012 125);
   --ring: oklch(0.50 0.13 148 / 0.4);
   --brand: oklch(0.50 0.13 148);
   --brand-foreground: oklch(0.985 0.02 120);
   --brand-soft: oklch(0.72 0.14 138);
-  --brand-muted: oklch(0.91 0.05 138);
+  --brand-muted: oklch(0.93 0.04 138);
   --accent-orange: oklch(0.68 0.16 48);   /* chilli */
   --accent-sky: oklch(0.62 0.11 205);
   --accent-violet: oklch(0.55 0.13 320);  /* clove */
@@ -87,9 +87,9 @@
   --success: oklch(0.58 0.14 148);
   --warning: oklch(0.76 0.16 78);
   --info: oklch(0.62 0.11 205);
-  --sidebar: oklch(0.968 0.016 125);
-  --sidebar-foreground: oklch(0.26 0.04 150);
-  --sidebar-border: oklch(0.91 0.018 125);
+  --sidebar: oklch(0.985 0.010 125);
+  --sidebar-foreground: oklch(0.24 0.04 150);
+  --sidebar-border: oklch(0.92 0.014 125);
   --chart-1: oklch(0.50 0.13 148);
   --chart-2: oklch(0.72 0.17 128);
   --chart-3: oklch(0.76 0.16 78);
@@ -147,19 +147,19 @@
    Liquid Glass design tokens
    ========================================================================== */
 :root {
-  --glass-bg: rgba(255, 255, 255, 0.62);
-  --glass-bg-strong: rgba(255, 255, 255, 0.82);
-  --glass-bg-soft: rgba(255, 255, 255, 0.42);
-  --glass-border: rgba(255, 255, 255, 0.6);
-  --glass-highlight: rgba(255, 255, 255, 0.72);
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-bg-strong: rgba(255, 255, 255, 0.94);
+  --glass-bg-soft: rgba(255, 255, 255, 0.58);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-highlight: rgba(255, 255, 255, 0.86);
   --glass-shadow: 0 10px 34px rgba(28, 60, 36, 0.10);
-  --glass-reflection: linear-gradient(135deg, rgba(255, 255, 255, 0.24), transparent 35%);
+  --glass-reflection: linear-gradient(135deg, rgba(255, 255, 255, 0.34), transparent 35%);
   --app-bg-image: url("/__l5e/assets-v1/4355320e-1a54-495b-8166-496793662799/bg-plantation.jpg");
   --app-bg:
-    linear-gradient(rgba(250, 247, 236, 0.78), rgba(248, 245, 232, 0.86)),
-    radial-gradient(circle at 12% 14%, rgba(76, 155, 88, 0.16), transparent 42%),
-    radial-gradient(circle at 86% 70%, rgba(196, 154, 54, 0.12), transparent 44%),
-    radial-gradient(circle at 52% 100%, rgba(122, 176, 92, 0.12), transparent 46%);
+    linear-gradient(rgba(255, 255, 250, 0.88), rgba(253, 251, 244, 0.92)),
+    radial-gradient(circle at 12% 14%, rgba(76, 155, 88, 0.14), transparent 42%),
+    radial-gradient(circle at 86% 70%, rgba(196, 154, 54, 0.10), transparent 44%),
+    radial-gradient(circle at 52% 100%, rgba(122, 176, 92, 0.10), transparent 46%);
 }
 
 .dark {
@@ -235,7 +235,7 @@
 
 /* Reduce blur/raise opacity on small screens for readability + perf */
 @media (max-width: 767px) {
-  :root { --glass-bg: rgba(255, 255, 255, 0.86); --glass-bg-soft: rgba(255, 255, 255, 0.78); }
+  :root { --glass-bg: rgba(255, 255, 255, 0.92); --glass-bg-soft: rgba(255, 255, 255, 0.86); }
   .dark { --glass-bg: rgba(20, 34, 25, 0.88); --glass-bg-soft: rgba(20, 34, 25, 0.80); }
   @supports (backdrop-filter: blur(20px)) {
     .glass, .glass-card, .glass-panel, .card-elevated, .glass-nav, .glass-header {
