@@ -147,19 +147,19 @@
    Liquid Glass design tokens
    ========================================================================== */
 :root {
-  --glass-bg: rgba(255, 255, 255, 0.78);
-  --glass-bg-strong: rgba(255, 255, 255, 0.94);
-  --glass-bg-soft: rgba(255, 255, 255, 0.58);
-  --glass-border: rgba(255, 255, 255, 0.72);
-  --glass-highlight: rgba(255, 255, 255, 0.86);
-  --glass-shadow: 0 10px 34px rgba(28, 60, 36, 0.10);
-  --glass-reflection: linear-gradient(135deg, rgba(255, 255, 255, 0.34), transparent 35%);
+  --glass-bg: rgba(255, 255, 255, 0.42);
+  --glass-bg-strong: rgba(255, 255, 255, 0.72);
+  --glass-bg-soft: rgba(255, 255, 255, 0.28);
+  --glass-border: rgba(255, 255, 255, 0.58);
+  --glass-highlight: rgba(255, 255, 255, 0.72);
+  --glass-shadow: 0 10px 34px rgba(28, 60, 36, 0.12);
+  --glass-reflection: linear-gradient(135deg, rgba(255, 255, 255, 0.42), transparent 35%);
   --app-bg-image: url("/__l5e/assets-v1/4355320e-1a54-495b-8166-496793662799/bg-plantation.jpg");
   --app-bg:
-    linear-gradient(rgba(255, 255, 250, 0.88), rgba(253, 251, 244, 0.92)),
-    radial-gradient(circle at 12% 14%, rgba(76, 155, 88, 0.14), transparent 42%),
-    radial-gradient(circle at 86% 70%, rgba(196, 154, 54, 0.10), transparent 44%),
-    radial-gradient(circle at 52% 100%, rgba(122, 176, 92, 0.10), transparent 46%);
+    linear-gradient(rgba(255, 255, 250, 0.55), rgba(253, 251, 244, 0.62)),
+    radial-gradient(circle at 12% 14%, rgba(76, 155, 88, 0.18), transparent 42%),
+    radial-gradient(circle at 86% 70%, rgba(196, 154, 54, 0.13), transparent 44%),
+    radial-gradient(circle at 52% 100%, rgba(122, 176, 92, 0.13), transparent 46%);
 }
 
 .dark {
