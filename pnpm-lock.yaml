@@ -173,9 +173,6 @@ importers:
       vite-tsconfig-paths:
         specifier: ^6.0.2
         version: 6.1.1(supports-color@7.2.0)(typescript@5.9.3)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
-      xlsx:
-        specifier: ^0.18.5
-        version: 0.18.5
       zod:
         specifier: ^3.24.2
         version: 3.25.76
@@ -184,8 +181,8 @@ importers:
         specifier: ^9.32.0
         version: 9.39.5
       '@lovable.dev/vite-tanstack-config':
-        specifier: 2.12.0
-        version: 2.12.0(@emnapi/core@2.0.0-alpha.3)(@emnapi/runtime@2.0.0-alpha.3)(@tailwindcss/vite@4.3.3(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(@tanstack/react-start@1.168.34(crossws@0.4.10(srvx@0.11.22))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(rolldown@1.2.1)(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(@vitejs/plugin-react@5.2.0(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(nitro@3.0.260603-beta(chokidar@5.0.0)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(vite-tsconfig-paths@6.1.1(supports-color@7.2.0)(typescript@5.9.3)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
+        specifier: 2.13.1
+        version: 2.13.1(@emnapi/core@2.0.0-alpha.3)(@emnapi/runtime@2.0.0-alpha.3)(@tailwindcss/vite@4.3.3(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(@tanstack/react-start@1.168.34(crossws@0.4.10(srvx@0.11.22))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(rolldown@1.2.1)(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(@vitejs/plugin-react@5.2.0(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(nitro@3.0.260603-beta(chokidar@5.0.0)(dotenv@17.4.2)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(vite-tsconfig-paths@6.1.1(supports-color@7.2.0)(typescript@5.9.3)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
       '@types/node':
         specifier: ^22.16.5
         version: 22.20.1
@@ -198,6 +195,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^5.2.0
         version: 5.2.0(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
+      dotenv:
+        specifier: ^17.4.2
+        version: 17.4.2
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
@@ -218,7 +218,7 @@ importers:
         version: 15.15.0
       nitro:
         specifier: 3.0.260603-beta
-        version: 3.0.260603-beta(chokidar@5.0.0)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
+        version: 3.0.260603-beta(chokidar@5.0.0)(dotenv@17.4.2)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
       prettier:
         specifier: ^3.7.3
         version: 3.9.6
@@ -231,6 +231,9 @@ importers:
       vite:
         specifier: ^8.0.16
         version: 8.2.0(@types/node@22.20.1)(jiti@2.7.0)
+      xlsx:
+        specifier: ^0.18.5
+        version: 0.18.5
 
 packages:
 
@@ -504,18 +507,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@lovable.dev/vite-plugin-dev-server-bridge@1.2.1':
-    resolution: {integrity: sha512-JdADRwpEJA5t0ggXbd96dND23Wsp69Af9lVSV5m7MnMGxJZlPgqAqz7HUKcfJESfI5M5yFZOl9e0x76JMMDOAg==}
-    peerDependencies:
-      vite: '>=5.0.0 <9.0.0'
-
-  '@lovable.dev/vite-plugin-hmr-gate@1.8.0':
-    resolution: {integrity: sha512-JVs2d5UyDhphyeM9IU62UuVHO63sLgR9xeBIKRfqf0kTFloogjiEqtIxjQnWvm4fUmgNDrMNqxXKGnne7U/DSQ==}
-    peerDependencies:
-      vite: '>=5.0.0 <9.0.0'
-
-  '@lovable.dev/vite-tanstack-config@2.12.0':
-    resolution: {integrity: sha512-p25NfBxAbWOoou/Girg7WqAFZ2f6uEeSAdFTmFynUIrG/3Wx8OYqrmkDrna9rXTlob/iYL5vUdIdaTsWo+7Oog==}
+  '@lovable.dev/vite-tanstack-config@2.13.1':
+    resolution: {integrity: sha512-fVSF6k1OUBp1ukGJ8OFbTvPARyV6NIcC2HoluiJLLRPXk33xNPgOp3XLHUk9nA+k7uF4F3pQJhmGEl9g1K9/2g==}
     peerDependencies:
       '@tailwindcss/vite': '>=4.0.0'
       '@tanstack/react-start': '>=1.100.0'
@@ -2074,6 +2067,10 @@ packages:
   dompurify@3.4.12:
     resolution: {integrity: sha512-zQvGet8Z2sWbQhCmfFz/T5QWH2oBmjnqK3qvOjaqaNLrLEF912WamU+ohnTp0TCep/MFVHpdJuCZEdFOdTnEFg==}
 
+  dotenv@17.4.2:
+    resolution: {integrity: sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==}
+    engines: {node: '>=12'}
+
   electron-to-chromium@1.5.399:
     resolution: {integrity: sha512-lEcqhErbHjXRvd41rnWLpzbyU/IXfIYo7QwaFWmxGeLiLyY2TBCdHnWY88vB+p3ubnihRypDm66panXl7TylLA==}
 
@@ -3505,18 +3502,8 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@lovable.dev/vite-plugin-dev-server-bridge@1.2.1(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))':
+  '@lovable.dev/vite-tanstack-config@2.13.1(@emnapi/core@2.0.0-alpha.3)(@emnapi/runtime@2.0.0-alpha.3)(@tailwindcss/vite@4.3.3(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(@tanstack/react-start@1.168.34(crossws@0.4.10(srvx@0.11.22))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(rolldown@1.2.1)(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(@vitejs/plugin-react@5.2.0(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(nitro@3.0.260603-beta(chokidar@5.0.0)(dotenv@17.4.2)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(vite-tsconfig-paths@6.1.1(supports-color@7.2.0)(typescript@5.9.3)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))':
     dependencies:
-      vite: 8.2.0(@types/node@22.20.1)(jiti@2.7.0)
-
-  '@lovable.dev/vite-plugin-hmr-gate@1.8.0(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))':
-    dependencies:
-      vite: 8.2.0(@types/node@22.20.1)(jiti@2.7.0)
-
-  '@lovable.dev/vite-tanstack-config@2.12.0(@emnapi/core@2.0.0-alpha.3)(@emnapi/runtime@2.0.0-alpha.3)(@tailwindcss/vite@4.3.3(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(@tanstack/react-start@1.168.34(crossws@0.4.10(srvx@0.11.22))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(rolldown@1.2.1)(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(@vitejs/plugin-react@5.2.0(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(nitro@3.0.260603-beta(chokidar@5.0.0)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(vite-tsconfig-paths@6.1.1(supports-color@7.2.0)(typescript@5.9.3)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)))(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))':
-    dependencies:
-      '@lovable.dev/vite-plugin-dev-server-bridge': 1.2.1(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
-      '@lovable.dev/vite-plugin-hmr-gate': 1.8.0(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
       '@tailwindcss/vite': 4.3.3(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
       '@tanstack/devtools-vite': 0.8.3(@emnapi/core@2.0.0-alpha.3)(@emnapi/runtime@2.0.0-alpha.3)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
       '@tanstack/react-start': 1.168.34(crossws@0.4.10(srvx@0.11.22))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(rolldown@1.2.1)(supports-color@7.2.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
@@ -3525,7 +3512,7 @@ snapshots:
       vite: 8.2.0(@types/node@22.20.1)(jiti@2.7.0)
       vite-tsconfig-paths: 6.1.1(supports-color@7.2.0)(typescript@5.9.3)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
     optionalDependencies:
-      nitro: 3.0.260603-beta(chokidar@5.0.0)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
+      nitro: 3.0.260603-beta(chokidar@5.0.0)(dotenv@17.4.2)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0))
     transitivePeerDependencies:
       - '@emnapi/core'
       - '@emnapi/runtime'
@@ -5089,6 +5076,8 @@ snapshots:
       '@types/trusted-types': 2.0.7
     optional: true
 
+  dotenv@17.4.2: {}
+
   electron-to-chromium@1.5.399: {}
 
   embla-carousel-react@8.6.0(react@19.2.8):
@@ -5517,7 +5506,7 @@ snapshots:
 
   nf3@0.3.23: {}
 
-  nitro@3.0.260603-beta(chokidar@5.0.0)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)):
+  nitro@3.0.260603-beta(chokidar@5.0.0)(dotenv@17.4.2)(jiti@2.7.0)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)):
     dependencies:
       consola: 3.4.2
       crossws: 0.4.10(srvx@0.11.22)
@@ -5534,6 +5523,7 @@ snapshots:
       unenv: 2.0.0-rc.24
       unstorage: 2.0.0-alpha.7(chokidar@5.0.0)(db0@0.3.4)(ofetch@2.0.0-alpha.3)
     optionalDependencies:
+      dotenv: 17.4.2
       jiti: 2.7.0
       vite: 8.2.0(@types/node@22.20.1)(jiti@2.7.0)
     transitivePeerDependencies:
