@@ -60,7 +60,7 @@ type FarmRow = {
   name: string;
   location: string | null;
   transportation_fee: number | null;
-  opening_balance: number | null;
+  opening_balance: number | string | null;
   opening_balance_paid: number | null;
   opening_balance_date: string | null;
   opening_balance_note: string | null;
@@ -73,6 +73,22 @@ export const DEFAULT_TRANSPORT_FEE = 1;
 
 const FARMER_DRAFT_KEY = "routes-farmer-form-draft-v1";
 const SORTING_DRAFT_KEY = "routes-sorting-form-draft-v1";
+
+/*
+ * Controlled number inputs need to temporarily hold values such as
+ * "-" while the user is typing a negative amount.
+ */
+const parseSignedAmount = (value: number | string | null | undefined): number => {
+  if (value === null || value === undefined) return 0;
+
+  const raw = String(value).trim();
+
+  if (raw === "" || raw === "-") return 0;
+
+  const parsed = Number(raw);
+
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 
 const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
@@ -311,7 +327,7 @@ function FarmersPage() {
       const previousPending = pb.isCredit ? -pb.creditAvailable : pb.due;
 
       const farmOpeningTotal = farmerFarms.reduce(
-        (sum, farm) => sum + Number(farm.opening_balance ?? 0),
+        (sum, farm) => sum + parseSignedAmount(farm.opening_balance),
         0,
       );
 
@@ -327,7 +343,7 @@ function FarmersPage() {
 
       const farmOpeningPending = farmerFarms.reduce(
         (sum, farm) => {
-          const balance = Number(farm.opening_balance ?? 0);
+          const balance = parseSignedAmount(farm.opening_balance);
           const paid = Math.max(
             0,
             Number(farm.opening_balance_paid ?? 0),
@@ -471,9 +487,9 @@ function FarmersPage() {
              * Negative = farmer credit/advance.
              */
             opening_balance:
-              f.opening_balance == null
-                ? 0
-                : Number(f.opening_balance),
+              parseSignedAmount(
+                f.opening_balance,
+              ),
 
             opening_balance_paid:
               Math.max(
@@ -1236,17 +1252,16 @@ function FarmerFormDialog({
               <div className="space-y-1.5">
                 <Label>Previous Balance (₹)</Label>
                 <Input
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
                   placeholder="e.g. 1200 or -300"
                   value={value.previous_balance ?? ""}
+                  onFocus={(e) => e.currentTarget.select()}
                   onChange={(e) =>
                     onChange({
                       ...value,
                       previous_balance:
-                        e.target.value === ""
-                          ? 0
-                          : Number(e.target.value),
+                        e.target.value,
                     })
                   }
                 />
@@ -1256,13 +1271,11 @@ function FarmerFormDialog({
                   Negative = farmer advance/credit.
                 </p>
 
-                {Number(value.previous_balance ?? 0) < 0 && (
+                {parseSignedAmount(value.previous_balance) < 0 && (
                   <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                     Advance / extra money:{" "}
                     -{inr(
-                      Math.abs(
-                        Number(value.previous_balance ?? 0),
-                      ),
+                      Math.abs(parseSignedAmount(value.previous_balance)),
                     )}
                   </p>
                 )}
@@ -1319,10 +1332,10 @@ function FarmerFormDialog({
               balance separately inside each farm below.
             </p>
 
-            {Number(value.previous_balance ?? 0) !== 0 && (
+            {parseSignedAmount(value.previous_balance) !== 0 && (
               <p className="mt-2 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                 Existing farmer-level balance:{" "}
-                {Number(value.previous_balance ?? 0) < 0
+                {parseSignedAmount(value.previous_balance) < 0
                   ? `-${inr(
                       Math.abs(
                         Number(
@@ -1460,10 +1473,11 @@ function FarmerFormDialog({
                     <div className="space-y-1.5">
                       <Label>Opening Balance (₹)</Label>
                       <Input
-                        type="number"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
                         placeholder="e.g. 1200 or -300"
-                        value={f.opening_balance ?? 0}
+                        value={f.opening_balance ?? ""}
+                        onFocus={(e) => e.currentTarget.select()}
                         onChange={(e) =>
                           setFarms(
                             farms.map((x, j) =>
@@ -1471,9 +1485,7 @@ function FarmerFormDialog({
                                 ? {
                                     ...x,
                                     opening_balance:
-                                      e.target.value === ""
-                                        ? 0
-                                        : Number(e.target.value),
+                                      e.target.value,
                                   }
                                 : x,
                             ),
@@ -1486,15 +1498,11 @@ function FarmerFormDialog({
                         Enter a negative amount for an advance/credit.
                       </div>
 
-                      {Number(f.opening_balance ?? 0) < 0 && (
+                      {parseSignedAmount(f.opening_balance) < 0 && (
                         <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                           Advance / credit:{" "}
                           -{inr(
-                            Math.abs(
-                              Number(
-                                f.opening_balance ?? 0,
-                              ),
-                            ),
+                            Math.abs(parseSignedAmount(f.opening_balance)),
                           )}
                         </div>
                       )}
@@ -1573,7 +1581,7 @@ function FarmerFormDialog({
                     />
                   </div>
 
-                  {Number(f.opening_balance ?? 0) > 0 && (
+                  {parseSignedAmount(f.opening_balance) > 0 && (
                     <div className="mt-2 text-[11px] text-muted-foreground">
                       Farm pending:{" "}
                       <span className="font-semibold text-rose-600 dark:text-rose-400">
