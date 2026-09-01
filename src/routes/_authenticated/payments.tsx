@@ -1297,6 +1297,9 @@ function PaymentsPage() {
             <Stat label="Current Purchases" value={inr(farmerSummary.purchases)} />
             <Stat label="Previous Balance" value={inr(farmerSummary.previousBalance)} tone="text-amber-600 dark:text-amber-400" />
             <Stat label="Previous Balance Pending" value={inr(farmerSummary.previousBalancePending)} tone="text-orange-600 dark:text-orange-400" />
+            {farmerSummary.advanceAvailable > 0 && (
+              <Stat label="Advance (Extra Paid)" value={inr(farmerSummary.advanceAvailable)} tone="text-emerald-600 dark:text-emerald-400" />
+            )}
             <Stat label="Total Paid" value={inr(farmerSummary.paid)} tone="text-emerald-600 dark:text-emerald-400" />
             <Stat label="Total Balance Due" value={inr(farmerSummary.pending)} tone="text-rose-600 dark:text-rose-400" />
             <Stat label="No. of Payments" value={String(farmerSummary.paymentsCount)} />
