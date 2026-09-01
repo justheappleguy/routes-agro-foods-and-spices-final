@@ -15,11 +15,12 @@ import { ThemeProvider } from "../lib/theme";
 import { FestivalProvider } from "../lib/festival-context";
 import { supabase } from "../integrations/supabase/client";
 import routesLogo from "../assets/routes-logo.png";
+import cardamomBackground from "../assets/cardamom-background.png";
 import { Toaster } from "sonner";
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="relative z-10 flex min-h-screen items-center justify-center bg-transparent px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
 
@@ -55,11 +56,10 @@ function ErrorComponent({
 
   const router = useRouter();
 
-  useEffect(() => {
-  }, [error]);
+  useEffect(() => {}, [error]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="relative z-10 flex min-h-screen items-center justify-center bg-transparent px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold">
           Something went wrong
@@ -82,7 +82,7 @@ function ErrorComponent({
 
           <a
             href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium"
+            className="inline-flex items-center justify-center rounded-md border border-input bg-background/80 px-4 py-2 text-sm font-medium"
           >
             Go home
           </a>
@@ -173,7 +173,8 @@ function RootShell({
         <HeadContent />
       </head>
 
-      <body>
+      {/* TRANSPARENT BODY */}
+      <body className="bg-transparent">
         {children}
         <Scripts />
       </body>
@@ -186,23 +187,21 @@ function AuthListener() {
   const { queryClient } = Route.useRouteContext();
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange(
-      (event) => {
-        if (
-          event !== "SIGNED_IN" &&
-          event !== "SIGNED_OUT" &&
-          event !== "USER_UPDATED"
-        ) {
-          return;
-        }
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (
+        event !== "SIGNED_IN" &&
+        event !== "SIGNED_OUT" &&
+        event !== "USER_UPDATED"
+      ) {
+        return;
+      }
 
-        router.invalidate();
+      router.invalidate();
 
-        if (event !== "SIGNED_OUT") {
-          queryClient.invalidateQueries();
-        }
-      },
-    );
+      if (event !== "SIGNED_OUT") {
+        queryClient.invalidateQueries();
+      }
+    });
 
     return () => data.subscription.unsubscribe();
   }, [router, queryClient]);
@@ -220,7 +219,32 @@ function RootComponent() {
           <AuthProvider>
             <AuthListener />
 
-            <Outlet />
+            {/* GLOBAL CARDAMOM IMAGE */}
+            <div className="fixed inset-0 z-0 overflow-hidden">
+              <div
+                className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+                style={{
+                  backgroundImage: `url(${cardamomBackground})`,
+                }}
+              />
+
+              {/* DARK OVERLAY */}
+              <div
+                aria-hidden
+                className="absolute inset-0 bg-black/45"
+              />
+
+              {/* GREEN ATMOSPHERE */}
+              <div
+                aria-hidden
+                className="absolute inset-0 bg-gradient-to-br from-emerald-950/25 via-transparent to-green-950/35"
+              />
+            </div>
+
+            {/* ALL PAGE CONTENT — TRANSPARENT */}
+            <div className="relative z-10 min-h-screen bg-transparent">
+              <Outlet />
+            </div>
 
             <Toaster
               position="top-right"

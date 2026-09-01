@@ -11,7 +11,7 @@ import { RoutesLogo } from "@/components/brand/Logo";
 import { BrandFooter } from "@/components/brand/BrandFooter";
 import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 
-import cardamomBackground from "@/assets/cardamom-background.png";
+import cardamomBackground from "../assets/cardamom-background.png";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -21,6 +21,7 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const { session, loading, isAuthorized } = useAuth();
   const navigate = useNavigate();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -76,8 +77,8 @@ function AuthPage() {
   };
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-black">
-      {/* Cardamom image background */}
+    <div className="relative min-h-screen w-full overflow-hidden">
+      {/* Cardamom background image */}
       <div
         aria-hidden
         className="absolute inset-0 bg-cover bg-center bg-no-repeat"
@@ -86,46 +87,40 @@ function AuthPage() {
         }}
       />
 
-      {/* Dark overlay for readability */}
+      {/* Dark overlay */}
       <div
         aria-hidden
-        className="absolute inset-0 bg-black/55"
+        className="absolute inset-0 bg-black/45"
       />
 
-      {/* Ambient color effects */}
-      <div aria-hidden className="absolute inset-0">
-        <div className="absolute -top-40 -left-40 size-[520px] rounded-full bg-brand/25 blur-3xl" />
-        <div className="absolute -bottom-40 -right-40 size-[560px] rounded-full bg-emerald-500/20 blur-3xl" />
+      {/* Green atmosphere */}
+      <div
+        aria-hidden
+        className="absolute inset-0 bg-gradient-to-br from-emerald-950/35 via-transparent to-green-950/45"
+      />
 
-        <div
-          className="absolute inset-0 opacity-[0.08] mix-blend-overlay"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 25% 20%, currentColor 1px, transparent 1px)",
-            backgroundSize: "24px 24px",
-          }}
-        />
-      </div>
-
+      {/* Main content */}
       <div className="relative z-10 min-h-screen grid place-items-center px-4 py-10">
         <div className="w-full max-w-md">
+          {/* Logo and title */}
           <div className="flex flex-col items-center gap-3 mb-6">
             <div className="glass rounded-[2rem] p-6">
               <RoutesLogo size={160} />
             </div>
 
             <div className="text-center text-white">
-              <div className="text-xl font-semibold tracking-tight">
+              <div className="text-xl font-semibold tracking-tight drop-shadow-lg">
                 Routes Agro Foods & Spices
               </div>
 
-              <div className="text-xs uppercase tracking-[0.22em] text-white/70 mt-1">
+              <div className="text-xs uppercase tracking-[0.22em] text-white/75 mt-1">
                 Operations Portal
               </div>
             </div>
           </div>
 
-          <Card className="glass-strong rounded-[28px] overflow-hidden">
+          {/* Login card */}
+          <Card className="glass-strong rounded-[28px] overflow-hidden border-white/15 bg-background/85 backdrop-blur-xl shadow-2xl">
             <CardContent className="p-7 space-y-5">
               <div>
                 <h1 className="text-lg font-semibold tracking-tight">
@@ -182,9 +177,7 @@ function AuthPage() {
                       onClick={() => setShowPw((v) => !v)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                       tabIndex={-1}
-                      aria-label={
-                        showPw ? "Hide password" : "Show password"
-                      }
+                      aria-label={showPw ? "Hide password" : "Show password"}
                     >
                       {showPw ? (
                         <EyeOff className="size-4" />
@@ -247,7 +240,7 @@ function AuthPage() {
             </CardContent>
           </Card>
 
-          <p className="text-center text-[11px] text-white/70 mt-6">
+          <p className="text-center text-[11px] text-white/75 mt-6">
             Authorized access only
           </p>
 
