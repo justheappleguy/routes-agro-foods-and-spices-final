@@ -1261,7 +1261,8 @@ function FarmerFormDialog({
                     onChange({
                       ...value,
                       previous_balance:
-                        e.target.value,
+                        e.target.value as unknown as number,
+
                     })
                   }
                 />
