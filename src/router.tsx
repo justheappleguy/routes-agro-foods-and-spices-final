@@ -9,8 +9,11 @@ export const getRouter = () => {
         // Keep data fresh for 30s to avoid flicker & duplicate fetches when
         // navigating between pages that share queries.
         staleTime: 30_000,
-        gcTime: 10 * 60_000,
+        // Keep results in memory much longer so revisiting a page renders
+        // instantly from cache while any refetch happens in the background.
+        gcTime: 30 * 60_000,
         refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
         // `true` (not false): fresh data is served instantly from cache, but a
         // query invalidated while unmounted (e.g. a farmer created on another
         // page) refetches as soon as the page mounts again.
@@ -19,6 +22,7 @@ export const getRouter = () => {
         retry: 1,
       },
       mutations: { retry: 0 },
+
     },
   });
 
