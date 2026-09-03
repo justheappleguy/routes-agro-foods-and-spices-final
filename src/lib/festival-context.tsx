@@ -43,6 +43,7 @@ const FestivalContext = createContext<FestivalContextValue | undefined>(
 const MINIMIZED_KEY = "routes.festival.minimized";
 const HIDDEN_KEY = "routes.festival.hidden";
 const SYNC_KEY = "routes.festival.synced";
+const OVERRIDE_KEY = "routes.festival.dateOverride";
 
 export function FestivalProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<FestivalSetting[]>([]);
@@ -155,10 +156,22 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const timer = window.setInterval(() => {
       const next = todayIso();
-      setToday((current) => (current === next ? current : next));
+      setRealToday((current) => (current === next ? current : next));
     }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const setDateOverride = useCallback((value: string | null) => {
+    setDateOverrideState(value);
+    try {
+      if (value) sessionStorage.setItem(OVERRIDE_KEY, value);
+      else sessionStorage.removeItem(OVERRIDE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const today = dateOverride ?? realToday;
 
   const active = useMemo(
     () => resolveActiveFestivals(settings, calendar, today),
@@ -169,6 +182,9 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     () => ({
       loading,
       today,
+      realToday,
+      dateOverride,
+      setDateOverride,
       settings,
       calendar,
       active,
@@ -183,6 +199,9 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     [
       loading,
       today,
+      realToday,
+      dateOverride,
+      setDateOverride,
       settings,
       calendar,
       active,
