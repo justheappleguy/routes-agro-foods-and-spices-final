@@ -23,6 +23,9 @@ import { syncFestivalCalendar } from "@/lib/festival/festival.functions";
 type FestivalContextValue = {
   loading: boolean;
   today: string;
+  realToday: string;
+  dateOverride: string | null;
+  setDateOverride: (value: string | null) => void;
   settings: FestivalSetting[];
   calendar: FestivalCalendarRow[];
   active: ActiveFestival[];
@@ -40,17 +43,21 @@ const FestivalContext = createContext<FestivalContextValue | undefined>(
 const MINIMIZED_KEY = "routes.festival.minimized";
 const HIDDEN_KEY = "routes.festival.hidden";
 const SYNC_KEY = "routes.festival.synced";
+const OVERRIDE_KEY = "routes.festival.dateOverride";
 
 export function FestivalProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<FestivalSetting[]>([]);
   const [calendar, setCalendar] = useState<FestivalCalendarRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [today, setToday] = useState(() => todayIso());
+  const [realToday, setRealToday] = useState(() => todayIso());
+  const [dateOverride, setDateOverrideState] = useState<string | null>(null);
   const [minimized, setMinimizedState] = useState(false);
   const [hidden, setHiddenState] = useState(false);
 
   useEffect(() => {
     try {
+      const stored = sessionStorage.getItem(OVERRIDE_KEY);
+      if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) setDateOverrideState(stored);
       setMinimizedState(sessionStorage.getItem(MINIMIZED_KEY) === "1");
       setHiddenState(sessionStorage.getItem(HIDDEN_KEY) === "1");
     } catch {
@@ -149,10 +156,22 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const timer = window.setInterval(() => {
       const next = todayIso();
-      setToday((current) => (current === next ? current : next));
+      setRealToday((current) => (current === next ? current : next));
     }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const setDateOverride = useCallback((value: string | null) => {
+    setDateOverrideState(value);
+    try {
+      if (value) sessionStorage.setItem(OVERRIDE_KEY, value);
+      else sessionStorage.removeItem(OVERRIDE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const today = dateOverride ?? realToday;
 
   const active = useMemo(
     () => resolveActiveFestivals(settings, calendar, today),
@@ -163,6 +182,9 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     () => ({
       loading,
       today,
+      realToday,
+      dateOverride,
+      setDateOverride,
       settings,
       calendar,
       active,
@@ -177,6 +199,9 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     [
       loading,
       today,
+      realToday,
+      dateOverride,
+      setDateOverride,
       settings,
       calendar,
       active,

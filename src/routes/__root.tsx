@@ -17,6 +17,7 @@ import { supabase } from "../integrations/supabase/client";
 import routesLogo from "../assets/routes-logo.png";
 import cardamomBackground from "../assets/cardamom-background.png";
 import { Toaster } from "sonner";
+import { FestivalLayer } from "../components/festival/FestivalLayer";
 
 function NotFoundComponent() {
   return (
@@ -260,6 +261,8 @@ function RootComponent() {
             <div className="relative z-10 min-h-screen bg-transparent">
               <Outlet />
             </div>
+
+            <FestivalLayer />
 
             <Toaster
               position="top-right"

@@ -2,7 +2,7 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import {
   LayoutDashboard, ShoppingCart, Users, Droplets,
   LogOut, Menu, X, Sun, Moon, Scissors, Wallet, History, ClipboardList,
-  Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft, ChevronDown,
+  Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft, ChevronDown, Sparkles,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
@@ -45,7 +45,7 @@ const SECTIONS: NavSection[] = [
 ];
 
 export function AppShell() {
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
   const { theme, toggle: toggleTheme } = useTheme();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -54,6 +54,23 @@ export function AppShell() {
   const [hovering, setHovering] = useState(false);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const isMobile = useIsMobile();
+
+  const sections =
+    (user?.email ?? "").toLowerCase() === "preejithmohan98@gmail.com"
+      ? [
+          ...SECTIONS,
+          {
+            title: "Settings",
+            items: [
+              {
+                to: "/festival-settings",
+                label: "Festival Settings",
+                icon: Sparkles,
+              },
+            ],
+          } as NavSection,
+        ]
+      : SECTIONS;
 
   useEffect(() => {
     if (mobileOpen) document.body.style.overflow = "hidden";
@@ -166,7 +183,7 @@ export function AppShell() {
 
           {/* Nav */}
           <nav className="flex-1 px-3 pb-4 space-y-1 overflow-y-auto overflow-x-hidden">
-            {SECTIONS.map((section) => {
+            {sections.map((section) => {
               const open = !section.collapsible || openSections[section.title] || section.items.some(isActive);
               return (
                 <div key={section.title} className="space-y-1">
