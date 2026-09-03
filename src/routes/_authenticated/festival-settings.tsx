@@ -145,11 +145,11 @@ function FestivalSettingsPage() {
       <header className="rounded-2xl border border-white/20 bg-background/50 p-5 backdrop-blur-xl">
         <h1 className="flex items-center gap-2 text-xl font-semibold">
           <Sparkles className="size-5 text-primary" />
-          Festival Settings
+          Settings
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Dates sync automatically each year. Any date you set here is kept as a
-          manual override and never gets overwritten.
+          Festival celebrations — dates sync automatically each year. Any date
+          you set here is kept as a manual override and never gets overwritten.
         </p>
       </header>
 
