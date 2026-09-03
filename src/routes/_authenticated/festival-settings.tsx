@@ -82,9 +82,10 @@ function FestivalSettingsPage() {
     return (
       <div className="mx-auto max-w-lg p-6">
         <div className="rounded-2xl border border-white/20 bg-background/50 p-6 text-center backdrop-blur-xl">
-          <h1 className="text-lg font-semibold">Festival Settings</h1>
+          <h1 className="text-lg font-semibold">Settings</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Only the festival administrator can view this page.
+            You have no privilege to access this page. Please contact the
+            system administrator.
           </p>
         </div>
       </div>
