@@ -55,22 +55,19 @@ export function AppShell() {
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const isMobile = useIsMobile();
 
-  const sections =
-    (user?.email ?? "").toLowerCase() === "preejithmohan98@gmail.com"
-      ? [
-          ...SECTIONS,
-          {
-            title: "Settings",
-            items: [
-              {
-                to: "/festival-settings",
-                label: "Festival Settings",
-                icon: Sparkles,
-              },
-            ],
-          } as NavSection,
-        ]
-      : SECTIONS;
+  const sections: NavSection[] = [
+    ...SECTIONS,
+    {
+      title: "Settings",
+      items: [
+        {
+          to: "/festival-settings",
+          label: "Settings",
+          icon: Sparkles,
+        },
+      ],
+    },
+  ];
 
   useEffect(() => {
     if (mobileOpen) document.body.style.overflow = "hidden";

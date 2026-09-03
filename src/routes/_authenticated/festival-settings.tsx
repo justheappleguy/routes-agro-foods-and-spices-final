@@ -19,17 +19,17 @@ export const Route = createFileRoute("/_authenticated/festival-settings")({
   component: FestivalSettingsPage,
   head: () => ({
     meta: [
-      { title: "Festival Settings | Routes Operations" },
+      { title: "Settings | Routes Operations" },
       {
         name: "description",
         content:
-          "Manage festival dates, greetings and celebration effects for Routes Agro Foods & Spices operations.",
+          "Application settings including festival dates, greetings and celebration effects for Routes Agro Foods & Spices operations.",
       },
-      { property: "og:title", content: "Festival Settings | Routes Operations" },
+      { property: "og:title", content: "Settings | Routes Operations" },
       {
         property: "og:description",
         content:
-          "Admin controls for festival dates, greetings and celebration effects.",
+          "Application settings including festival dates, greetings and celebration effects.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -82,9 +82,10 @@ function FestivalSettingsPage() {
     return (
       <div className="mx-auto max-w-lg p-6">
         <div className="rounded-2xl border border-white/20 bg-background/50 p-6 text-center backdrop-blur-xl">
-          <h1 className="text-lg font-semibold">Festival Settings</h1>
+          <h1 className="text-lg font-semibold">Settings</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Only the festival administrator can view this page.
+            You have no privilege to access this page. Please contact the
+            system administrator.
           </p>
         </div>
       </div>
@@ -144,11 +145,11 @@ function FestivalSettingsPage() {
       <header className="rounded-2xl border border-white/20 bg-background/50 p-5 backdrop-blur-xl">
         <h1 className="flex items-center gap-2 text-xl font-semibold">
           <Sparkles className="size-5 text-primary" />
-          Festival Settings
+          Settings
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Dates sync automatically each year. Any date you set here is kept as a
-          manual override and never gets overwritten.
+          Festival celebrations — dates sync automatically each year. Any date
+          you set here is kept as a manual override and never gets overwritten.
         </p>
       </header>
 
