@@ -19,17 +19,17 @@ export const Route = createFileRoute("/_authenticated/festival-settings")({
   component: FestivalSettingsPage,
   head: () => ({
     meta: [
-      { title: "Festival Settings | Routes Operations" },
+      { title: "Settings | Routes Operations" },
       {
         name: "description",
         content:
-          "Manage festival dates, greetings and celebration effects for Routes Agro Foods & Spices operations.",
+          "Application settings including festival dates, greetings and celebration effects for Routes Agro Foods & Spices operations.",
       },
-      { property: "og:title", content: "Festival Settings | Routes Operations" },
+      { property: "og:title", content: "Settings | Routes Operations" },
       {
         property: "og:description",
         content:
-          "Admin controls for festival dates, greetings and celebration effects.",
+          "Application settings including festival dates, greetings and celebration effects.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
