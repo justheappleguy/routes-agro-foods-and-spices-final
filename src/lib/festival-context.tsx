@@ -48,12 +48,15 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<FestivalSetting[]>([]);
   const [calendar, setCalendar] = useState<FestivalCalendarRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [today, setToday] = useState(() => todayIso());
+  const [realToday, setRealToday] = useState(() => todayIso());
+  const [dateOverride, setDateOverrideState] = useState<string | null>(null);
   const [minimized, setMinimizedState] = useState(false);
   const [hidden, setHiddenState] = useState(false);
 
   useEffect(() => {
     try {
+      const stored = sessionStorage.getItem(OVERRIDE_KEY);
+      if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) setDateOverrideState(stored);
       setMinimizedState(sessionStorage.getItem(MINIMIZED_KEY) === "1");
       setHiddenState(sessionStorage.getItem(HIDDEN_KEY) === "1");
     } catch {
