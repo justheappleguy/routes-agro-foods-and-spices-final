@@ -14,6 +14,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedDryingRouteImport } from './routes/_authenticated/drying'
 import { Route as AuthenticatedFarmersRouteImport } from './routes/_authenticated/farmers'
+import { Route as AuthenticatedFestivalSettingsRouteImport } from './routes/_authenticated/festival-settings'
 import { Route as AuthenticatedHistoryRouteImport } from './routes/_authenticated/history'
 import { Route as AuthenticatedPaymentsRouteImport } from './routes/_authenticated/payments'
 import { Route as AuthenticatedPurchaseRouteImport } from './routes/_authenticated/purchase'
@@ -48,6 +49,12 @@ const AuthenticatedFarmersRoute = AuthenticatedFarmersRouteImport.update({
   path: '/farmers',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedFestivalSettingsRoute =
+  AuthenticatedFestivalSettingsRouteImport.update({
+    id: '/festival-settings',
+    path: '/festival-settings',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedHistoryRoute = AuthenticatedHistoryRouteImport.update({
   id: '/history',
   path: '/history',
@@ -103,6 +110,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/drying': typeof AuthenticatedDryingRoute
   '/farmers': typeof AuthenticatedFarmersRoute
+  '/festival-settings': typeof AuthenticatedFestivalSettingsRoute
   '/history': typeof AuthenticatedHistoryRoute
   '/payments': typeof AuthenticatedPaymentsRoute
   '/purchase': typeof AuthenticatedPurchaseRoute
@@ -117,6 +125,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/drying': typeof AuthenticatedDryingRoute
   '/farmers': typeof AuthenticatedFarmersRoute
+  '/festival-settings': typeof AuthenticatedFestivalSettingsRoute
   '/history': typeof AuthenticatedHistoryRoute
   '/payments': typeof AuthenticatedPaymentsRoute
   '/purchase': typeof AuthenticatedPurchaseRoute
@@ -134,6 +143,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/drying': typeof AuthenticatedDryingRoute
   '/_authenticated/farmers': typeof AuthenticatedFarmersRoute
+  '/_authenticated/festival-settings': typeof AuthenticatedFestivalSettingsRoute
   '/_authenticated/history': typeof AuthenticatedHistoryRoute
   '/_authenticated/payments': typeof AuthenticatedPaymentsRoute
   '/_authenticated/purchase': typeof AuthenticatedPurchaseRoute
@@ -152,6 +162,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/drying'
     | '/farmers'
+    | '/festival-settings'
     | '/history'
     | '/payments'
     | '/purchase'
@@ -166,6 +177,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/drying'
     | '/farmers'
+    | '/festival-settings'
     | '/history'
     | '/payments'
     | '/purchase'
@@ -182,6 +194,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/drying'
     | '/_authenticated/farmers'
+    | '/_authenticated/festival-settings'
     | '/_authenticated/history'
     | '/_authenticated/payments'
     | '/_authenticated/purchase'
@@ -234,6 +247,13 @@ declare module '@tanstack/react-router' {
       path: '/farmers'
       fullPath: '/farmers'
       preLoaderRoute: typeof AuthenticatedFarmersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/festival-settings': {
+      id: '/_authenticated/festival-settings'
+      path: '/festival-settings'
+      fullPath: '/festival-settings'
+      preLoaderRoute: typeof AuthenticatedFestivalSettingsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/history': {
@@ -305,6 +325,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedDryingRoute: typeof AuthenticatedDryingRoute
   AuthenticatedFarmersRoute: typeof AuthenticatedFarmersRoute
+  AuthenticatedFestivalSettingsRoute: typeof AuthenticatedFestivalSettingsRoute
   AuthenticatedHistoryRoute: typeof AuthenticatedHistoryRoute
   AuthenticatedPaymentsRoute: typeof AuthenticatedPaymentsRoute
   AuthenticatedPurchaseRoute: typeof AuthenticatedPurchaseRoute
@@ -320,6 +341,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDryingRoute: AuthenticatedDryingRoute,
   AuthenticatedFarmersRoute: AuthenticatedFarmersRoute,
+  AuthenticatedFestivalSettingsRoute: AuthenticatedFestivalSettingsRoute,
   AuthenticatedHistoryRoute: AuthenticatedHistoryRoute,
   AuthenticatedPaymentsRoute: AuthenticatedPaymentsRoute,
   AuthenticatedPurchaseRoute: AuthenticatedPurchaseRoute,
