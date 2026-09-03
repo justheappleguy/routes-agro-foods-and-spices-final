@@ -23,6 +23,9 @@ import { syncFestivalCalendar } from "@/lib/festival/festival.functions";
 type FestivalContextValue = {
   loading: boolean;
   today: string;
+  realToday: string;
+  dateOverride: string | null;
+  setDateOverride: (value: string | null) => void;
   settings: FestivalSetting[];
   calendar: FestivalCalendarRow[];
   active: ActiveFestival[];
