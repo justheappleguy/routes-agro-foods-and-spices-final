@@ -19,6 +19,10 @@ type Particle = {
   maxLife: number;
   hue: number;
   depth: number;
+  sway: number;
+  swaySpeed: number;
+  flip: number;
+  flipSpeed: number;
 };
 
 type Rocket = {
@@ -31,9 +35,9 @@ type Rocket = {
 };
 
 const COUNTS: Record<FestivalIntensity, number> = {
-  low: 14,
-  medium: 24,
-  high: 38,
+  low: 26,
+  medium: 44,
+  high: 70,
 };
 
 /**
@@ -93,20 +97,28 @@ export function FestivalEffectCanvas({ effect, intensity, side }: Props) {
       }
     };
 
-    const spawn = (): Particle => {
+    const spawn = (fromTop = true): Particle => {
       const depth = 0.45 + Math.random() * 0.55;
+      const biasedX =
+        Math.random() < 0.55
+          ? originX() + (Math.random() - 0.5) * width * 0.6
+          : Math.random() * width;
       return {
-        x: originX() + (Math.random() - 0.5) * width * 0.5,
-        y: -20 - Math.random() * 60,
-        vx: (side === "right" ? -0.18 : 0.18) + (Math.random() - 0.5) * 0.35,
-        vy: (effect === "snow" ? 0.25 : 0.4) * depth + Math.random() * 0.35,
-        size: (effect === "snow" ? 2.2 : 6) * depth + Math.random() * 2,
+        x: Math.max(-20, Math.min(width + 20, biasedX)),
+        y: fromTop ? -20 - Math.random() * 120 : Math.random() * height,
+        vx: (side === "right" ? -0.12 : 0.12) + (Math.random() - 0.5) * 0.3,
+        vy: (effect === "snow" ? 0.35 : 0.75) * depth + Math.random() * 0.5,
+        size: (effect === "snow" ? 2.4 : 7) * depth + Math.random() * 2.4,
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 0.03,
+        vrot: (Math.random() - 0.5) * 0.045,
         life: 0,
-        maxLife: 520 + Math.random() * 320,
+        maxLife: 4000,
         hue: hueFor(),
         depth,
+        sway: 0.5 + Math.random() * 1.6,
+        swaySpeed: 0.008 + Math.random() * 0.02,
+        flip: Math.random() * Math.PI * 2,
+        flipSpeed: 0.02 + Math.random() * 0.05,
       };
     };
 
@@ -127,6 +139,10 @@ export function FestivalEffectCanvas({ effect, intensity, side }: Props) {
           maxLife: 70 + Math.random() * 40,
           hue,
           depth: 1,
+          sway: 0,
+          swaySpeed: 0,
+          flip: 0,
+          flipSpeed: 0,
         });
       }
     };
@@ -135,6 +151,7 @@ export function FestivalEffectCanvas({ effect, intensity, side }: Props) {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
+      ctx.scale(1, Math.max(0.25, Math.abs(Math.cos(p.flip))));
       ctx.globalAlpha = alpha;
       const gradient = ctx.createLinearGradient(-p.size, 0, p.size, 0);
       gradient.addColorStop(0, `hsla(${p.hue}, 78%, 78%, 1)`);
@@ -164,9 +181,10 @@ export function FestivalEffectCanvas({ effect, intensity, side }: Props) {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
+      const squash = Math.max(0.12, Math.abs(Math.cos(p.flip)));
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = `hsla(${p.hue}, 85%, 62%, 1)`;
-      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.fillStyle = `hsla(${p.hue}, 85%, ${48 + squash * 22}%, 1)`;
+      ctx.fillRect(-p.size / 2, (-p.size / 4) * squash, p.size, (p.size / 2) * squash);
       ctx.restore();
     };
 
@@ -236,21 +254,25 @@ export function FestivalEffectCanvas({ effect, intensity, side }: Props) {
           drawGlow(p, alpha);
         }
       } else {
-        while (particles.length < max) particles.push(spawn());
+        while (particles.length < max) particles.push(spawn(frame > 4));
 
         for (let i = particles.length - 1; i >= 0; i -= 1) {
           const p = particles[i]!;
           p.life += 1;
-          p.x += p.vx + Math.sin((p.life + i * 30) / 60) * 0.25;
+          // gentle air drag + wind sway makes the fall feel real
+          p.vy += 0.006 * p.depth;
+          const terminal = (effect === "snow" ? 1.1 : 2.4) * p.depth + 0.4;
+          if (p.vy > terminal) p.vy = terminal;
+          p.x += p.vx + Math.sin(p.life * p.swaySpeed) * p.sway * p.depth;
           p.y += p.vy;
-          p.rot += p.vrot;
+          p.rot += p.vrot + Math.sin(p.life * p.swaySpeed) * 0.006;
+          p.flip += p.flipSpeed;
 
-          const fadeIn = Math.min(1, p.life / 40);
-          const fadeOut = Math.max(0, 1 - p.life / p.maxLife);
-          const alpha = Math.min(fadeIn, fadeOut) * 0.9;
+          const fadeIn = Math.min(1, p.life / 30);
+          const alpha = fadeIn * (0.45 + p.depth * 0.5);
 
-          if (p.y > height + 30 || alpha <= 0.02) {
-            particles.splice(i, 1, spawn());
+          if (p.y > height + 40 || p.x < -60 || p.x > width + 60) {
+            particles.splice(i, 1, spawn(true));
             continue;
           }
 
@@ -294,11 +316,8 @@ export function FestivalEffectCanvas({ effect, intensity, side }: Props) {
     <canvas
       ref={canvasRef}
       aria-hidden
-      className="pointer-events-none fixed top-0 h-[70vh] w-[40vw] min-w-[280px] select-none"
-      style={{
-        [side]: 0,
-        zIndex: 20,
-      } as React.CSSProperties}
+      className="pointer-events-none fixed inset-0 h-screen w-screen select-none"
+      style={{ zIndex: 20 } as React.CSSProperties}
     />
   );
 }

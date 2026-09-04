@@ -58,8 +58,10 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     try {
       const stored = sessionStorage.getItem(OVERRIDE_KEY);
       if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) setDateOverrideState(stored);
-      setMinimizedState(sessionStorage.getItem(MINIMIZED_KEY) === "1");
-      setHiddenState(sessionStorage.getItem(HIDDEN_KEY) === "1");
+      // Minimize / dismiss are intentionally NOT restored: the celebration
+      // shows again every time the site is opened or the user signs in.
+      sessionStorage.removeItem(MINIMIZED_KEY);
+      sessionStorage.removeItem(HIDDEN_KEY);
     } catch {
       /* storage unavailable — defaults are fine */
     }
@@ -67,20 +69,10 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
 
   const setMinimized = useCallback((value: boolean) => {
     setMinimizedState(value);
-    try {
-      sessionStorage.setItem(MINIMIZED_KEY, value ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
   }, []);
 
   const setHidden = useCallback((value: boolean) => {
     setHiddenState(value);
-    try {
-      sessionStorage.setItem(HIDDEN_KEY, value ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
   }, []);
 
   const load = useCallback(async () => {
