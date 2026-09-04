@@ -258,17 +258,51 @@ function FestivalSettingsPage() {
                   </div>
                 </div>
 
-                <Input
-                  type="date"
-                  className="w-auto"
-                  value={drafts[key] ?? ""}
-                  onChange={(event) =>
-                    setDrafts((current) => ({
-                      ...current,
-                      [key]: event.target.value,
-                    }))
-                  }
-                />
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="text-xs text-muted-foreground">
+                    <span className="mb-1 block">Festival date</span>
+                    <Input
+                      type="date"
+                      className="w-auto"
+                      value={drafts[key] ?? ""}
+                      onChange={(event) =>
+                        setDrafts((current) => ({
+                          ...current,
+                          [key]: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="text-xs text-muted-foreground">
+                    <span className="mb-1 block">Show from</span>
+                    <Input
+                      type="date"
+                      className="w-auto"
+                      value={starts[key] ?? ""}
+                      onChange={(event) =>
+                        setStarts((current) => ({
+                          ...current,
+                          [key]: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="text-xs text-muted-foreground">
+                    <span className="mb-1 block">Show until</span>
+                    <Input
+                      type="date"
+                      className="w-auto"
+                      value={ends[key] ?? ""}
+                      onChange={(event) =>
+                        setEnds((current) => ({
+                          ...current,
+                          [key]: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+
 
                 <Button
                   size="sm"
