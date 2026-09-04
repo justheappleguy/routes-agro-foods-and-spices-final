@@ -144,8 +144,11 @@ export const saveFestivalDate = createServerFn({ method: "POST" })
       festivalName: string;
       year: number;
       festivalDate: string;
+      startDate?: string | null;
+      endDate?: string | null;
     }) => input,
   )
+
   .handler(async ({ data, context }) => {
     const email = String(
       (context.claims as any)?.email ?? "",
