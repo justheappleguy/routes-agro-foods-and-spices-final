@@ -29,12 +29,9 @@ export const syncFestivalCalendar = createServerFn({ method: "POST" })
     year: input?.year,
     force: input?.force ?? false,
   }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const year = data.year ?? new Date().getUTCFullYear();
-    const { supabaseAdmin } = await import(
-      "@/integrations/supabase/client.server"
-    );
-    const db = supabaseAdmin as any;
+    const db = context.supabase as any;
 
     const { data: settings, error: settingsError } = await db
       .from("festival_settings")
@@ -123,7 +120,11 @@ export const syncFestivalCalendar = createServerFn({ method: "POST" })
         .from("festival_calendar")
         .upsert(rows, { onConflict: "festival_key,year" });
 
-      if (error) throw new Error(error.message);
+      // Non-admin users cannot write (row level security); that is fine —
+      // the cached dates keep working for them.
+      if (error && !/row-level security|permission/i.test(error.message)) {
+        throw new Error(error.message);
+      }
     }
 
     return {
@@ -143,8 +144,11 @@ export const saveFestivalDate = createServerFn({ method: "POST" })
       festivalName: string;
       year: number;
       festivalDate: string;
+      startDate?: string | null;
+      endDate?: string | null;
     }) => input,
   )
+
   .handler(async ({ data, context }) => {
     const email = String(
       (context.claims as any)?.email ?? "",
@@ -154,11 +158,7 @@ export const saveFestivalDate = createServerFn({ method: "POST" })
       throw new Error("Forbidden");
     }
 
-    const { supabaseAdmin } = await import(
-      "@/integrations/supabase/client.server"
-    );
-
-    const { error } = await (supabaseAdmin as any)
+    const { error } = await (context.supabase as any)
       .from("festival_calendar")
       .upsert(
         {
@@ -175,5 +175,18 @@ export const saveFestivalDate = createServerFn({ method: "POST" })
       );
 
     if (error) throw new Error(error.message);
+
+    // Display window (start / end) lives on the festival configuration row.
+    const { error: windowError } = await (context.supabase as any)
+      .from("festival_settings")
+      .update({
+        start_date_override: data.startDate || null,
+        end_date_override: data.endDate || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("festival_key", data.festivalKey);
+
+    if (windowError) throw new Error(windowError.message);
     return { ok: true };
+
   });
