@@ -5,7 +5,7 @@ import { CalendarDays, RefreshCw, Save, Sparkles } from "lucide-react";
 
 import { useAuth } from "@/lib/auth-context";
 import { useFestival } from "@/lib/festival-context";
-import { resolveFestivalDate, todayIso } from "@/lib/festival/calendar";
+import { addDaysIso, resolveFestivalDate, todayIso } from "@/lib/festival/calendar";
 import {
   saveFestivalDate,
   syncFestivalCalendar,
