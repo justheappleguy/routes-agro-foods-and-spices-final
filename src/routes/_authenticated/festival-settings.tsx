@@ -52,6 +52,8 @@ function FestivalSettingsPage() {
 
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [starts, setStarts] = useState<Record<string, string>>({});
+  const [ends, setEnds] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
@@ -60,11 +62,21 @@ function FestivalSettingsPage() {
 
   useEffect(() => {
     const next: Record<string, string> = {};
+    const nextStart: Record<string, string> = {};
+    const nextEnd: Record<string, string> = {};
     for (const setting of settings) {
-      next[setting.festival_key] =
-        resolveFestivalDate(setting, calendar, year) ?? "";
+      const date = resolveFestivalDate(setting, calendar, year) ?? "";
+      next[setting.festival_key] = date;
+      nextStart[setting.festival_key] =
+        setting.start_date_override?.slice(0, 10) ??
+        (date ? addDaysIso(date, -Math.abs(setting.start_offset_days ?? 0)) : "");
+      nextEnd[setting.festival_key] =
+        setting.end_date_override?.slice(0, 10) ??
+        (date ? addDaysIso(date, Math.abs(setting.end_offset_days ?? 0)) : "");
     }
     setDrafts(next);
+    setStarts(nextStart);
+    setEnds(nextEnd);
   }, [settings, calendar, year]);
 
   const ordered = useMemo(
@@ -106,10 +118,12 @@ function FestivalSettingsPage() {
           festivalName: name,
           year,
           festivalDate: value,
+          startDate: starts[key] || null,
+          endDate: ends[key] || null,
         },
       });
       await refresh();
-      toast.success(`${name} date saved`);
+      toast.success(`${name} saved`);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Could not save the date",
@@ -118,6 +132,7 @@ function FestivalSettingsPage() {
       setSaving(null);
     }
   };
+
 
   const handleSync = async () => {
     setSyncing(true);
