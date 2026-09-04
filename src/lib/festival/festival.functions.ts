@@ -175,5 +175,18 @@ export const saveFestivalDate = createServerFn({ method: "POST" })
       );
 
     if (error) throw new Error(error.message);
+
+    // Display window (start / end) lives on the festival configuration row.
+    const { error: windowError } = await (context.supabase as any)
+      .from("festival_settings")
+      .update({
+        start_date_override: data.startDate || null,
+        end_date_override: data.endDate || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("festival_key", data.festivalKey);
+
+    if (windowError) throw new Error(windowError.message);
     return { ok: true };
+
   });
