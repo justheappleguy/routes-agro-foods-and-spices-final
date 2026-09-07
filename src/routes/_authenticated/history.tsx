@@ -812,7 +812,7 @@ function HistoryPage() {
                       ))}
                     </td>
                     <td className="px-3 py-3 text-right">
-                      {canWrite && !dispatched && r.drying_date && r.polishing_date && r.dry_qty_kg != null && (
+                      {canWrite && !dispatched && remainingOf(r) > 0 && (
                         <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
                           onClick={() => openDispatch(r)}
                           title="Dispatch this order">
@@ -820,6 +820,7 @@ function HistoryPage() {
                         </Button>
                       )}
                     </td>
+
                   </tr>
                 );
               })}
