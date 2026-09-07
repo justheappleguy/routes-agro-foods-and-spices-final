@@ -1831,30 +1831,20 @@ function PaymentsPage() {
                 paymentApplied,
             );
 
-          const newPreviousBalance =
-            openingOverpayment > 0
-              ? -Math.round(
-                  openingOverpayment *
-                    100,
-                ) / 100
-              : Math.max(
-                  0,
-                  previousBalance,
-                );
-
+          // Keep the recorded previous balance untouched. The full amount
+          // received is recorded as settled; anything above the balance
+          // stays as available advance.
+          void openingOverpayment;
           const newPreviousBalancePaid =
-            openingOverpayment > 0
-              ? 0
-              : previousPaid +
-                paymentApplied;
+            previousBalance < 0
+              ? previousPaid
+              : previousPaid + enteredAmount;
 
           const { error: updateFarmerError } =
             await (supabase.from("farmers") as any)
               .update({
-                previous_balance:
-                  newPreviousBalance,
                 previous_balance_paid:
-                  newPreviousBalancePaid,
+                  Math.round(newPreviousBalancePaid * 100) / 100,
                 previous_balance_date:
                   payDate,
               })
