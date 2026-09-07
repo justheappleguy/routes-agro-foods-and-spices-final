@@ -778,7 +778,7 @@ function HistoryPage() {
                       )}
                     </td>
                     <td className="px-3 py-3">
-                      {r.drying_date && r.polishing_date && r.dry_qty_kg != null ? (
+                      {remainingOf(r) > 0 || Number(r.dispatched_qty_kg ?? 0) > 0 ? (
                         <>
                           {dispatchState === "partially_dispatched" ? (
                             <StatusBadge status="partially_dispatched" kind="dispatch" />
