@@ -757,7 +757,7 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-muted-foreground">{f.whatsapp ?? "—"}</td>
                   <td className="px-4 py-3 text-muted-foreground">{f.district ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg((stats as any)[f.id]?.weight ?? 0)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
+                  
                   <td className="px-4 py-3 text-right tabular-nums">
                     {(() => {
                       const farmerFarms = farmBalances.filter(
