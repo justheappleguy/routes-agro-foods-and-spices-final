@@ -678,7 +678,7 @@ function HistoryPage() {
                 <H>Dispatch</H>
                 <H>Dispatch Type</H>
                 <H>Dispatch Date</H>
-                <H>&nbsp;</H>
+                <th className="px-3 py-3 sticky right-0 z-40 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.08)]">&nbsp;</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
