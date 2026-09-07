@@ -727,9 +727,9 @@ function FarmersPage() {
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Name</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Mobile</th>
@@ -1068,7 +1068,7 @@ function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
               <div className="text-xs uppercase font-semibold text-muted-foreground mb-2">Recent purchases</div>
               <div className="border border-border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">
-                  <thead className="bg-muted/40 text-left">
+                  <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
                     <tr>
                       <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground">Date</th>
                       <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground">Product</th>

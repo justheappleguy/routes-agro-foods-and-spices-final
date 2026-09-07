@@ -582,9 +582,9 @@ function PurchaseEntryPage() {
           </div>
           <span className="text-xs text-muted-foreground tabular-nums">{recentEntries.length} shown</span>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/30 text-left">
+            <thead className="bg-muted/30 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Order #</th>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Date</th>

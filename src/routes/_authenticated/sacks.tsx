@@ -330,9 +330,9 @@ function SackSummaryPage() {
         <CardHeader className="border-b border-border/60 bg-muted/20">
           <CardTitle className="text-base">Cumulative Sack Position</CardTitle>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/30 text-left">
+            <thead className="bg-muted/30 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <H>Farmer</H><H right>Total Sacks Used</H><H right>Rate / Sack</H><H right>Total Sack Cost</H>
                 <H right>Returned</H><H right>To Return</H><H right>Billed</H><H right>Amount Due</H><H right>Refund Due</H>
@@ -380,9 +380,9 @@ function SackSummaryPage() {
         <CardHeader className="border-b border-border/60 bg-muted/20">
           <CardTitle className="text-base">Sack Transaction History</CardTitle>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/30 text-left">
+            <thead className="bg-muted/30 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <H>Date</H><H>Farmer</H><H>Type</H><H>Reference</H>
                 <H right>Sacks Used</H><H right>Returned</H><H right>Amount</H><H>Notes</H><H>&nbsp;</H>

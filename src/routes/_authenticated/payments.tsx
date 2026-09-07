@@ -2553,9 +2553,9 @@ function PaymentsPage() {
       {/* Module-wise breakdown */}
       <Card>
         <CardHeader><CardTitle className="text-base">Breakdown by Module</CardTitle></CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <H>Module</H><H right>Records</H><H right>Total</H><H right>Paid</H><H right>Pending</H>
               </tr>
@@ -2724,9 +2724,9 @@ function PaymentsPage() {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <th className="px-3 py-3 w-8">
                   <Checkbox
@@ -2827,9 +2827,9 @@ function PaymentsPage() {
 
       <Card>
         <CardHeader><CardTitle className="text-base">Payment Ledger</CardTitle></CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <H>Date &amp; Time</H><H>Kind</H><H>Direction</H><H>Party</H>
                 <H>Method</H><H>Reference</H><H right>Amount</H><H>&nbsp;</H>

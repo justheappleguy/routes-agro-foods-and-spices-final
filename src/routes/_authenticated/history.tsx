@@ -649,7 +649,7 @@ function HistoryPage() {
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full min-w-[1800px] text-sm">
             <thead className="bg-muted/40 text-left sticky top-0 z-10">
               <tr>

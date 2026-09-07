@@ -147,9 +147,9 @@ function WarehouseStockPage() {
 
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Order # / Receipt</th>
                 <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Farmer</th>
