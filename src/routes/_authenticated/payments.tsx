@@ -2627,7 +2627,7 @@ function PaymentsPage() {
             <Label>Farmer</Label>
             <Select value={farmerFilter} onValueChange={setFarmerFilter}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="max-h-[50vh]">
                 <SelectItem value="all">All farmers</SelectItem>
                 {farmers.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
               </SelectContent>
@@ -2647,7 +2647,7 @@ function PaymentsPage() {
             <Label>Source</Label>
             <Select value={sourceFilter} onValueChange={setSourceFilter}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="max-h-[50vh]">
                 <SelectItem value="all">All sources</SelectItem>
                 <SelectItem value="collection">Collection</SelectItem>
                 <SelectItem value="sack">Sack Charges</SelectItem>
@@ -2662,7 +2662,7 @@ function PaymentsPage() {
             <Label>Status</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="max-h-[50vh]">
                 <SelectItem value="all">All statuses</SelectItem>
                 {PAYMENT_STATUS_OPTIONS.map((o) => (
                   <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
@@ -2674,7 +2674,7 @@ function PaymentsPage() {
             <Label>Sort by</Label>
             <Select value={sortBy} onValueChange={setSortBy}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="max-h-[50vh]">
                 <SelectItem value="date_desc">Date (newest)</SelectItem>
                 <SelectItem value="date_asc">Date (oldest)</SelectItem>
                 <SelectItem value="farmer">Farmer / Party</SelectItem>
@@ -2906,7 +2906,7 @@ function PaymentsPage() {
           clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Record Payment</DialogTitle>
             {payTarget && (
@@ -2941,7 +2941,7 @@ function PaymentsPage() {
             <F label="Method">
               <Select value={payMethod} onValueChange={setPayMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="cash">Cash</SelectItem>
                   <SelectItem value="upi">UPI</SelectItem>
                   <SelectItem value="bank">Bank Transfer</SelectItem>
@@ -3002,7 +3002,7 @@ function PaymentsPage() {
           clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
         }}
       >
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{ledgerForm.id ? "Edit Ledger Entry" : "New Ledger Entry"}</DialogTitle>
             {ledgerDraftRestored && (
@@ -3014,7 +3014,7 @@ function PaymentsPage() {
             <F label="Kind">
               <Select value={ledgerForm.kind} onValueChange={(v) => setLF("kind", v as any)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="collection">Collection</SelectItem>
                   <SelectItem value="sorting">Sorting</SelectItem>
                   <SelectItem value="other">Other</SelectItem>
@@ -3024,7 +3024,7 @@ function PaymentsPage() {
             <F label="Direction">
               <Select value={ledgerForm.direction} onValueChange={(v) => setLF("direction", v as any)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="in">Received (In)</SelectItem>
                   <SelectItem value="out">Paid Out</SelectItem>
                 </SelectContent>
@@ -3038,7 +3038,7 @@ function PaymentsPage() {
                 <SelectTrigger>
                   <SelectValue placeholder="Select farmer…" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   {farmers.map((f) => (
                     <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
                   ))}
@@ -3051,7 +3051,7 @@ function PaymentsPage() {
             <F label="Method">
               <Select value={ledgerForm.method} onValueChange={(v) => setLF("method", v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="cash">Cash</SelectItem>
                   <SelectItem value="upi">UPI</SelectItem>
                   <SelectItem value="bank">Bank Transfer</SelectItem>
@@ -3105,7 +3105,7 @@ function PaymentsPage() {
           clearLocalDraft(PAYMENTS_BULK_DRAFT_KEY);
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Record Bulk Payment</DialogTitle>
             {bulkDraftRestored && (
@@ -3131,7 +3131,7 @@ function PaymentsPage() {
             <F label="Method">
               <Select value={bulkMethod} onValueChange={setBulkMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="cash">Cash</SelectItem>
                   <SelectItem value="upi">UPI</SelectItem>
                   <SelectItem value="bank">Bank Transfer</SelectItem>
