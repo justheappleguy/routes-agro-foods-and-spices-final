@@ -811,7 +811,7 @@ function HistoryPage() {
                         </div>
                       ))}
                     </td>
-                    <td className="px-3 py-3 text-right">
+                    <td className="px-3 py-3 text-right sticky right-0 z-20 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
                       {canWrite && !dispatched && remainingOf(r) > 0 && (
                         <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
                           onClick={() => openDispatch(r)}
