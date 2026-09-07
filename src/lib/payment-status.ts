@@ -41,13 +41,16 @@ export function previousBalanceParts(
       creditAvailable: Math.max(0, creditTotal - settled),
     };
   }
+  // The original previous balance is never rewritten. Anything settled
+  // beyond it is money paid in excess and becomes available credit.
   const paid = Math.min(raw, settled);
+  const excess = Math.max(0, settled - raw);
   return {
     isCredit: false,
     due: Math.max(0, raw - paid),
     paid,
-    creditTotal: 0,
+    creditTotal: excess,
     creditUsed: 0,
-    creditAvailable: 0,
+    creditAvailable: excess,
   };
 }
