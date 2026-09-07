@@ -651,7 +651,7 @@ function HistoryPage() {
       <Card>
         <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full min-w-[1800px] text-sm">
-            <thead className="bg-muted/40 text-left sticky top-0 z-10">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <th className="px-3 py-3 w-10">
                   <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Select all on page" />

@@ -169,7 +169,7 @@ function WarehouseHistory() {
         <CardContent className="p-0">
           <div className="overflow-auto max-h-[70vh]">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground sticky top-0 z-10 backdrop-blur">
+              <thead className="bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground sticky top-0 z-30 backdrop-blur-md">
                 <tr>
                   <th className="text-left p-3">Entry #</th>
                   <th className="text-left p-3">Date</th>

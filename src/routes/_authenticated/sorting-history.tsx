@@ -147,7 +147,7 @@ function SortingHistoryPage() {
       <Card>
         <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left sticky top-0 z-10 backdrop-blur">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
 
               <tr>
                 <H>Receipt</H><H>Date</H><H>Customer</H><H right>Quantity</H>
