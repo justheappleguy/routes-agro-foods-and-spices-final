@@ -1637,7 +1637,7 @@ function PaymentsPage() {
       if (advanceUsed > 0 && payTarget.farmer_id) {
         const { data: farmerRow, error: farmerError } =
           await (supabase.from("farmers") as any)
-            .select("previous_balance")
+            .select("previous_balance,previous_balance_paid")
             .eq("id", payTarget.farmer_id)
             .single();
 
@@ -1646,34 +1646,32 @@ function PaymentsPage() {
         const currentPreviousBalance = Number(
           farmerRow?.previous_balance ?? 0,
         );
+        const currentPaid = Math.max(
+          0,
+          Number(farmerRow?.previous_balance_paid ?? 0),
+        );
 
-        if (currentPreviousBalance < 0) {
-          const availableCredit = Math.abs(
-            currentPreviousBalance,
-          );
+        /*
+         * The recorded previous balance itself is NEVER rewritten.
+         * Only the settled column moves:
+         *   negative balance (manual advance) -> using credit increases it
+         *   positive balance overpaid         -> using credit decreases it
+         */
+        const nextPaid =
+          currentPreviousBalance < 0
+            ? currentPaid + advanceUsed
+            : Math.max(0, currentPaid - advanceUsed);
 
-          const creditUsed = Math.min(
-            advanceUsed,
-            availableCredit,
-          );
+        const { error: updateCreditError } =
+          await (supabase.from("farmers") as any)
+            .update({
+              previous_balance_paid:
+                Math.round(nextPaid * 100) / 100,
+            })
+            .eq("id", payTarget.farmer_id);
 
-          const remainingCredit =
-            availableCredit - creditUsed;
-
-          const { error: updateCreditError } =
-            await (supabase.from("farmers") as any)
-              .update({
-                previous_balance:
-                  remainingCredit > 0.005
-                    ? -Math.round(remainingCredit * 100) / 100
-                    : 0,
-                previous_balance_paid: 0,
-              })
-              .eq("id", payTarget.farmer_id);
-
-          if (updateCreditError) {
-            throw updateCreditError;
-          }
+        if (updateCreditError) {
+          throw updateCreditError;
         }
       }
 
