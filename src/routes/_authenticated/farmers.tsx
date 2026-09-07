@@ -736,8 +736,9 @@ function FarmersPage() {
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">WhatsApp</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">District</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Weight</th>
-                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Previous Balance</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
+
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Pending Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Actions</th>
               </tr>
