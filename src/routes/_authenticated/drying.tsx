@@ -454,9 +454,9 @@ function DryingPage() {
       </div>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full min-w-[1500px] text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <H>Order #</H>
                 <H sticky stickyLeft="0px" stickyWidth="110px">Date</H>

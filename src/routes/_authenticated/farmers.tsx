@@ -727,17 +727,18 @@ function FarmersPage() {
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Name</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Mobile</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">WhatsApp</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">District</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Weight</th>
-                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Previous Balance</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
+
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Pending Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Actions</th>
               </tr>
@@ -756,7 +757,7 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-muted-foreground">{f.whatsapp ?? "—"}</td>
                   <td className="px-4 py-3 text-muted-foreground">{f.district ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg((stats as any)[f.id]?.weight ?? 0)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
+                  
                   <td className="px-4 py-3 text-right tabular-nums">
                     {(() => {
                       const farmerFarms = farmBalances.filter(
@@ -833,6 +834,8 @@ function FarmersPage() {
                         : inr(pb.due);
                     })()}
                   </td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
+
                   <td
                     className={`px-4 py-3 text-right tabular-nums font-medium ${
                       Number((stats as any)[f.id]?.pending ?? 0) < 0
@@ -880,7 +883,7 @@ function FarmersPage() {
                 <tr className="font-semibold">
                   <td className="px-4 py-3" colSpan={4}>Total ({filtered.length} farmers)</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
+                  
                   <td className="px-4 py-3 text-right tabular-nums">
                     {inr(
                       filtered.reduce((sum, f) => {
@@ -937,6 +940,8 @@ function FarmersPage() {
                       }, 0),
                     )}
                   </td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
+
                   <td
                     className={`px-4 py-3 text-right tabular-nums ${
                       totals.pending < 0
@@ -1068,7 +1073,7 @@ function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
               <div className="text-xs uppercase font-semibold text-muted-foreground mb-2">Recent purchases</div>
               <div className="border border-border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">
-                  <thead className="bg-muted/40 text-left">
+                  <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
                     <tr>
                       <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground">Date</th>
                       <th className="px-3 py-2 text-[11px] uppercase font-semibold text-muted-foreground">Product</th>

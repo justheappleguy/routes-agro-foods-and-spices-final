@@ -649,9 +649,9 @@ function HistoryPage() {
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full min-w-[1800px] text-sm">
-            <thead className="bg-muted/40 text-left sticky top-0 z-10">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <th className="px-3 py-3 w-10">
                   <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Select all on page" />
@@ -678,7 +678,7 @@ function HistoryPage() {
                 <H>Dispatch</H>
                 <H>Dispatch Type</H>
                 <H>Dispatch Date</H>
-                <H>&nbsp;</H>
+                <th className="px-3 py-3 sticky right-0 z-40 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.08)]">&nbsp;</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -778,7 +778,7 @@ function HistoryPage() {
                       )}
                     </td>
                     <td className="px-3 py-3">
-                      {r.drying_date && r.polishing_date && r.dry_qty_kg != null ? (
+                      {remainingOf(r) > 0 || Number(r.dispatched_qty_kg ?? 0) > 0 ? (
                         <>
                           {dispatchState === "partially_dispatched" ? (
                             <StatusBadge status="partially_dispatched" kind="dispatch" />
@@ -811,8 +811,8 @@ function HistoryPage() {
                         </div>
                       ))}
                     </td>
-                    <td className="px-3 py-3 text-right">
-                      {canWrite && !dispatched && r.drying_date && r.polishing_date && r.dry_qty_kg != null && (
+                    <td className="px-3 py-3 text-right sticky right-0 z-20 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
+                      {canWrite && !dispatched && remainingOf(r) > 0 && (
                         <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
                           onClick={() => openDispatch(r)}
                           title="Dispatch this order">
@@ -820,6 +820,7 @@ function HistoryPage() {
                         </Button>
                       )}
                     </td>
+
                   </tr>
                 );
               })}

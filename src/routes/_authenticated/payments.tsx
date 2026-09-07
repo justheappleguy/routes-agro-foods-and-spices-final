@@ -1637,7 +1637,7 @@ function PaymentsPage() {
       if (advanceUsed > 0 && payTarget.farmer_id) {
         const { data: farmerRow, error: farmerError } =
           await (supabase.from("farmers") as any)
-            .select("previous_balance")
+            .select("previous_balance,previous_balance_paid")
             .eq("id", payTarget.farmer_id)
             .single();
 
@@ -1646,34 +1646,32 @@ function PaymentsPage() {
         const currentPreviousBalance = Number(
           farmerRow?.previous_balance ?? 0,
         );
+        const currentPaid = Math.max(
+          0,
+          Number(farmerRow?.previous_balance_paid ?? 0),
+        );
 
-        if (currentPreviousBalance < 0) {
-          const availableCredit = Math.abs(
-            currentPreviousBalance,
-          );
+        /*
+         * The recorded previous balance itself is NEVER rewritten.
+         * Only the settled column moves:
+         *   negative balance (manual advance) -> using credit increases it
+         *   positive balance overpaid         -> using credit decreases it
+         */
+        const nextPaid =
+          currentPreviousBalance < 0
+            ? currentPaid + advanceUsed
+            : Math.max(0, currentPaid - advanceUsed);
 
-          const creditUsed = Math.min(
-            advanceUsed,
-            availableCredit,
-          );
+        const { error: updateCreditError } =
+          await (supabase.from("farmers") as any)
+            .update({
+              previous_balance_paid:
+                Math.round(nextPaid * 100) / 100,
+            })
+            .eq("id", payTarget.farmer_id);
 
-          const remainingCredit =
-            availableCredit - creditUsed;
-
-          const { error: updateCreditError } =
-            await (supabase.from("farmers") as any)
-              .update({
-                previous_balance:
-                  remainingCredit > 0.005
-                    ? -Math.round(remainingCredit * 100) / 100
-                    : 0,
-                previous_balance_paid: 0,
-              })
-              .eq("id", payTarget.farmer_id);
-
-          if (updateCreditError) {
-            throw updateCreditError;
-          }
+        if (updateCreditError) {
+          throw updateCreditError;
         }
       }
 
@@ -1833,30 +1831,20 @@ function PaymentsPage() {
                 paymentApplied,
             );
 
-          const newPreviousBalance =
-            openingOverpayment > 0
-              ? -Math.round(
-                  openingOverpayment *
-                    100,
-                ) / 100
-              : Math.max(
-                  0,
-                  previousBalance,
-                );
-
+          // Keep the recorded previous balance untouched. The full amount
+          // received is recorded as settled; anything above the balance
+          // stays as available advance.
+          void openingOverpayment;
           const newPreviousBalancePaid =
-            openingOverpayment > 0
-              ? 0
-              : previousPaid +
-                paymentApplied;
+            previousBalance < 0
+              ? previousPaid
+              : previousPaid + enteredAmount;
 
           const { error: updateFarmerError } =
             await (supabase.from("farmers") as any)
               .update({
-                previous_balance:
-                  newPreviousBalance,
                 previous_balance_paid:
-                  newPreviousBalancePaid,
+                  Math.round(newPreviousBalancePaid * 100) / 100,
                 previous_balance_date:
                   payDate,
               })
@@ -2553,9 +2541,9 @@ function PaymentsPage() {
       {/* Module-wise breakdown */}
       <Card>
         <CardHeader><CardTitle className="text-base">Breakdown by Module</CardTitle></CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <H>Module</H><H right>Records</H><H right>Total</H><H right>Paid</H><H right>Pending</H>
               </tr>
@@ -2627,7 +2615,7 @@ function PaymentsPage() {
             <Label>Farmer</Label>
             <Select value={farmerFilter} onValueChange={setFarmerFilter}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="max-h-[50vh]">
                 <SelectItem value="all">All farmers</SelectItem>
                 {farmers.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
               </SelectContent>
@@ -2647,7 +2635,7 @@ function PaymentsPage() {
             <Label>Source</Label>
             <Select value={sourceFilter} onValueChange={setSourceFilter}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="max-h-[50vh]">
                 <SelectItem value="all">All sources</SelectItem>
                 <SelectItem value="collection">Collection</SelectItem>
                 <SelectItem value="sack">Sack Charges</SelectItem>
@@ -2662,7 +2650,7 @@ function PaymentsPage() {
             <Label>Status</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="max-h-[50vh]">
                 <SelectItem value="all">All statuses</SelectItem>
                 {PAYMENT_STATUS_OPTIONS.map((o) => (
                   <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
@@ -2674,7 +2662,7 @@ function PaymentsPage() {
             <Label>Sort by</Label>
             <Select value={sortBy} onValueChange={setSortBy}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="max-h-[50vh]">
                 <SelectItem value="date_desc">Date (newest)</SelectItem>
                 <SelectItem value="date_asc">Date (oldest)</SelectItem>
                 <SelectItem value="farmer">Farmer / Party</SelectItem>
@@ -2724,9 +2712,9 @@ function PaymentsPage() {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <th className="px-3 py-3 w-8">
                   <Checkbox
@@ -2827,9 +2815,9 @@ function PaymentsPage() {
 
       <Card>
         <CardHeader><CardTitle className="text-base">Payment Ledger</CardTitle></CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+            <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
                 <H>Date &amp; Time</H><H>Kind</H><H>Direction</H><H>Party</H>
                 <H>Method</H><H>Reference</H><H right>Amount</H><H>&nbsp;</H>
@@ -2906,7 +2894,7 @@ function PaymentsPage() {
           clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Record Payment</DialogTitle>
             {payTarget && (
@@ -2941,7 +2929,7 @@ function PaymentsPage() {
             <F label="Method">
               <Select value={payMethod} onValueChange={setPayMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="cash">Cash</SelectItem>
                   <SelectItem value="upi">UPI</SelectItem>
                   <SelectItem value="bank">Bank Transfer</SelectItem>
@@ -3002,7 +2990,7 @@ function PaymentsPage() {
           clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
         }}
       >
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{ledgerForm.id ? "Edit Ledger Entry" : "New Ledger Entry"}</DialogTitle>
             {ledgerDraftRestored && (
@@ -3014,7 +3002,7 @@ function PaymentsPage() {
             <F label="Kind">
               <Select value={ledgerForm.kind} onValueChange={(v) => setLF("kind", v as any)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="collection">Collection</SelectItem>
                   <SelectItem value="sorting">Sorting</SelectItem>
                   <SelectItem value="other">Other</SelectItem>
@@ -3024,7 +3012,7 @@ function PaymentsPage() {
             <F label="Direction">
               <Select value={ledgerForm.direction} onValueChange={(v) => setLF("direction", v as any)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="in">Received (In)</SelectItem>
                   <SelectItem value="out">Paid Out</SelectItem>
                 </SelectContent>
@@ -3038,7 +3026,7 @@ function PaymentsPage() {
                 <SelectTrigger>
                   <SelectValue placeholder="Select farmer…" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   {farmers.map((f) => (
                     <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
                   ))}
@@ -3051,7 +3039,7 @@ function PaymentsPage() {
             <F label="Method">
               <Select value={ledgerForm.method} onValueChange={(v) => setLF("method", v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="cash">Cash</SelectItem>
                   <SelectItem value="upi">UPI</SelectItem>
                   <SelectItem value="bank">Bank Transfer</SelectItem>
@@ -3105,7 +3093,7 @@ function PaymentsPage() {
           clearLocalDraft(PAYMENTS_BULK_DRAFT_KEY);
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Record Bulk Payment</DialogTitle>
             {bulkDraftRestored && (
@@ -3131,7 +3119,7 @@ function PaymentsPage() {
             <F label="Method">
               <Select value={bulkMethod} onValueChange={setBulkMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="max-h-[50vh]">
                   <SelectItem value="cash">Cash</SelectItem>
                   <SelectItem value="upi">UPI</SelectItem>
                   <SelectItem value="bank">Bank Transfer</SelectItem>

@@ -391,9 +391,9 @@ function WarehousingPage() {
       <Card>
         <CardHeader><CardTitle className="text-base">Recent Entries</CardTitle></CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[70vh]">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
+              <thead className="bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground sticky top-0 z-30 backdrop-blur-md">
                 <tr>
                   <th className="text-left p-3">Receipt #</th>
                   <th className="text-left p-3">Date</th>
