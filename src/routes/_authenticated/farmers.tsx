@@ -940,6 +940,8 @@ function FarmersPage() {
                       }, 0),
                     )}
                   </td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
+
                   <td
                     className={`px-4 py-3 text-right tabular-nums ${
                       totals.pending < 0
