@@ -834,6 +834,8 @@ function FarmersPage() {
                         : inr(pb.due);
                     })()}
                   </td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
+
                   <td
                     className={`px-4 py-3 text-right tabular-nums font-medium ${
                       Number((stats as any)[f.id]?.pending ?? 0) < 0
