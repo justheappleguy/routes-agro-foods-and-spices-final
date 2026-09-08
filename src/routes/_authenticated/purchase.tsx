@@ -192,7 +192,7 @@ function PurchaseEntryPage() {
     queryFn: async () => {
       const { data, error } = await db.from("purchases")
         .select("id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
-        .order("created_at", { ascending: false }).limit(15);
+        .order("created_at", { ascending: false }).limit(50);
       if (error) throw error;
       return data as any[];
     },
