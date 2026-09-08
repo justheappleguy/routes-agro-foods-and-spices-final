@@ -811,11 +811,16 @@ function HistoryPage() {
                         </div>
                       ))}
                     </td>
-                    <td className="px-3 py-3 text-right sticky right-0 z-20 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
-                      {canWrite && !dispatched && remainingOf(r) > 0 && r.drying_date && r.polishing_date && r.dry_qty_kg != null && (
-                        <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
+                    <td className="px-3 py-3 text-right">
+                      {canWrite && !dispatched && remainingOf(r) > 0 && (
+                        <Button
+                          size="sm"
+                          variant={ready ? "default" : "outline"}
+                          className="rounded-xl"
+                          disabled={!ready}
                           onClick={() => openDispatch(r)}
-                          title="Dispatch this order">
+                          title={ready ? "Dispatch this order" : "Drying and polishing must be completed before dispatch"}
+                        >
                           <Truck className="size-3.5 mr-1" />Dispatch
                         </Button>
                       )}
