@@ -815,11 +815,11 @@ function HistoryPage() {
                       {canWrite && !dispatched && remainingOf(r) > 0 && (
                         <Button
                           size="sm"
-                          variant={ready ? "default" : "outline"}
+                          variant={dispatchReady ? "default" : "outline"}
                           className="rounded-xl"
-                          disabled={!ready}
+                          disabled={!dispatchReady}
                           onClick={() => openDispatch(r)}
-                          title={ready ? "Dispatch this order" : "Drying and polishing must be completed before dispatch"}
+                          title={dispatchReady ? "Dispatch this order" : "Drying and polishing must be completed before dispatch"}
                         >
                           <Truck className="size-3.5 mr-1" />Dispatch
                         </Button>
