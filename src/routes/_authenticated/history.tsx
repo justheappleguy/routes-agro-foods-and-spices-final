@@ -840,7 +840,7 @@ function HistoryPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.remainingQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
 
-                  <td colSpan={9}></td>
+                  <td colSpan={10}></td>
                 </tr>
               ) : null}
             </tbody>
