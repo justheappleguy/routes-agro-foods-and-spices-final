@@ -688,9 +688,9 @@ function HistoryPage() {
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
-                const ready = status === "ready_for_dispatch";
                 const dispatchState = dispatchStateOf(r);
                 const dispatched = dispatchState === "dispatched";
+                const dispatchReady = !!r.drying_date && !!r.polishing_date && r.dry_qty_kg != null;
 
                 const rawQty = Number(r.raw_qty_kg ?? 0);
                 const storedTransportationFee = Number(r.transportation_amount ?? 0);
