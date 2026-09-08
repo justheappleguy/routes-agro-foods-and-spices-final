@@ -678,7 +678,7 @@ function HistoryPage() {
                 <H>Dispatch</H>
                 <H>Dispatch Type</H>
                 <H>Dispatch Date</H>
-                <th className="px-3 py-3 sticky right-0 z-40 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.08)]">&nbsp;</th>
+                <th className="px-3 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -688,9 +688,9 @@ function HistoryPage() {
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
-                const ready = status === "ready_for_dispatch";
                 const dispatchState = dispatchStateOf(r);
                 const dispatched = dispatchState === "dispatched";
+                const dispatchReady = !!r.drying_date && !!r.polishing_date && r.dry_qty_kg != null;
 
                 const rawQty = Number(r.raw_qty_kg ?? 0);
                 const storedTransportationFee = Number(r.transportation_amount ?? 0);
@@ -811,11 +811,16 @@ function HistoryPage() {
                         </div>
                       ))}
                     </td>
-                    <td className="px-3 py-3 text-right sticky right-0 z-20 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
-                      {canWrite && !dispatched && remainingOf(r) > 0 && r.drying_date && r.polishing_date && r.dry_qty_kg != null && (
-                        <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
+                    <td className="px-3 py-3 text-right">
+                      {canWrite && !dispatched && remainingOf(r) > 0 && (
+                        <Button
+                          size="sm"
+                          variant={dispatchReady ? "default" : "outline"}
+                          className="rounded-xl"
+                          disabled={!dispatchReady}
                           onClick={() => openDispatch(r)}
-                          title="Dispatch this order">
+                          title={dispatchReady ? "Dispatch this order" : "Drying and polishing must be completed before dispatch"}
+                        >
                           <Truck className="size-3.5 mr-1" />Dispatch
                         </Button>
                       )}
@@ -835,7 +840,7 @@ function HistoryPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.remainingQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
 
-                  <td colSpan={9}></td>
+                  <td colSpan={10}></td>
                 </tr>
               ) : null}
             </tbody>
