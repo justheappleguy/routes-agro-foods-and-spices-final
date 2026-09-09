@@ -24,7 +24,7 @@ import { Plus, Pencil, Trash2, Save, Wallet, ArrowDownCircle, ArrowUpCircle, Ind
 import { toast } from "sonner";
 import { inr, fmtDate, fmtDateTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
-import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, previousBalanceParts, type PaymentStatus } from "@/lib/payment-status";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, previousBalanceParts, settleParts, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
 import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
 import { Checkbox } from "@/components/ui/checkbox";
