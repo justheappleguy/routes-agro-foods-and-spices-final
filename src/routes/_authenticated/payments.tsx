@@ -2582,12 +2582,12 @@ function PaymentsPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
-                <H>Module</H><H right>Records</H><H right>Total</H><H right>Paid</H><H right>Pending</H>
+                <H>Module</H><H right>Records</H><H right>Total</H><H right>Paid</H><H right>Pending</H><H right>Advance</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {bySource.length === 0 && (
-                <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No receivables yet.</td></tr>
+                <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No receivables yet.</td></tr>
               )}
               {bySource.map((s) => (
                 <tr key={s.source} className="hover:bg-muted/30">
@@ -2596,6 +2596,7 @@ function PaymentsPage() {
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(s.total)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(s.paid)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(s.pending)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(s.advance)}</td>
                 </tr>
               ))}
               {bySource.length > 0 && (
@@ -2605,6 +2606,7 @@ function PaymentsPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{inr(bySource.reduce((a, s) => a + s.total, 0))}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(bySource.reduce((a, s) => a + s.paid, 0))}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(bySource.reduce((a, s) => a + s.pending, 0))}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(bySource.reduce((a, s) => a + s.advance, 0))}</td>
                 </tr>
               )}
             </tbody>
