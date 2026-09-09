@@ -1347,6 +1347,10 @@ function PaymentsPage() {
           : pb.due;
     }
 
+    const moduleAdvance = scopedReceivables
+      .filter((r) => r.source !== "previous_balance")
+      .reduce((s, r) => s + r.advance, 0);
+
     return {
       name: selectedFarmer.name,
       purchases: scopedReceivables
@@ -1361,7 +1365,7 @@ function PaymentsPage() {
       paymentsCount: out.length,
       lastPaymentDate: dates.length ? dates[dates.length - 1] : null,
       weight: scopedReceivables.reduce((s, r) => s + (r.weight ?? 0), 0),
-      advanceAvailable: pb.creditAvailable,
+      advanceAvailable: pb.creditAvailable + moduleAdvance,
     };
   }, [
     farmerFilter,
