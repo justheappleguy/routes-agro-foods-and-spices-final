@@ -1,5 +1,11 @@
 # Roadmap
 
+## In progress
+- [ ] Treat over-payment as advance across Payments, Farmers, Collection & Dispatch, reports
+- [ ] Add dispatch confirmation dialog with quantity summary + warning
+- [ ] Improve mobile table layout for disabled Dispatch state and action flow
+- [ ] Add search option on the Collection Entry page
+
 ## Done
 - [x] Sticky table headers on all list pages
 - [x] Farmers page: Previous Balance before Total Earned
