@@ -1203,6 +1203,12 @@ function PaymentsPage() {
         0,
       );
 
+    const receivableAdvance =
+      scopedReceivables.reduce(
+        (s, r) => s + r.advance,
+        0,
+      );
+
     const paid =
       receivablePaid +
       ledgerOnlyPaid;
@@ -1211,6 +1217,7 @@ function PaymentsPage() {
       payable,
       paid,
       pending: payable - paid,
+      advance: receivableAdvance,
     };
   }, [
     scopedReceivables,
