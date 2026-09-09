@@ -671,15 +671,17 @@ function PaymentsPage() {
       const warehouses: Receivable[] = (wh.data ?? []).map((r: any) => {
         const total = Number(r.total_amount ?? r.warehouse_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
+        const parts = settleParts(total, paid);
         return {
           source: "warehouse" as const,
           id: r.id,
           date: r.entry_date,
           party: r.farmer_name,
           farmer_id: null,
-          total,
-          paid,
-          pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
+          total: parts.total,
+          paid: parts.paid,
+          pending: parts.pending,
+          advance: parts.advance,
           status: (r.payment_status ?? "pending") as PaymentStatus,
           reference: r.reference_no ?? null,
           weight: 0,
