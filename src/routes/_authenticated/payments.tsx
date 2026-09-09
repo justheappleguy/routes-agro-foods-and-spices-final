@@ -63,6 +63,7 @@ type Receivable = {
   total: number;
   paid: number;
   pending: number;
+  advance: number;
   creditAvailable?: number;
   status: PaymentStatus;
   reference: string | null;
