@@ -633,6 +633,7 @@ function PaymentsPage() {
             total,
             paid,
             pending,
+            advance: 0,
             creditAvailable,
             status:
               (
