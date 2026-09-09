@@ -1079,6 +1079,11 @@ function PaymentsPage() {
       0,
     );
 
+    const receivableAdvance = filtered.reduce(
+      (s, r) => s + r.advance,
+      0,
+    );
+
     /*
      * Manual ledger entries are global financial payments.
      * For the normal unfiltered view, add them to Paid and reduce
@@ -1101,6 +1106,7 @@ function PaymentsPage() {
       pending:
         receivablePending -
         extraPaid,
+      advance: receivableAdvance,
     };
   }, [
     filtered,
