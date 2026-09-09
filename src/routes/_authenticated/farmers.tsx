@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Plus, Pencil, Trash2, Search, Eye, Download } from "lucide-react";
 import { inr, kg, fmtDate, todayIso } from "@/lib/format";
-import { previousBalanceParts } from "@/lib/payment-status";
+import { previousBalanceParts, settleParts } from "@/lib/payment-status";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 
