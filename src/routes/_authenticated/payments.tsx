@@ -763,6 +763,7 @@ function PaymentsPage() {
         const date = s.date || todayIso();
 
         if (total > 0) {
+          const parts = settleParts(total, paid);
           sacks.push({
             source: "sack" as const,
             id: farmer_id,
@@ -770,10 +771,11 @@ function PaymentsPage() {
             party: s.name,
             farm: s.farm,
             farmer_id,
-            total,
-            paid,
-            pending,
-            status: (pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
+            total: parts.total,
+            paid: parts.paid,
+            pending: parts.pending,
+            advance: parts.advance,
+            status: (parts.pending <= 0 ? "paid" : parts.paid > 0 ? "partial" : "pending") as PaymentStatus,
             reference: `${billableSacks} sacks @ ₹${SACK_RATE}`,
             weight: 0,
           });
@@ -794,6 +796,7 @@ function PaymentsPage() {
             total: -credit,
             paid: 0,
             pending: -credit,
+            advance: 0,
             status: "pending" as PaymentStatus,
             reference: `Sack return credit — ₹${credit.toFixed(2)} deducted from total due`,
             weight: 0,
