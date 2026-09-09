@@ -384,24 +384,27 @@ function PaymentsPage() {
       if (pur.error) throw pur.error;
       if (sor.error) throw sor.error;
       if (wh.error) throw wh.error;
-      const purchases: Receivable[] = (pur.data ?? []).map((r: any) => ({
-        source: "collection" as const,
-        id: r.id,
-        date: r.purchase_date,
-        party: r.farmer?.name ?? "—",
-        farm: r.farm_name_snapshot ?? r.farm?.name ?? null,
-        farm_id: r.farm_id ?? null,
-        farmer_id: r.farmer_id ?? null,
-        total: Number(r.gross_amount ?? 0),
-        paid: Number(r.amount_paid ?? 0),
-        pending: Number(r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0))),
-        status: (r.payment_status ?? "pending") as PaymentStatus,
-        reference: r.receipt_no ?? null,
-        weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0),
-        raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
-        dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
-
-      }));
+      const purchases: Receivable[] = (pur.data ?? []).map((r: any) => {
+        const parts = settleParts(r.gross_amount, r.amount_paid);
+        return {
+          source: "collection" as const,
+          id: r.id,
+          date: r.purchase_date,
+          party: r.farmer?.name ?? "—",
+          farm: r.farm_name_snapshot ?? r.farm?.name ?? null,
+          farm_id: r.farm_id ?? null,
+          farmer_id: r.farmer_id ?? null,
+          total: parts.total,
+          paid: parts.paid,
+          pending: parts.pending,
+          advance: parts.advance,
+          status: (r.payment_status ?? "pending") as PaymentStatus,
+          reference: r.receipt_no ?? null,
+          weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0),
+          raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
+          dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
+        };
+      });
       /*
        * Opening / previous balance is stored on the farmer record.
        *
