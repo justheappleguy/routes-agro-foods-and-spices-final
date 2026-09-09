@@ -700,6 +700,7 @@ function PaymentsPage() {
           ? Math.round(lotCharge(lot) * 100) / 100
           : Number(r.final_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
+        const parts = settleParts(total, paid);
         const days = live ? lotStorageDays(lot) : Number(r.storage_days_final ?? 0);
         return {
           source: "godown" as const,
@@ -707,10 +708,11 @@ function PaymentsPage() {
           date: (live ? r.approval_date : r.release_date) ?? r.last_collection_date,
           party: r.farmer_name,
           farmer_id: r.farmer_id ?? null,
-          total,
-          paid,
-          pending: Math.max(0, total - paid),
-          status: (total > 0 && paid >= total ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
+          total: parts.total,
+          paid: parts.paid,
+          pending: parts.pending,
+          advance: parts.advance,
+          status: (parts.total > 0 && parts.paid >= parts.total ? "paid" : parts.paid > 0 ? "partial" : "pending") as PaymentStatus,
           reference: live
             ? `In storage · ${days} day${days === 1 ? "" : "s"} @ ₹${Number(r.rate_per_kg_per_day ?? 0.1).toFixed(2)}/kg/day`
             : `Released · ${days} day${days === 1 ? "" : "s"}`,
