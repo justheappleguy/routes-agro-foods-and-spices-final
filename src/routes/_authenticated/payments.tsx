@@ -2567,11 +2567,12 @@ function PaymentsPage() {
 
 
       {/* Financial dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <KPI label={farmerSummary ? `${farmerSummary.name} — Receivable` : "Overall Receivable"}
           value={inr(overall.payable)} icon={IndianRupee} tone="text-brand" />
         <KPI label="Total Paid" value={inr(overall.paid)} icon={ArrowDownCircle} tone="text-emerald-600 dark:text-emerald-400" />
         <KPI label="Total Pending" value={inr(overall.pending)} icon={ArrowUpCircle} tone="text-rose-600 dark:text-rose-400" />
+        <KPI label="Advance (Extra Paid)" value={inr(overall.advance)} icon={Wallet} tone="text-emerald-600 dark:text-emerald-400" />
       </div>
 
       {/* Module-wise breakdown */}
