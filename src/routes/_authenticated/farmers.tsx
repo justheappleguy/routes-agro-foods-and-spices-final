@@ -192,15 +192,15 @@ function FarmersPage() {
         .select("farmer_id,net_weight,raw_qty_kg,gross_amount,amount_paid,pending_amount")
         .limit(5000);
       if (error) throw error;
-      const acc: Record<string, { weight: number; earned: number; pending: number }> = {};
+      const acc: Record<string, { weight: number; earned: number; pending: number; advance: number }> = {};
       for (const r of (data ?? []) as any[]) {
         if (!r.farmer_id) continue;
-        const s = (acc[r.farmer_id] ??= { weight: 0, earned: 0, pending: 0 });
+        const s = (acc[r.farmer_id] ??= { weight: 0, earned: 0, pending: 0, advance: 0 });
         s.weight += Number(r.raw_qty_kg ?? r.net_weight ?? 0);
         s.earned += Number(r.gross_amount ?? 0);
-        s.pending += Number(
-          r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0)),
-        );
+        const parts = settleParts(r.gross_amount, r.amount_paid);
+        s.pending += parts.pending;
+        s.advance += parts.advance;
       }
 
       /*
@@ -223,7 +223,8 @@ function FarmersPage() {
       for (const farmer of farmers) {
         const explicitFarms = farmsByFarmer.get(farmer.id) ?? [];
 
-        let openingNet = 0;
+        let openingPending = 0;
+        let openingAdvance = 0;
 
         if (explicitFarms.length > 0) {
           for (const farm of explicitFarms) {
@@ -234,9 +235,8 @@ function FarmersPage() {
             if (balance < 0) {
               /*
                * Negative opening balance is a farm credit/advance.
-               * Keep it negative in Pending Balance.
                */
-              openingNet += balance;
+              openingAdvance += Math.abs(balance);
             } else {
               const paid = Math.max(
                 0,
@@ -245,7 +245,7 @@ function FarmersPage() {
                 ),
               );
 
-              openingNet +=
+              openingPending +=
                 Math.max(
                   0,
                   balance -
@@ -262,19 +262,21 @@ function FarmersPage() {
             farmer.previous_balance_paid,
           );
 
-          openingNet =
-            p.due - p.creditAvailable;
+          openingPending += p.due;
+          openingAdvance += p.creditAvailable;
         }
 
-        if (openingNet === 0) continue;
+        if (openingPending === 0 && openingAdvance === 0) continue;
 
         const s = (acc[farmer.id] ??= {
           weight: 0,
           earned: 0,
           pending: 0,
+          advance: 0,
         });
 
-        s.pending += openingNet;
+        s.pending += openingPending;
+        s.advance += openingAdvance;
       }
 
       return acc;
