@@ -651,19 +651,23 @@ function PaymentsPage() {
         }
       }
 
-      const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
-        source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
-        id: r.id,
-        date: r.sort_date,
-        party: r.customer_name,
-        farmer_id: null,
-        total: Number(r.amount ?? 0),
-        paid: Number(r.amount_paid ?? 0),
-        pending: Number(r.pending_amount ?? Math.max(0, Number(r.amount ?? 0) - Number(r.amount_paid ?? 0))),
-        status: (r.payment_status ?? "pending") as PaymentStatus,
-        reference: r.receipt_no ?? null,
-        weight: 0,
-      }));
+      const sortings: Receivable[] = (sor.data ?? []).map((r: any) => {
+        const parts = settleParts(r.amount, r.amount_paid);
+        return {
+          source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
+          id: r.id,
+          date: r.sort_date,
+          party: r.customer_name,
+          farmer_id: null,
+          total: parts.total,
+          paid: parts.paid,
+          pending: parts.pending,
+          advance: parts.advance,
+          status: (r.payment_status ?? "pending") as PaymentStatus,
+          reference: r.receipt_no ?? null,
+          weight: 0,
+        };
+      });
       const warehouses: Receivable[] = (wh.data ?? []).map((r: any) => {
         const total = Number(r.total_amount ?? r.warehouse_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
