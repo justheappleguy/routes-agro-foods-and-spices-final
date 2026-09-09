@@ -24,7 +24,7 @@ import { Plus, Pencil, Trash2, Save, Wallet, ArrowDownCircle, ArrowUpCircle, Ind
 import { toast } from "sonner";
 import { inr, fmtDate, fmtDateTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
-import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, previousBalanceParts, type PaymentStatus } from "@/lib/payment-status";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, previousBalanceParts, settleParts, type PaymentStatus } from "@/lib/payment-status";
 import { cn } from "@/lib/utils";
 import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -63,6 +63,7 @@ type Receivable = {
   total: number;
   paid: number;
   pending: number;
+  advance: number;
   creditAvailable?: number;
   status: PaymentStatus;
   reference: string | null;
@@ -383,24 +384,27 @@ function PaymentsPage() {
       if (pur.error) throw pur.error;
       if (sor.error) throw sor.error;
       if (wh.error) throw wh.error;
-      const purchases: Receivable[] = (pur.data ?? []).map((r: any) => ({
-        source: "collection" as const,
-        id: r.id,
-        date: r.purchase_date,
-        party: r.farmer?.name ?? "—",
-        farm: r.farm_name_snapshot ?? r.farm?.name ?? null,
-        farm_id: r.farm_id ?? null,
-        farmer_id: r.farmer_id ?? null,
-        total: Number(r.gross_amount ?? 0),
-        paid: Number(r.amount_paid ?? 0),
-        pending: Number(r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0))),
-        status: (r.payment_status ?? "pending") as PaymentStatus,
-        reference: r.receipt_no ?? null,
-        weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0),
-        raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
-        dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
-
-      }));
+      const purchases: Receivable[] = (pur.data ?? []).map((r: any) => {
+        const parts = settleParts(r.gross_amount, r.amount_paid);
+        return {
+          source: "collection" as const,
+          id: r.id,
+          date: r.purchase_date,
+          party: r.farmer?.name ?? "—",
+          farm: r.farm_name_snapshot ?? r.farm?.name ?? null,
+          farm_id: r.farm_id ?? null,
+          farmer_id: r.farmer_id ?? null,
+          total: parts.total,
+          paid: parts.paid,
+          pending: parts.pending,
+          advance: parts.advance,
+          status: (r.payment_status ?? "pending") as PaymentStatus,
+          reference: r.receipt_no ?? null,
+          weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0),
+          raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
+          dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
+        };
+      });
       /*
        * Opening / previous balance is stored on the farmer record.
        *
@@ -527,6 +531,7 @@ function PaymentsPage() {
               total,
               paid,
               pending,
+              advance: 0,
               creditAvailable,
               status:
                 (
@@ -628,6 +633,7 @@ function PaymentsPage() {
             total,
             paid,
             pending,
+            advance: 0,
             creditAvailable,
             status:
               (
@@ -645,31 +651,37 @@ function PaymentsPage() {
         }
       }
 
-      const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
-        source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
-        id: r.id,
-        date: r.sort_date,
-        party: r.customer_name,
-        farmer_id: null,
-        total: Number(r.amount ?? 0),
-        paid: Number(r.amount_paid ?? 0),
-        pending: Number(r.pending_amount ?? Math.max(0, Number(r.amount ?? 0) - Number(r.amount_paid ?? 0))),
-        status: (r.payment_status ?? "pending") as PaymentStatus,
-        reference: r.receipt_no ?? null,
-        weight: 0,
-      }));
+      const sortings: Receivable[] = (sor.data ?? []).map((r: any) => {
+        const parts = settleParts(r.amount, r.amount_paid);
+        return {
+          source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
+          id: r.id,
+          date: r.sort_date,
+          party: r.customer_name,
+          farmer_id: null,
+          total: parts.total,
+          paid: parts.paid,
+          pending: parts.pending,
+          advance: parts.advance,
+          status: (r.payment_status ?? "pending") as PaymentStatus,
+          reference: r.receipt_no ?? null,
+          weight: 0,
+        };
+      });
       const warehouses: Receivable[] = (wh.data ?? []).map((r: any) => {
         const total = Number(r.total_amount ?? r.warehouse_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
+        const parts = settleParts(total, paid);
         return {
           source: "warehouse" as const,
           id: r.id,
           date: r.entry_date,
           party: r.farmer_name,
           farmer_id: null,
-          total,
-          paid,
-          pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
+          total: parts.total,
+          paid: parts.paid,
+          pending: parts.pending,
+          advance: parts.advance,
           status: (r.payment_status ?? "pending") as PaymentStatus,
           reference: r.reference_no ?? null,
           weight: 0,
@@ -688,6 +700,7 @@ function PaymentsPage() {
           ? Math.round(lotCharge(lot) * 100) / 100
           : Number(r.final_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
+        const parts = settleParts(total, paid);
         const days = live ? lotStorageDays(lot) : Number(r.storage_days_final ?? 0);
         return {
           source: "godown" as const,
@@ -695,10 +708,11 @@ function PaymentsPage() {
           date: (live ? r.approval_date : r.release_date) ?? r.last_collection_date,
           party: r.farmer_name,
           farmer_id: r.farmer_id ?? null,
-          total,
-          paid,
-          pending: Math.max(0, total - paid),
-          status: (total > 0 && paid >= total ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
+          total: parts.total,
+          paid: parts.paid,
+          pending: parts.pending,
+          advance: parts.advance,
+          status: (parts.total > 0 && parts.paid >= parts.total ? "paid" : parts.paid > 0 ? "partial" : "pending") as PaymentStatus,
           reference: live
             ? `In storage · ${days} day${days === 1 ? "" : "s"} @ ₹${Number(r.rate_per_kg_per_day ?? 0.1).toFixed(2)}/kg/day`
             : `Released · ${days} day${days === 1 ? "" : "s"}`,
@@ -751,6 +765,7 @@ function PaymentsPage() {
         const date = s.date || todayIso();
 
         if (total > 0) {
+          const parts = settleParts(total, paid);
           sacks.push({
             source: "sack" as const,
             id: farmer_id,
@@ -758,10 +773,11 @@ function PaymentsPage() {
             party: s.name,
             farm: s.farm,
             farmer_id,
-            total,
-            paid,
-            pending,
-            status: (pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
+            total: parts.total,
+            paid: parts.paid,
+            pending: parts.pending,
+            advance: parts.advance,
+            status: (parts.pending <= 0 ? "paid" : parts.paid > 0 ? "partial" : "pending") as PaymentStatus,
             reference: `${billableSacks} sacks @ ₹${SACK_RATE}`,
             weight: 0,
           });
@@ -782,6 +798,7 @@ function PaymentsPage() {
             total: -credit,
             paid: 0,
             pending: -credit,
+            advance: 0,
             status: "pending" as PaymentStatus,
             reference: `Sack return credit — ₹${credit.toFixed(2)} deducted from total due`,
             weight: 0,
@@ -1062,6 +1079,11 @@ function PaymentsPage() {
       0,
     );
 
+    const receivableAdvance = filtered.reduce(
+      (s, r) => s + r.advance,
+      0,
+    );
+
     /*
      * Manual ledger entries are global financial payments.
      * For the normal unfiltered view, add them to Paid and reduce
@@ -1084,6 +1106,7 @@ function PaymentsPage() {
       pending:
         receivablePending -
         extraPaid,
+      advance: receivableAdvance,
     };
   }, [
     filtered,
@@ -1096,7 +1119,7 @@ function PaymentsPage() {
   // Per-module breakdown (Collection, Sack, Sorting, Grading, Warehouse…)
   // built from the same farmer/date-scoped receivables shown in the table.
   const bySource = useMemo(() => {
-    const map = new Map<string, { source: string; total: number; paid: number; pending: number; count: number }>();
+    const map = new Map<string, { source: string; total: number; paid: number; pending: number; advance: number; count: number }>();
     for (const r of scopedReceivables) {
       /*
        * Opening balance is always a carried-forward amount and should remain
@@ -1115,9 +1138,10 @@ function PaymentsPage() {
         total: 0,
         paid: 0,
         pending: 0,
+        advance: 0,
         count: 0,
       };
-      cur.total += r.total; cur.paid += r.paid; cur.pending += r.pending; cur.count += 1;
+      cur.total += r.total; cur.paid += r.paid; cur.pending += r.pending; cur.advance += r.advance; cur.count += 1;
       map.set(r.source, cur);
     }
     /*
@@ -1137,6 +1161,7 @@ function PaymentsPage() {
           total: 0,
           paid: 0,
           pending: 0,
+          advance: 0,
           count: 0,
         };
 
@@ -1178,6 +1203,12 @@ function PaymentsPage() {
         0,
       );
 
+    const receivableAdvance =
+      scopedReceivables.reduce(
+        (s, r) => s + r.advance,
+        0,
+      );
+
     const paid =
       receivablePaid +
       ledgerOnlyPaid;
@@ -1186,6 +1217,7 @@ function PaymentsPage() {
       payable,
       paid,
       pending: payable - paid,
+      advance: receivableAdvance,
     };
   }, [
     scopedReceivables,
@@ -1315,6 +1347,10 @@ function PaymentsPage() {
           : pb.due;
     }
 
+    const moduleAdvance = scopedReceivables
+      .filter((r) => r.source !== "previous_balance")
+      .reduce((s, r) => s + r.advance, 0);
+
     return {
       name: selectedFarmer.name,
       purchases: scopedReceivables
@@ -1329,7 +1365,7 @@ function PaymentsPage() {
       paymentsCount: out.length,
       lastPaymentDate: dates.length ? dates[dates.length - 1] : null,
       weight: scopedReceivables.reduce((s, r) => s + (r.weight ?? 0), 0),
-      advanceAvailable: pb.creditAvailable,
+      advanceAvailable: pb.creditAvailable + moduleAdvance,
     };
   }, [
     farmerFilter,
@@ -1356,16 +1392,22 @@ function PaymentsPage() {
         f.previous_balance_paid,
       );
 
-      if (pb.creditAvailable > 0) {
-        m.set(
-          f.id,
-          pb.creditAvailable,
-        );
+      let total = pb.creditAvailable;
+
+      // Add module-level overpayments (paid > total) as farmer-wide advance.
+      for (const r of scopedReceivables) {
+        if (r.source === "previous_balance") continue;
+        if (r.farmer_id !== f.id) continue;
+        if (r.advance > 0) total += r.advance;
+      }
+
+      if (total > 0) {
+        m.set(f.id, total);
       }
     }
 
     return m;
-  }, [farmers, farmsByFarmer]);
+  }, [farmers, farmsByFarmer, scopedReceivables]);
 
   const advanceByFarm = useMemo(() => {
     const m = new Map<string, number>();
@@ -2531,11 +2573,12 @@ function PaymentsPage() {
 
 
       {/* Financial dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <KPI label={farmerSummary ? `${farmerSummary.name} — Receivable` : "Overall Receivable"}
           value={inr(overall.payable)} icon={IndianRupee} tone="text-brand" />
         <KPI label="Total Paid" value={inr(overall.paid)} icon={ArrowDownCircle} tone="text-emerald-600 dark:text-emerald-400" />
         <KPI label="Total Pending" value={inr(overall.pending)} icon={ArrowUpCircle} tone="text-rose-600 dark:text-rose-400" />
+        <KPI label="Advance (Extra Paid)" value={inr(overall.advance)} icon={Wallet} tone="text-emerald-600 dark:text-emerald-400" />
       </div>
 
       {/* Module-wise breakdown */}
@@ -2545,12 +2588,12 @@ function PaymentsPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-left sticky top-0 z-30 backdrop-blur-md">
               <tr>
-                <H>Module</H><H right>Records</H><H right>Total</H><H right>Paid</H><H right>Pending</H>
+                <H>Module</H><H right>Records</H><H right>Total</H><H right>Paid</H><H right>Pending</H><H right>Advance</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {bySource.length === 0 && (
-                <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No receivables yet.</td></tr>
+                <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No receivables yet.</td></tr>
               )}
               {bySource.map((s) => (
                 <tr key={s.source} className="hover:bg-muted/30">
@@ -2559,6 +2602,7 @@ function PaymentsPage() {
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(s.total)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(s.paid)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(s.pending)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(s.advance)}</td>
                 </tr>
               ))}
               {bySource.length > 0 && (
@@ -2568,6 +2612,7 @@ function PaymentsPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{inr(bySource.reduce((a, s) => a + s.total, 0))}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(bySource.reduce((a, s) => a + s.paid, 0))}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(bySource.reduce((a, s) => a + s.pending, 0))}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(bySource.reduce((a, s) => a + s.advance, 0))}</td>
                 </tr>
               )}
             </tbody>
@@ -2745,7 +2790,7 @@ function PaymentsPage() {
                     <Checkbox
                       checked={selected.has(rowKey(r))}
                       onCheckedChange={() => toggleRow(r)}
-                      disabled={r.pending <= 0}
+                      disabled={r.pending <= 0 && r.advance <= 0 && !(r.source === "previous_balance" && r.pending < 0)}
                       aria-label="Select row"
                     />
                   </td>
@@ -2769,14 +2814,18 @@ function PaymentsPage() {
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(r.paid)}</td>
                   <td className={cn(
                     "px-3 py-3 text-right tabular-nums",
-                    r.pending < 0
+                    r.advance > 0 || r.pending < 0
                       ? "font-semibold text-emerald-600 dark:text-emerald-400"
                       : "text-rose-600 dark:text-rose-400",
                   )}>
-                    {r.pending < 0 ? `-${inr(Math.abs(r.pending))} adv.` : inr(r.pending)}
+                    {r.advance > 0
+                      ? `-${inr(r.advance)} adv.`
+                      : r.pending < 0
+                        ? `-${inr(Math.abs(r.pending))} adv.`
+                        : inr(r.pending)}
                   </td>
                   <td className="px-3 py-3">
-                    {r.source === "previous_balance" && r.pending <= 0 ? (
+                    {r.advance > 0 || (r.source === "previous_balance" && r.pending <= 0) ? (
                       <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                         Paid
                       </span>
@@ -2789,10 +2838,10 @@ function PaymentsPage() {
                   <td className="px-3 py-3 text-right">
                     <Button
                       size="sm" variant="outline" className="rounded-xl"
-                      disabled={r.pending <= 0}
+                      disabled={r.pending <= 0 && r.advance <= 0 && !(r.source === "previous_balance" && r.pending < 0)}
                       onClick={() => openPay(r)}
                     >
-                      <Wallet className="size-3.5 mr-1" />Record Payment
+                      Pay
                     </Button>
                   </td>
                 </tr>
