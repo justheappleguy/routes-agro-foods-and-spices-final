@@ -1392,16 +1392,22 @@ function PaymentsPage() {
         f.previous_balance_paid,
       );
 
-      if (pb.creditAvailable > 0) {
-        m.set(
-          f.id,
-          pb.creditAvailable,
-        );
+      let total = pb.creditAvailable;
+
+      // Add module-level overpayments (paid > total) as farmer-wide advance.
+      for (const r of scopedReceivables) {
+        if (r.source === "previous_balance") continue;
+        if (r.farmer_id !== f.id) continue;
+        if (r.advance > 0) total += r.advance;
+      }
+
+      if (total > 0) {
+        m.set(f.id, total);
       }
     }
 
     return m;
-  }, [farmers, farmsByFarmer]);
+  }, [farmers, farmsByFarmer, scopedReceivables]);
 
   const advanceByFarm = useMemo(() => {
     const m = new Map<string, number>();
