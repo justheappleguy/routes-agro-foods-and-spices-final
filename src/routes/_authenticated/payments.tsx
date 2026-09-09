@@ -1119,7 +1119,7 @@ function PaymentsPage() {
   // Per-module breakdown (Collection, Sack, Sorting, Grading, Warehouse…)
   // built from the same farmer/date-scoped receivables shown in the table.
   const bySource = useMemo(() => {
-    const map = new Map<string, { source: string; total: number; paid: number; pending: number; count: number }>();
+    const map = new Map<string, { source: string; total: number; paid: number; pending: number; advance: number; count: number }>();
     for (const r of scopedReceivables) {
       /*
        * Opening balance is always a carried-forward amount and should remain
@@ -1138,9 +1138,10 @@ function PaymentsPage() {
         total: 0,
         paid: 0,
         pending: 0,
+        advance: 0,
         count: 0,
       };
-      cur.total += r.total; cur.paid += r.paid; cur.pending += r.pending; cur.count += 1;
+      cur.total += r.total; cur.paid += r.paid; cur.pending += r.pending; cur.advance += r.advance; cur.count += 1;
       map.set(r.source, cur);
     }
     /*
@@ -1160,6 +1161,7 @@ function PaymentsPage() {
           total: 0,
           paid: 0,
           pending: 0,
+          advance: 0,
           count: 0,
         };
 
