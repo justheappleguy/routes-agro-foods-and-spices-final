@@ -54,3 +54,24 @@ export function previousBalanceParts(
     creditAvailable: excess,
   };
 }
+
+/**
+ * Split a total/paid pair into the amount still pending and any advance
+ * (over-payment) that should be treated as a credit.
+ *
+ * - pending is never negative; it is the amount still owed.
+ * - advance is the extra money paid beyond what was owed.
+ *
+ * Use this everywhere a receivable/farmer balance is shown so overpayments
+ * are surfaced as "advance" instead of negative pending.
+ */
+export function settleParts(
+  total: number | null | undefined,
+  paid: number | null | undefined,
+) {
+  const t = Number(total ?? 0);
+  const p = Number(paid ?? 0);
+  const pending = Math.max(0, t - p);
+  const advance = Math.max(0, p - t);
+  return { total: t, paid: p, pending, advance };
+}
