@@ -2762,7 +2762,7 @@ function PaymentsPage() {
                     <Checkbox
                       checked={selected.has(rowKey(r))}
                       onCheckedChange={() => toggleRow(r)}
-                      disabled={r.pending <= 0}
+                      disabled={r.pending <= 0 && r.advance <= 0 && !(r.source === "previous_balance" && r.pending < 0)}
                       aria-label="Select row"
                     />
                   </td>
@@ -2786,14 +2786,18 @@ function PaymentsPage() {
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(r.paid)}</td>
                   <td className={cn(
                     "px-3 py-3 text-right tabular-nums",
-                    r.pending < 0
+                    r.advance > 0 || r.pending < 0
                       ? "font-semibold text-emerald-600 dark:text-emerald-400"
                       : "text-rose-600 dark:text-rose-400",
                   )}>
-                    {r.pending < 0 ? `-${inr(Math.abs(r.pending))} adv.` : inr(r.pending)}
+                    {r.advance > 0
+                      ? `-${inr(r.advance)} adv.`
+                      : r.pending < 0
+                        ? `-${inr(Math.abs(r.pending))} adv.`
+                        : inr(r.pending)}
                   </td>
                   <td className="px-3 py-3">
-                    {r.source === "previous_balance" && r.pending <= 0 ? (
+                    {r.advance > 0 || (r.source === "previous_balance" && r.pending <= 0) ? (
                       <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                         Paid
                       </span>
@@ -2806,10 +2810,10 @@ function PaymentsPage() {
                   <td className="px-3 py-3 text-right">
                     <Button
                       size="sm" variant="outline" className="rounded-xl"
-                      disabled={r.pending <= 0}
+                      disabled={r.pending <= 0 && r.advance <= 0 && !(r.source === "previous_balance" && r.pending < 0)}
                       onClick={() => openPay(r)}
                     >
-                      <Wallet className="size-3.5 mr-1" />Record Payment
+                      Pay
                     </Button>
                   </td>
                 </tr>
