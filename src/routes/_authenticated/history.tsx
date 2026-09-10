@@ -669,7 +669,6 @@ function HistoryPage() {
                 <H right>In Godown</H>
                 <H right>Total</H>
                 <H right>Transportation Fee</H>
-
                 <H>Transport</H>
                 <H>Drying</H>
                 <H>Polishing</H>
@@ -678,7 +677,7 @@ function HistoryPage() {
                 <H>Dispatch</H>
                 <H>Dispatch Type</H>
                 <H>Dispatch Date</H>
-                <th className="px-3 py-3">Actions</th>
+                <th className="px-3 py-3 sticky right-0 z-30 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.08)]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
