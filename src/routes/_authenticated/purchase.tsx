@@ -205,6 +205,23 @@ function PurchaseEntryPage() {
     { pollMs: 1_500 },
   );
 
+  const filteredRecentEntries = useMemo(() => {
+    const s = recentSearch.trim().toLowerCase();
+    if (!s) return recentEntries;
+    return recentEntries.filter((r: any) => {
+      const farmerName = r.farmer?.name ?? "";
+      const farmName = r.farm_name_snapshot ?? "";
+      const farmLocation = r.farm?.location ?? "";
+      const order = String(r.order_no ?? r.receipt_no ?? "");
+      return (
+        farmerName.toLowerCase().includes(s) ||
+        farmName.toLowerCase().includes(s) ||
+        farmLocation.toLowerCase().includes(s) ||
+        order.toLowerCase().includes(s)
+      );
+    });
+  }, [recentEntries, recentSearch]);
+
   const { data: godownPurchaseIds } = useQuery({
     queryKey: ["warehouse_lots", "approved-ids"],
     queryFn: async () => {
