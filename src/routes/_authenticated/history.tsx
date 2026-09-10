@@ -859,6 +859,31 @@ function HistoryPage() {
               )}
             </DialogDescription>
           </DialogHeader>
+          {dispatchTarget && (
+            <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Farmer</span>
+                <span className="font-medium">{dispatchTarget.farmer?.name ?? "—"}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Dry Qty</span>
+                <span className="font-medium">{kg(Number(dispatchTarget.dry_qty_kg ?? 0))}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Already Dispatched</span>
+                <span className="font-medium">{kg(Number(dispatchTarget.dispatched_qty_kg ?? 0))}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Remaining in Godown</span>
+                <span className="font-medium">{kg(remainingOf(dispatchTarget))}</span>
+              </div>
+              <div className="flex items-center justify-between border-t border-border/60 pt-2">
+                <span className="text-muted-foreground">This Dispatch</span>
+                <span className="font-semibold text-foreground">{kg(Math.max(0, Number(dispatchQty || 0)))}</span>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label>Dispatch Type</Label>
@@ -884,9 +909,16 @@ function HistoryPage() {
                   <button type="button" className="text-primary underline"
                     onClick={() => setDispatchQty(String(remainingOf(dispatchTarget)))}>Dispatch all</button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Anything left over stays in the godown and future storage charges are calculated on the remaining quantity only.
-                </p>
+                {Number(dispatchQty || 0) > 0 && Number(dispatchQty || 0) < remainingOf(dispatchTarget) && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                    This is a partial dispatch. The remaining {kg(remainingOf(dispatchTarget) - Number(dispatchQty || 0))} will stay in the godown.
+                  </p>
+                )}
+                {Number(dispatchQty || 0) >= remainingOf(dispatchTarget) && (
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                    This will fully dispatch the remaining stock.
+                  </p>
+                )}
               </div>
             )}
           </div>
