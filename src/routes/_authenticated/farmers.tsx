@@ -303,9 +303,10 @@ function FarmersPage() {
         acc.weight += Number(s?.weight ?? 0);
         acc.earned += Number(s?.earned ?? 0);
         acc.pending += Number(s?.pending ?? 0);
+        acc.advance += Number(s?.advance ?? 0);
         return acc;
       },
-      { weight: 0, earned: 0, pending: 0 },
+      { weight: 0, earned: 0, pending: 0, advance: 0 },
     );
   }, [filtered, stats]);
 
