@@ -810,18 +810,23 @@ function HistoryPage() {
                         </div>
                       ))}
                     </td>
-                    <td className="px-3 py-3 text-right">
+                    <td className="px-3 py-3 text-right sticky right-0 z-10 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.08)]">
                       {canWrite && !dispatched && remainingOf(r) > 0 && (
-                        <Button
-                          size="sm"
-                          variant={dispatchReady ? "default" : "outline"}
-                          className="rounded-xl"
-                          disabled={!dispatchReady}
-                          onClick={() => openDispatch(r)}
-                          title={dispatchReady ? "Dispatch this order" : "Drying and polishing must be completed before dispatch"}
-                        >
-                          <Truck className="size-3.5 mr-1" />Dispatch
-                        </Button>
+                        <div className="flex flex-col items-end gap-1">
+                          <Button
+                            size="sm"
+                            variant={dispatchReady ? "default" : "outline"}
+                            className="rounded-xl"
+                            disabled={!dispatchReady}
+                            onClick={() => openDispatch(r)}
+                            title={dispatchReady ? "Dispatch this order" : "Drying and polishing must be completed before dispatch"}
+                          >
+                            <Truck className="size-3.5 mr-1" />Dispatch
+                          </Button>
+                          {!dispatchReady && (
+                            <span className="text-[10px] text-muted-foreground whitespace-nowrap">Drying/polishing pending</span>
+                          )}
+                        </div>
                       )}
                     </td>
 
