@@ -770,9 +770,14 @@ function HistoryPage() {
                       <div className={`text-xs font-semibold ${paymentStatusTone(r.payment_status)}`}>
                         {paymentStatusLabel(r.payment_status)}
                       </div>
-                      {r.payment_status === "partial" && (
+                      {(r.payment_status === "partial" || r.payment_status === "paid" || r.payment_status === "advance") && (
                         <div className="text-[10px] text-muted-foreground tabular-nums">
-                          Paid {inr(Number(r.amount_paid ?? 0))} · Due {inr(Number(r.pending_amount ?? 0))}
+                          {(() => {
+                            const { paid, pending, advance } = settleParts(Number(r.gross_amount ?? 0), Number(r.amount_paid ?? 0));
+                            if (advance > 0) return <>Paid {inr(paid)} · Advance {inr(advance)}</>;
+                            if (pending > 0) return <>Paid {inr(paid)} · Due {inr(pending)}</>;
+                            return <>Paid {inr(paid)}</>;
+                          })()}
                         </div>
                       )}
                     </td>
