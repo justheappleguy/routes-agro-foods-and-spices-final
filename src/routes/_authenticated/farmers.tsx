@@ -746,10 +746,10 @@ function FarmersPage() {
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading && (
-                <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
               )}
               {!isLoading && filtered.length === 0 && (
-                <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
+                <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
               )}
               {filtered.map((f) => (
                 <tr key={f.id} className="hover:bg-muted/30">
