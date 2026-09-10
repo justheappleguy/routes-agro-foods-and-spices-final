@@ -98,6 +98,7 @@ function PurchaseEntryPage() {
   const [step, setStep] = useState<"farmer" | "details">("farmer");
   const [farmer, setFarmer] = useState<Farmer | null>(null);
   const [farmerSearch, setFarmerSearch] = useState("");
+  const [recentSearch, setRecentSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
   const [viewing, setViewing] = useState<any | null>(null);
