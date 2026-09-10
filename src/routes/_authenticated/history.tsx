@@ -23,7 +23,7 @@ import {
   type DispatchType, type CollectionStatus,
 } from "@/lib/order-status";
 import { openWhatsApp, collectionsSummaryMessage } from "@/lib/whatsapp";
-import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, settleParts } from "@/lib/payment-status";
 import { releaseLotsForPurchases, dispatchPurchaseQty } from "@/lib/godown";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useActionAnimation } from "@/components/ui/action-animation";
