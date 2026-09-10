@@ -314,11 +314,10 @@ function FarmersPage() {
     if (!filtered.length) { toast.error("Nothing to export"); return; }
     const header = [
       "Name", "Mobile", "WhatsApp", "Location", "District", "Default Rate/Kg",
-      "Bank", "Account Number", "IFSC", "Previous Balance", "Previous Balance Paid",
-      "Previous Balance", "Previous Balance Paid",
-      "Previous Balance Pending", "Farm Opening Balance Total",
-      "Farm Opening Balance Paid", "Farm Opening Balance Pending",
-      "Total Weight (kg)", "Total Earned", "Pending Balance"
+      "Bank", "Account Number", "IFSC",
+      "Farmer Previous Balance", "Farmer Previous Balance Paid", "Farmer Previous Balance Pending", "Farmer Advance",
+      "Farm Opening Balance Total", "Farm Opening Balance Paid", "Farm Opening Balance Pending", "Farm Advance",
+      "Total Weight (kg)", "Total Earned", "Pending Balance", "Advance Balance"
     ];
     const rows = filtered.map((f) => {
       const s = (stats as any)[f.id];
@@ -327,7 +326,8 @@ function FarmersPage() {
 
       const previous = Number(f.previous_balance ?? 0);
       const previousPaid = pb.isCredit ? pb.creditUsed : pb.paid;
-      const previousPending = pb.isCredit ? -pb.creditAvailable : pb.due;
+      const previousPending = pb.isCredit ? 0 : pb.due;
+      const previousAdvance = pb.isCredit ? pb.creditAvailable : 0;
 
       const farmOpeningTotal = farmerFarms.reduce(
         (sum, farm) => sum + parseSignedAmount(farm.opening_balance),
@@ -344,22 +344,17 @@ function FarmersPage() {
         0,
       );
 
-      const farmOpeningPending = farmerFarms.reduce(
-        (sum, farm) => {
-          const balance = parseSignedAmount(farm.opening_balance);
-          const paid = Math.max(
-            0,
-            Number(farm.opening_balance_paid ?? 0),
-          );
-
-          if (balance < 0) {
-            return sum + balance;
-          }
-
-          return sum + Math.max(0, balance - Math.min(balance, paid));
-        },
-        0,
-      );
+      let farmOpeningPending = 0;
+      let farmAdvance = 0;
+      for (const farm of farmerFarms) {
+        const balance = parseSignedAmount(farm.opening_balance);
+        const paid = Math.max(0, Number(farm.opening_balance_paid ?? 0));
+        if (balance < 0) {
+          farmAdvance += Math.abs(balance);
+        } else {
+          farmOpeningPending += Math.max(0, balance - Math.min(balance, paid));
+        }
+      }
 
       return [
         f.name,
@@ -374,16 +369,19 @@ function FarmersPage() {
         previous.toFixed(2),
         previousPaid.toFixed(2),
         previousPending.toFixed(2),
+        previousAdvance.toFixed(2),
         farmOpeningTotal.toFixed(2),
         farmOpeningPaid.toFixed(2),
         farmOpeningPending.toFixed(2),
+        farmAdvance.toFixed(2),
         Number(s?.weight ?? 0).toFixed(2),
         Number(s?.earned ?? 0).toFixed(2),
         Number(s?.pending ?? 0).toFixed(2),
+        Number(s?.advance ?? 0).toFixed(2),
       ];
     });
-    rows.push(["TOTAL", "", "", "", "", "", "", "", "",
-      totals.weight.toFixed(2), totals.earned.toFixed(2), totals.pending.toFixed(2)]);
+    rows.push(["TOTAL", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+      totals.weight.toFixed(2), totals.earned.toFixed(2), totals.pending.toFixed(2), totals.advance.toFixed(2)]);
     const csv = [header, ...rows]
       .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
       .join("\n");
