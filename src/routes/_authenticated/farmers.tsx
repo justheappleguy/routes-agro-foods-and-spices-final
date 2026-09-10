@@ -303,9 +303,10 @@ function FarmersPage() {
         acc.weight += Number(s?.weight ?? 0);
         acc.earned += Number(s?.earned ?? 0);
         acc.pending += Number(s?.pending ?? 0);
+        acc.advance += Number(s?.advance ?? 0);
         return acc;
       },
-      { weight: 0, earned: 0, pending: 0 },
+      { weight: 0, earned: 0, pending: 0, advance: 0 },
     );
   }, [filtered, stats]);
 
@@ -313,11 +314,10 @@ function FarmersPage() {
     if (!filtered.length) { toast.error("Nothing to export"); return; }
     const header = [
       "Name", "Mobile", "WhatsApp", "Location", "District", "Default Rate/Kg",
-      "Bank", "Account Number", "IFSC", "Previous Balance", "Previous Balance Paid",
-      "Previous Balance", "Previous Balance Paid",
-      "Previous Balance Pending", "Farm Opening Balance Total",
-      "Farm Opening Balance Paid", "Farm Opening Balance Pending",
-      "Total Weight (kg)", "Total Earned", "Pending Balance"
+      "Bank", "Account Number", "IFSC",
+      "Farmer Previous Balance", "Farmer Previous Balance Paid", "Farmer Previous Balance Pending", "Farmer Advance",
+      "Farm Opening Balance Total", "Farm Opening Balance Paid", "Farm Opening Balance Pending", "Farm Advance",
+      "Total Weight (kg)", "Total Earned", "Pending Balance", "Advance Balance"
     ];
     const rows = filtered.map((f) => {
       const s = (stats as any)[f.id];
@@ -326,7 +326,8 @@ function FarmersPage() {
 
       const previous = Number(f.previous_balance ?? 0);
       const previousPaid = pb.isCredit ? pb.creditUsed : pb.paid;
-      const previousPending = pb.isCredit ? -pb.creditAvailable : pb.due;
+      const previousPending = pb.isCredit ? 0 : pb.due;
+      const previousAdvance = pb.isCredit ? pb.creditAvailable : 0;
 
       const farmOpeningTotal = farmerFarms.reduce(
         (sum, farm) => sum + parseSignedAmount(farm.opening_balance),
@@ -343,22 +344,17 @@ function FarmersPage() {
         0,
       );
 
-      const farmOpeningPending = farmerFarms.reduce(
-        (sum, farm) => {
-          const balance = parseSignedAmount(farm.opening_balance);
-          const paid = Math.max(
-            0,
-            Number(farm.opening_balance_paid ?? 0),
-          );
-
-          if (balance < 0) {
-            return sum + balance;
-          }
-
-          return sum + Math.max(0, balance - Math.min(balance, paid));
-        },
-        0,
-      );
+      let farmOpeningPending = 0;
+      let farmAdvance = 0;
+      for (const farm of farmerFarms) {
+        const balance = parseSignedAmount(farm.opening_balance);
+        const paid = Math.max(0, Number(farm.opening_balance_paid ?? 0));
+        if (balance < 0) {
+          farmAdvance += Math.abs(balance);
+        } else {
+          farmOpeningPending += Math.max(0, balance - Math.min(balance, paid));
+        }
+      }
 
       return [
         f.name,
@@ -373,16 +369,19 @@ function FarmersPage() {
         previous.toFixed(2),
         previousPaid.toFixed(2),
         previousPending.toFixed(2),
+        previousAdvance.toFixed(2),
         farmOpeningTotal.toFixed(2),
         farmOpeningPaid.toFixed(2),
         farmOpeningPending.toFixed(2),
+        farmAdvance.toFixed(2),
         Number(s?.weight ?? 0).toFixed(2),
         Number(s?.earned ?? 0).toFixed(2),
         Number(s?.pending ?? 0).toFixed(2),
+        Number(s?.advance ?? 0).toFixed(2),
       ];
     });
-    rows.push(["TOTAL", "", "", "", "", "", "", "", "",
-      totals.weight.toFixed(2), totals.earned.toFixed(2), totals.pending.toFixed(2)]);
+    rows.push(["TOTAL", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+      totals.weight.toFixed(2), totals.earned.toFixed(2), totals.pending.toFixed(2), totals.advance.toFixed(2)]);
     const csv = [header, ...rows]
       .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
       .join("\n");
@@ -740,17 +739,17 @@ function FarmersPage() {
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Weight</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Previous Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
-
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Pending Balance</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Advance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading && (
-                <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
               )}
               {!isLoading && filtered.length === 0 && (
-                <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
+                <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
               )}
               {filtered.map((f) => (
                 <tr key={f.id} className="hover:bg-muted/30">
@@ -840,16 +839,16 @@ function FarmersPage() {
 
                   <td
                     className={`px-4 py-3 text-right tabular-nums font-medium ${
-                      Number((stats as any)[f.id]?.pending ?? 0) < 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : Number((stats as any)[f.id]?.pending ?? 0) > 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-foreground"
+                      Number((stats as any)[f.id]?.pending ?? 0) > 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-foreground"
                     }`}
                   >
-                    {Number((stats as any)[f.id]?.pending ?? 0) < 0
-                      ? `-${inr(Math.abs(Number((stats as any)[f.id]?.pending ?? 0)))} adv.`
-                      : inr(Number((stats as any)[f.id]?.pending ?? 0))}
+                    {inr(Number((stats as any)[f.id]?.pending ?? 0))}
+                  </td>
+
+                  <td className="px-4 py-3 text-right tabular-nums font-medium text-emerald-600 dark:text-emerald-400">
+                    {inr(Number((stats as any)[f.id]?.advance ?? 0))}
                   </td>
 
                   <td className="px-4 py-3">
@@ -885,7 +884,6 @@ function FarmersPage() {
                 <tr className="font-semibold">
                   <td className="px-4 py-3" colSpan={4}>Total ({filtered.length} farmers)</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
-                  
                   <td className="px-4 py-3 text-right tabular-nums">
                     {inr(
                       filtered.reduce((sum, f) => {
@@ -894,69 +892,21 @@ function FarmersPage() {
                         );
 
                         if (farmerFarms.length > 0) {
-                          return (
-                            sum +
-                            farmerFarms.reduce(
-                              (farmSum, farm) => {
-                                const balance = Number(
-                                  farm.opening_balance ?? 0,
-                                );
-                                const paid = Math.max(
-                                  0,
-                                  Number(
-                                    farm.opening_balance_paid ?? 0,
-                                  ),
-                                );
-
-                                if (balance < 0) {
-                                  return farmSum + balance;
-                                }
-
-                                return (
-                                  farmSum +
-                                  Math.max(
-                                    0,
-                                    balance -
-                                      Math.min(
-                                        balance,
-                                        paid,
-                                      ),
-                                  )
-                                );
-                              },
-                              0,
-                            )
-                          );
+                          return sum + farmerFarms.reduce((farmSum, farm) => {
+                            const balance = Number(farm.opening_balance ?? 0);
+                            const paid = Math.max(0, Number(farm.opening_balance_paid ?? 0));
+                            return farmSum + (balance < 0 ? 0 : Math.max(0, balance - Math.min(balance, paid)));
+                          }, 0);
                         }
 
-                        const pb = previousBalanceParts(
-                          f.previous_balance,
-                          f.previous_balance_paid,
-                        );
-
-                        return (
-                          sum +
-                          pb.due -
-                          pb.creditAvailable
-                        );
+                        const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+                        return sum + pb.due;
                       }, 0),
                     )}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
-
-                  <td
-                    className={`px-4 py-3 text-right tabular-nums ${
-                      totals.pending < 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : totals.pending > 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-foreground"
-                    }`}
-                  >
-                    {totals.pending < 0
-                      ? `-${inr(Math.abs(totals.pending))} adv.`
-                      : inr(totals.pending)}
-                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(totals.advance)}</td>
                   <td className="px-4 py-3" />
                 </tr>
               </tfoot>

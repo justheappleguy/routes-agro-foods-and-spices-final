@@ -23,7 +23,7 @@ import {
   type DispatchType, type CollectionStatus,
 } from "@/lib/order-status";
 import { openWhatsApp, collectionsSummaryMessage } from "@/lib/whatsapp";
-import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone } from "@/lib/payment-status";
+import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, settleParts } from "@/lib/payment-status";
 import { releaseLotsForPurchases, dispatchPurchaseQty } from "@/lib/godown";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useActionAnimation } from "@/components/ui/action-animation";
@@ -669,7 +669,6 @@ function HistoryPage() {
                 <H right>In Godown</H>
                 <H right>Total</H>
                 <H right>Transportation Fee</H>
-
                 <H>Transport</H>
                 <H>Drying</H>
                 <H>Polishing</H>
@@ -678,7 +677,7 @@ function HistoryPage() {
                 <H>Dispatch</H>
                 <H>Dispatch Type</H>
                 <H>Dispatch Date</H>
-                <th className="px-3 py-3">Actions</th>
+                <th className="px-3 py-3 sticky right-0 z-30 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.08)]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -771,9 +770,14 @@ function HistoryPage() {
                       <div className={`text-xs font-semibold ${paymentStatusTone(r.payment_status)}`}>
                         {paymentStatusLabel(r.payment_status)}
                       </div>
-                      {r.payment_status === "partial" && (
+                      {(r.payment_status === "partial" || r.payment_status === "paid" || r.payment_status === "advance") && (
                         <div className="text-[10px] text-muted-foreground tabular-nums">
-                          Paid {inr(Number(r.amount_paid ?? 0))} · Due {inr(Number(r.pending_amount ?? 0))}
+                          {(() => {
+                            const { paid, pending, advance } = settleParts(Number(r.gross_amount ?? 0), Number(r.amount_paid ?? 0));
+                            if (advance > 0) return <>Paid {inr(paid)} · Advance {inr(advance)}</>;
+                            if (pending > 0) return <>Paid {inr(paid)} · Due {inr(pending)}</>;
+                            return <>Paid {inr(paid)}</>;
+                          })()}
                         </div>
                       )}
                     </td>
@@ -811,18 +815,23 @@ function HistoryPage() {
                         </div>
                       ))}
                     </td>
-                    <td className="px-3 py-3 text-right">
+                    <td className="px-3 py-3 text-right sticky right-0 z-10 bg-card/95 backdrop-blur-md shadow-[-2px_0_8px_rgba(0,0,0,0.08)]">
                       {canWrite && !dispatched && remainingOf(r) > 0 && (
-                        <Button
-                          size="sm"
-                          variant={dispatchReady ? "default" : "outline"}
-                          className="rounded-xl"
-                          disabled={!dispatchReady}
-                          onClick={() => openDispatch(r)}
-                          title={dispatchReady ? "Dispatch this order" : "Drying and polishing must be completed before dispatch"}
-                        >
-                          <Truck className="size-3.5 mr-1" />Dispatch
-                        </Button>
+                        <div className="flex flex-col items-end gap-1">
+                          <Button
+                            size="sm"
+                            variant={dispatchReady ? "default" : "outline"}
+                            className="rounded-xl"
+                            disabled={!dispatchReady}
+                            onClick={() => openDispatch(r)}
+                            title={dispatchReady ? "Dispatch this order" : "Drying and polishing must be completed before dispatch"}
+                          >
+                            <Truck className="size-3.5 mr-1" />Dispatch
+                          </Button>
+                          {!dispatchReady && (
+                            <span className="text-[10px] text-muted-foreground whitespace-nowrap">Drying/polishing pending</span>
+                          )}
+                        </div>
                       )}
                     </td>
 
@@ -859,6 +868,31 @@ function HistoryPage() {
               )}
             </DialogDescription>
           </DialogHeader>
+          {dispatchTarget && (
+            <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Farmer</span>
+                <span className="font-medium">{dispatchTarget.farmer?.name ?? "—"}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Dry Qty</span>
+                <span className="font-medium">{kg(Number(dispatchTarget.dry_qty_kg ?? 0))}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Already Dispatched</span>
+                <span className="font-medium">{kg(Number(dispatchTarget.dispatched_qty_kg ?? 0))}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Remaining in Godown</span>
+                <span className="font-medium">{kg(remainingOf(dispatchTarget))}</span>
+              </div>
+              <div className="flex items-center justify-between border-t border-border/60 pt-2">
+                <span className="text-muted-foreground">This Dispatch</span>
+                <span className="font-semibold text-foreground">{kg(Math.max(0, Number(dispatchQty || 0)))}</span>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label>Dispatch Type</Label>
@@ -884,9 +918,16 @@ function HistoryPage() {
                   <button type="button" className="text-primary underline"
                     onClick={() => setDispatchQty(String(remainingOf(dispatchTarget)))}>Dispatch all</button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Anything left over stays in the godown and future storage charges are calculated on the remaining quantity only.
-                </p>
+                {Number(dispatchQty || 0) > 0 && Number(dispatchQty || 0) < remainingOf(dispatchTarget) && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                    This is a partial dispatch. The remaining {kg(remainingOf(dispatchTarget) - Number(dispatchQty || 0))} will stay in the godown.
+                  </p>
+                )}
+                {Number(dispatchQty || 0) >= remainingOf(dispatchTarget) && (
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                    This will fully dispatch the remaining stock.
+                  </p>
+                )}
               </div>
             )}
           </div>

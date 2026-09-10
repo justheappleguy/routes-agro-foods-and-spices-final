@@ -98,6 +98,7 @@ function PurchaseEntryPage() {
   const [step, setStep] = useState<"farmer" | "details">("farmer");
   const [farmer, setFarmer] = useState<Farmer | null>(null);
   const [farmerSearch, setFarmerSearch] = useState("");
+  const [recentSearch, setRecentSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
   const [viewing, setViewing] = useState<any | null>(null);
@@ -203,6 +204,23 @@ function PurchaseEntryPage() {
     [["purchases"], ["warehouse_lots"]],
     { pollMs: 1_500 },
   );
+
+  const filteredRecentEntries = useMemo(() => {
+    const s = recentSearch.trim().toLowerCase();
+    if (!s) return recentEntries;
+    return recentEntries.filter((r: any) => {
+      const farmerName = r.farmer?.name ?? "";
+      const farmName = r.farm_name_snapshot ?? "";
+      const farmLocation = r.farm?.location ?? "";
+      const order = String(r.order_no ?? r.receipt_no ?? "");
+      return (
+        farmerName.toLowerCase().includes(s) ||
+        farmName.toLowerCase().includes(s) ||
+        farmLocation.toLowerCase().includes(s) ||
+        order.toLowerCase().includes(s)
+      );
+    });
+  }, [recentEntries, recentSearch]);
 
   const { data: godownPurchaseIds } = useQuery({
     queryKey: ["warehouse_lots", "approved-ids"],
@@ -575,35 +593,46 @@ function PurchaseEntryPage() {
 
       {/* Recent Entries */}
       <Card className="rounded-3xl border-border/60 shadow-sm overflow-hidden">
-        <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/20">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 bg-muted/20">
           <div>
             <CardTitle className="text-base">Recent Collections</CardTitle>
-            <p className="text-xs text-muted-foreground mt-0.5">Latest 15 entries — tap to edit</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Latest 50 entries — tap to edit</p>
           </div>
-          <span className="text-xs text-muted-foreground tabular-nums">{recentEntries.length} shown</span>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Search entries…"
+                className="pl-8 h-9 rounded-xl w-full sm:w-64"
+                value={recentSearch}
+                onChange={(e) => setRecentSearch(e.target.value)}
+              />
+            </div>
+            <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">{filteredRecentEntries.length} shown</span>
+          </div>
         </CardHeader>
         <CardContent className="p-0 overflow-auto max-h-[70vh]">
           <table className="w-full text-sm">
             <thead className="bg-muted/30 text-left sticky top-0 z-30 backdrop-blur-md">
-              <tr>
-                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Order #</th>
-                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Date</th>
-                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Farmer</th>
-                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Raw Qty</th>
-                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Bags (Raw)</th>
-                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Total</th>
-                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Status</th>
-                <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">&nbsp;</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {recentLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
-              {!recentLoading && recentEntries.length === 0 && (
-                <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
-                  No collections yet. Tap <span className="font-medium">Add New Collection Entry</span> to begin.
-                </td></tr>
-              )}
-              {recentEntries.map((r: any) => {
+                  <tr>
+                    <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Order #</th>
+                    <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Date</th>
+                    <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Farmer</th>
+                    <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Raw Qty</th>
+                    <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Bags (Raw)</th>
+                    <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground text-right">Total</th>
+                    <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Status</th>
+                    <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">&nbsp;</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {recentLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+                  {!recentLoading && filteredRecentEntries.length === 0 && (
+                    <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
+                      {recentSearch ? "No entries match your search." : "No collections yet. Tap Add New Collection Entry to begin."}
+                    </td></tr>
+                  )}
+                  {filteredRecentEntries.map((r: any) => {
                 const dispatched = r.dispatch_status === "dispatched";
                 const processDone = !!(r.drying_date && r.polishing_date && r.dry_qty_kg != null);
                 const locked = dispatched || processDone;
