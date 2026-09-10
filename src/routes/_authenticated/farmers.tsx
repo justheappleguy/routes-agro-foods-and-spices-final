@@ -884,7 +884,6 @@ function FarmersPage() {
                 <tr className="font-semibold">
                   <td className="px-4 py-3" colSpan={4}>Total ({filtered.length} farmers)</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
-                  
                   <td className="px-4 py-3 text-right tabular-nums">
                     {inr(
                       filtered.reduce((sum, f) => {
@@ -893,69 +892,21 @@ function FarmersPage() {
                         );
 
                         if (farmerFarms.length > 0) {
-                          return (
-                            sum +
-                            farmerFarms.reduce(
-                              (farmSum, farm) => {
-                                const balance = Number(
-                                  farm.opening_balance ?? 0,
-                                );
-                                const paid = Math.max(
-                                  0,
-                                  Number(
-                                    farm.opening_balance_paid ?? 0,
-                                  ),
-                                );
-
-                                if (balance < 0) {
-                                  return farmSum + balance;
-                                }
-
-                                return (
-                                  farmSum +
-                                  Math.max(
-                                    0,
-                                    balance -
-                                      Math.min(
-                                        balance,
-                                        paid,
-                                      ),
-                                  )
-                                );
-                              },
-                              0,
-                            )
-                          );
+                          return sum + farmerFarms.reduce((farmSum, farm) => {
+                            const balance = Number(farm.opening_balance ?? 0);
+                            const paid = Math.max(0, Number(farm.opening_balance_paid ?? 0));
+                            return farmSum + (balance < 0 ? 0 : Math.max(0, balance - Math.min(balance, paid)));
+                          }, 0);
                         }
 
-                        const pb = previousBalanceParts(
-                          f.previous_balance,
-                          f.previous_balance_paid,
-                        );
-
-                        return (
-                          sum +
-                          pb.due -
-                          pb.creditAvailable
-                        );
+                        const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+                        return sum + pb.due;
                       }, 0),
                     )}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
-
-                  <td
-                    className={`px-4 py-3 text-right tabular-nums ${
-                      totals.pending < 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : totals.pending > 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-foreground"
-                    }`}
-                  >
-                    {totals.pending < 0
-                      ? `-${inr(Math.abs(totals.pending))} adv.`
-                      : inr(totals.pending)}
-                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(totals.advance)}</td>
                   <td className="px-4 py-3" />
                 </tr>
               </tfoot>
