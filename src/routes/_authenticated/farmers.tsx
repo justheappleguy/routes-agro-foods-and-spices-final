@@ -839,16 +839,16 @@ function FarmersPage() {
 
                   <td
                     className={`px-4 py-3 text-right tabular-nums font-medium ${
-                      Number((stats as any)[f.id]?.pending ?? 0) < 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : Number((stats as any)[f.id]?.pending ?? 0) > 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-foreground"
+                      Number((stats as any)[f.id]?.pending ?? 0) > 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-foreground"
                     }`}
                   >
-                    {Number((stats as any)[f.id]?.pending ?? 0) < 0
-                      ? `-${inr(Math.abs(Number((stats as any)[f.id]?.pending ?? 0)))} adv.`
-                      : inr(Number((stats as any)[f.id]?.pending ?? 0))}
+                    {inr(Number((stats as any)[f.id]?.pending ?? 0))}
+                  </td>
+
+                  <td className="px-4 py-3 text-right tabular-nums font-medium text-emerald-600 dark:text-emerald-400">
+                    {inr(Number((stats as any)[f.id]?.advance ?? 0))}
                   </td>
 
                   <td className="px-4 py-3">
