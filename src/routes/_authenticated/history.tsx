@@ -541,11 +541,12 @@ function HistoryPage() {
   }, [data?.rows]);
 
 
-  const H = ({ children, right }: { children: ReactNode; right?: boolean }) => (
+  const H = ({ children, right, stickyLeft }: { children: ReactNode; right?: boolean; stickyLeft?: string }) => (
     <th
-      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap bg-muted ${
+      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap bg-muted sticky top-0 z-20 ${
         right ? "text-right" : ""
-      }`}
+      } ${stickyLeft ? "z-30 shadow-[2px_0_0_rgba(0,0,0,0.06)]" : ""}`}
+      style={stickyLeft ? { left: stickyLeft, position: "sticky" } : undefined}
     >
       {children}
     </th>
@@ -655,17 +656,17 @@ function HistoryPage() {
       <Card>
         <CardContent className="p-0 overflow-auto max-h-[75vh]">
           <table className="w-full min-w-[1800px] text-sm relative border-collapse">
-            <thead className="text-left sticky top-0 z-20 shadow-sm">
+            <thead className="text-left">
               <tr className="bg-muted">
-                <th className="px-3 py-3 w-10 bg-muted">
+                <th className="px-3 py-3 w-10 bg-muted sticky top-0 z-30">
                   <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Select all on page" />
                 </th>
                 <H>Order #</H>
                 <H>Date</H>
-                <H>Farmer</H>
+                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap bg-muted sticky top-0 left-0 z-40 w-[180px] min-w-[180px] shadow-[2px_0_0_rgba(0,0,0,0.04)]">Farmer</th>
                 <H>Farm</H>
                 <H>Mobile</H>
-                <H right>Raw Qty</H>
+                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap bg-muted sticky top-0 left-[180px] z-40 w-[120px] min-w-[120px] text-right shadow-[2px_0_0_rgba(0,0,0,0.04)]">Raw Qty</th>
                 <H right>Bags (Raw)</H>
                 <H right>Dry Qty</H>
                 <H right>Bags (Dry)</H>
@@ -733,12 +734,12 @@ function HistoryPage() {
                         <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>
                       )}
                     </td>
-                    <td className="px-3 py-3 font-medium">
+                    <td className="px-3 py-3 font-medium sticky left-0 z-30 bg-background shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[180px] min-w-[180px]" style={{ position: "sticky", left: "0px" }}>
                       {r.farmer?.name ?? "—"}
                     </td>
                     <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums sticky left-[180px] z-20 bg-background/95 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[120px] min-w-[120px]">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
@@ -823,7 +824,7 @@ function HistoryPage() {
                           <Button
                             size="sm"
                             variant={ready ? "default" : "outline"}
-                            className={cn("rounded-xl", ready && "bg-emerald-600 hover:bg-emerald-700 text-white border-transparent")}
+                            className={`rounded-xl ${ready ? "bg-emerald-600 hover:bg-emerald-700 text-white border-transparent" : ""}`}
                             onClick={() => {
                               if (!ready) {
                                 toast.error("Dispatch is available only after drying and polishing are completed and dry quantity is recorded.");
@@ -837,7 +838,7 @@ function HistoryPage() {
                                 : "Dispatch is available only after drying and polishing are completed and dry quantity is entered"
                             }
                           >
-                            <Truck className={cn("size-3.5 mr-1", !ready && "text-blue-500")} />Dispatch
+                            <Truck className={`size-3.5 mr-1 ${!ready ? "text-blue-500" : ""}`} />Dispatch
                           </Button>
                         )}
                       </div>
@@ -850,7 +851,7 @@ function HistoryPage() {
               <tfoot className="sticky bottom-0 z-20 shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
                 <tr className="font-semibold">
                   <td className="px-3 py-3 bg-muted border-t border-border" colSpan={6}>Total</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{kg(totals.rawQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border z-30 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[120px] min-w-[120px]" style={{ position: "sticky", left: "180px" }}>{kg(totals.rawQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.rawBags}</td>
                   <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{kg(totals.dryQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.dryBags}</td>

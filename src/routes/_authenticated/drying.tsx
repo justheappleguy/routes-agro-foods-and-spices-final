@@ -33,9 +33,7 @@ const buildDryingWhatsAppMessage = ({
   dryQty: string;
   ratio: string;
 }) =>
-  `Dear ${farmerName},${farmName?.trim() ? `
-
-Farm Name: ${farmName.trim()}` : ""}
+  `Dear ${farmerName},${farmName?.trim() ? `\n\nFarm Name: ${farmName.trim()}` : ""}
 
 Receiving Date: ${receivingDate}
 Raw Qty: ${rawQty}
@@ -426,14 +424,17 @@ function DryingPage() {
     stickyWidth?: string;
   }) => (
     <th
-      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${
+      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap bg-muted border-b border-border shadow-sm ${
         right ? "text-right" : ""
-      } ${sticky ? "sticky z-30 bg-muted/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.08)]" : ""}`}
+      } ${sticky ? "z-50" : "z-40"}`}
       style={{
+        position: "sticky",
+        top: 0,
         left: sticky ? stickyLeft : undefined,
         width: sticky ? stickyWidth : undefined,
         minWidth: sticky ? stickyWidth : undefined,
         maxWidth: sticky ? stickyWidth : undefined,
+        ...(sticky ? { boxShadow: "2px 0 8px rgba(0,0,0,0.08)" } : {})
       }}
     >
       {children}
@@ -454,10 +455,10 @@ function DryingPage() {
       </div>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full min-w-[1500px] text-sm">
-            <thead className="bg-muted/40 text-left">
-              <tr>
+        <CardContent className="p-0 overflow-auto max-h-[75vh]">
+          <table className="w-full min-w-[1500px] text-sm relative border-collapse">
+            <thead className="text-left sticky top-0 z-40 shadow-sm">
+              <tr className="bg-muted">
                 <H>Order #</H>
                 <H sticky stickyLeft="0px" stickyWidth="110px">Date</H>
                 <H>Farmer</H>
