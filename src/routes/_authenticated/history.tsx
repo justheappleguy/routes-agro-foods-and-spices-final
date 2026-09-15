@@ -258,7 +258,7 @@ function HistoryPage() {
         
         drying_ratio: Number(r.drying_ratio ?? 0),
         payment_status: paymentStatusLabel(r.payment_status),
-        amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
+        amount: Number(r.gross_amount ?? 0),
       }));
     },
   });
@@ -330,6 +330,14 @@ function HistoryPage() {
   const dispatchMutation = useMutation({
     mutationFn: async () => {
       if (!dispatchTarget) throw new Error("No target");
+      if (
+        !dispatchTarget.drying_date ||
+        !dispatchTarget.polishing_date ||
+        dispatchTarget.dry_qty_kg == null ||
+        Number(dispatchTarget.dry_qty_kg) <= 0
+      ) {
+        throw new Error("Dispatch is available only after drying and polishing are completed and dry quantity is recorded.");
+      }
       const max = remainingOf(dispatchTarget);
       const qty = Number(dispatchQty) || 0;
       if (qty <= 0) throw new Error("Enter the quantity being dispatched");
@@ -428,7 +436,7 @@ function HistoryPage() {
         remaining_kg: r.dry_qty_kg != null ? Number(remainingOf(r).toFixed(2)) : null,
         dispatched_kg: Number(r.dispatched_qty_kg ?? 0) > 0 ? Number(Number(r.dispatched_qty_kg).toFixed(2)) : null,
         dispatch_dates: dispatchDatesLabel(r, " and "),
-        amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
+        amount: Number(r.gross_amount ?? 0),
         status: COLLECTION_STATUS_LABELS[computeCollectionStatus(r) as CollectionStatus],
       })),
     });
@@ -521,23 +529,10 @@ function HistoryPage() {
   }, [data?.rows]);
 
 
-  const H = ({
-    children,
-    right,
-    sticky = false,
-  }: {
-    children: ReactNode;
-    right?: boolean;
-    sticky?: boolean;
-  }) => (
+  const H = ({ children, right }: { children: ReactNode; right?: boolean }) => (
     <th
-      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${
-        right ? "text-right" : ""
-      } ${
-        sticky
-          ? "sticky left-0 z-30 bg-card/95 backdrop-blur-md shadow-[2px_0_8px_rgba(0,0,0,0.08)]"
-          : ""
-      }`}
+      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}
+      style={{ position: "sticky", top: 0, zIndex: 500, background: "rgba(242,245,235,1)" }}
     >
       {children}
     </th>
@@ -545,6 +540,109 @@ function HistoryPage() {
 
   return (
     <div className="max-w-[120rem] mx-auto space-y-6">
+      <style>{`
+        .history-table-scroll {
+          position: relative !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          max-height: calc(100vh - 330px) !important;
+          overflow: auto !important;
+          scrollbar-gutter: stable;
+        }
+        .history-table {
+          width: 2750px !important;
+          min-width: 2750px !important;
+          table-layout: fixed !important;
+          border-collapse: separate !important;
+          border-spacing: 0 !important;
+        }
+        .history-table thead th {
+          position: sticky !important;
+          top: 0 !important;
+          z-index: 500 !important;
+          background: rgba(242,245,235,1) !important;
+          opacity: 1 !important;
+        }
+        .history-table thead th:nth-child(4) {
+          left: 0 !important;
+          width: 180px !important;
+          min-width: 180px !important;
+          max-width: 180px !important;
+          z-index: 700 !important;
+        }
+        .history-table thead th:nth-child(7) {
+          left: 180px !important;
+          width: 110px !important;
+          min-width: 110px !important;
+          max-width: 110px !important;
+          z-index: 699 !important;
+        }
+        .history-table tbody td:nth-child(4) {
+          position: sticky !important;
+          left: 0 !important;
+          width: 180px !important;
+          min-width: 180px !important;
+          max-width: 180px !important;
+          z-index: 400 !important;
+          background: rgba(226,235,207,0.98) !important;
+          opacity: 1 !important;
+          box-shadow: 4px 0 8px rgba(0,0,0,0.08) !important;
+        }
+        .history-table tbody td:nth-child(7) {
+          position: sticky !important;
+          left: 180px !important;
+          width: 110px !important;
+          min-width: 110px !important;
+          max-width: 110px !important;
+          z-index: 399 !important;
+          background: rgba(248,249,246,0.98) !important;
+          opacity: 1 !important;
+          box-shadow: 4px 0 8px rgba(0,0,0,0.05) !important;
+        }
+        .history-table tbody td:nth-child(4),
+        .history-table tbody td:nth-child(7) {
+          transform: none !important;
+        }
+        .history-table tbody td:not(:nth-child(4)):not(:nth-child(7)) {
+          position: static !important;
+          left: auto !important;
+          right: auto !important;
+          transform: none !important;
+        }
+        .history-table .history-actions-cell,
+        .history-table td:last-child {
+          position: static !important;
+          left: auto !important;
+          right: auto !important;
+          z-index: auto !important;
+          width: 130px !important;
+          min-width: 130px !important;
+        }
+        .history-table tbody tr.history-total-row {
+          position: sticky !important;
+          bottom: 0 !important;
+          z-index: 1000 !important;
+          background: rgba(226,235,207,1) !important;
+          opacity: 1 !important;
+        }
+        .history-table tbody tr.history-total-row > td {
+          position: static !important;
+          background: rgba(226,235,207,1) !important;
+          opacity: 1 !important;
+          z-index: auto !important;
+        }
+        .history-table tbody tr.history-total-row > td:last-child {
+          background: rgba(226,235,207,1) !important;
+        }
+        .dark .history-table thead th {
+          background: rgba(35,43,31,1) !important;
+        }
+        .dark .history-table tbody td:nth-child(4),
+        .dark .history-table tbody td:nth-child(7),
+        .dark .history-table tbody tr.history-total-row > td {
+          background: rgba(35,45,31,1) !important;
+        }
+      `}</style>
       {animation}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -649,19 +747,30 @@ function HistoryPage() {
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full min-w-[1800px] text-sm">
-            <thead className="bg-muted/40 text-left sticky top-0 z-10">
+        <CardContent className="p-0">
+          <div className="history-table-scroll" style={{ position: "relative", width: "100%", maxWidth: "100%", maxHeight: "calc(100vh - 330px)", overflow: "auto", WebkitOverflowScrolling: "touch" }}>
+            <table className="history-table text-sm" style={{ tableLayout: "fixed", width: "2750px", minWidth: "2750px", borderCollapse: "separate", borderSpacing: 0 }}>
+              <colgroup>
+                <col style={{ width: 40 }} /><col style={{ width: 90 }} /><col style={{ width: 110 }} />
+                <col style={{ width: 180 }} /><col style={{ width: 140 }} /><col style={{ width: 130 }} />
+                <col style={{ width: 110 }} /><col style={{ width: 90 }} /><col style={{ width: 110 }} />
+                <col style={{ width: 90 }} /><col style={{ width: 90 }} /><col style={{ width: 120 }} />
+                <col style={{ width: 120 }} /><col style={{ width: 150 }} /><col style={{ width: 90 }} />
+                <col style={{ width: 110 }} /><col style={{ width: 110 }} /><col style={{ width: 170 }} />
+                <col style={{ width: 180 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} />
+                <col style={{ width: 130 }} /><col style={{ width: 130 }} />
+              </colgroup>
+            <thead className="bg-muted/40 text-left" style={{ position: "sticky", top: 0, zIndex: 500 }}>
               <tr>
-                <th className="px-3 py-3 w-10">
+                <th className="px-3 py-3 w-10" style={{ position: "sticky", top: 0, zIndex: 500, background: "rgba(242,245,235,1)" }}>
                   <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Select all on page" />
                 </th>
                 <H>Order #</H>
                 <H>Date</H>
-                <H sticky>Farmer</H>
+                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap" style={{ position: "sticky", left: 0, top: 0, zIndex: 700, width: 180, minWidth: 180, maxWidth: 180, background: "rgba(242,245,235,1)" }}>Farmer</th>
                 <H>Farm</H>
                 <H>Mobile</H>
-                <H right>Raw Qty</H>
+                <th className="px-3 py-3 text-right text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap" style={{ position: "sticky", left: 180, top: 0, zIndex: 699, width: 110, minWidth: 110, maxWidth: 110, background: "rgba(242,245,235,1)" }}>Raw Qty</th>
                 <H right>Bags (Raw)</H>
                 <H right>Dry Qty</H>
                 <H right>Bags (Dry)</H>
@@ -688,7 +797,13 @@ function HistoryPage() {
               )}
               {data?.rows.map((r) => {
                 const status = computeCollectionStatus(r);
-                const ready = status === "ready_for_dispatch";
+                const ready = Boolean(
+                  r.drying_date &&
+                  r.polishing_date &&
+                  r.dry_qty_kg != null &&
+                  Number(r.dry_qty_kg) > 0 &&
+                  status === "ready_for_dispatch"
+                );
                 const dispatchState = dispatchStateOf(r);
                 const dispatched = dispatchState === "dispatched";
 
@@ -724,15 +839,17 @@ function HistoryPage() {
                       )}
                     </td>
                     <td
-                      className={`sticky left-0 z-20 px-3 py-3 font-medium bg-card/95 backdrop-blur-md shadow-[2px_0_8px_rgba(0,0,0,0.08)] ${
-                        selected.has(r.id) ? "bg-brand/10" : ""
-                      }`}
+                      className="history-farmer-cell px-3 py-3 font-medium"
+                      style={{ position: "sticky", left: 0, zIndex: 400, width: 180, minWidth: 180, maxWidth: 180, background: "rgba(226,235,207,0.98)", boxShadow: "4px 0 8px rgba(0,0,0,0.08)" }}
                     >
                       {r.farmer?.name ?? "—"}
                     </td>
                     <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td
+                      className="history-rawqty-cell px-3 py-3 text-right tabular-nums"
+                      style={{ position: "sticky", left: 180, zIndex: 399, width: 110, minWidth: 110, maxWidth: 110, background: "rgba(248,249,246,0.98)", boxShadow: "4px 0 8px rgba(0,0,0,0.05)" }}
+                    >{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
@@ -811,20 +928,31 @@ function HistoryPage() {
                         </div>
                       ))}
                     </td>
-                    <td className="px-3 py-3 text-right">
-                      {canWrite && !dispatched && r.drying_date && r.polishing_date && r.dry_qty_kg != null && (
-                        <Button size="sm" variant={ready ? "default" : "outline"} className="rounded-xl"
-                          onClick={() => openDispatch(r)}
-                          title="Dispatch this order">
+                    <td className="history-actions-cell px-3 py-3 text-right" style={{ position: "static", width: 130, minWidth: 130 }}>
+                      {canWrite && !dispatched && (
+                        <Button
+                          size="sm"
+                          variant="default"
+                          className="rounded-xl"
+                          disabled={!ready}
+                          onClick={() => {
+                            if (!ready) return;
+                            openDispatch(r);
+                          }}
+                          title={
+                            ready
+                              ? "Dispatch this order"
+                              : "Dispatch is available only after drying and polishing are completed and dry quantity is entered"
+                          }
+                        >
                           <Truck className="size-3.5 mr-1" />Dispatch
                         </Button>
-                      )}
-                    </td>
+                      )}                    </td>
                   </tr>
                 );
               })}
               {data?.rows.length ? (
-                <tr className="bg-muted/30 font-semibold">
+                <tr className="history-total-row bg-muted/30 font-semibold">
                   <td className="px-3 py-3" colSpan={6}>Total</td>
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.rawQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.rawBags}</td>
@@ -834,11 +962,12 @@ function HistoryPage() {
                   <td className="px-3 py-3 text-right tabular-nums">{kg(totals.remainingQty)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-brand">{inr(totals.amount)}</td>
 
-                  <td colSpan={9}></td>
+                  <td colSpan={10}></td>
                 </tr>
               ) : null}
             </tbody>
-          </table>
+            </table>
+          </div>
         </CardContent>
       </Card>
 
@@ -904,72 +1033,11 @@ function HistoryPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            {/* Farmer summary — bulk dispatch is restricted to one farmer */}
-            <div className="rounded-xl border border-border bg-muted/30 px-4 py-3">
-              <div className="text-[10px] uppercase tracking-wide font-semibold text-muted-foreground">
-                Farmer
-              </div>
-              <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-base font-semibold">
-                  {dispatchableSelected[0]?.farmer?.name ?? "—"}
-                </div>
-
-                <div className="flex items-center gap-3 text-xs tabular-nums">
-                  <div>
-                    <span className="text-muted-foreground">Total Raw: </span>
-                    <span className="font-semibold">
-                      {dispatchableSelected
-                        .reduce((sum, r) => sum + Number(r.raw_qty_kg ?? 0), 0)
-                        .toFixed(2)} kg
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-muted-foreground">Total Dry: </span>
-                    <span className="font-semibold">
-                      {dispatchableSelected
-                        .reduce((sum, r) => sum + Number(r.dry_qty_kg ?? 0), 0)
-                        .toFixed(2)} kg
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Selected orders with raw and dry quantities */}
-            <div className="max-h-48 overflow-y-auto rounded-xl border border-border divide-y divide-border">
+            <div className="max-h-40 overflow-y-auto rounded-lg border border-border divide-y divide-border text-xs">
               {dispatchableSelected.map((r) => (
-                <div key={r.id} className="px-4 py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-mono text-xs font-medium">
-                      {r.order_no ?? r.receipt_no ?? "—"}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {fmtDate(r.purchase_date)}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <div className="rounded-lg bg-muted/40 px-3 py-2">
-                      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                        Raw Qty
-                      </div>
-                      <div className="mt-0.5 text-sm font-semibold tabular-nums">
-                        {Number(r.raw_qty_kg ?? 0).toFixed(2)} kg
-                      </div>
-                    </div>
-
-                    <div className="rounded-lg bg-muted/40 px-3 py-2">
-                      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                        Dry Qty
-                      </div>
-                      <div className="mt-0.5 text-sm font-semibold tabular-nums">
-                        {r.dry_qty_kg != null
-                          ? `${Number(r.dry_qty_kg).toFixed(2)} kg`
-                          : "—"}
-                      </div>
-                    </div>
-                  </div>
+                <div key={r.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-mono">{r.order_no ?? r.receipt_no ?? "—"}</span>
+                  <span className="text-muted-foreground truncate">{r.farmer?.name ?? "—"}</span>
                 </div>
               ))}
             </div>

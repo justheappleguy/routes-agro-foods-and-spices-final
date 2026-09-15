@@ -53,6 +53,7 @@ type Farmer = {
   previous_balance_paid: number | null;
   previous_balance_date: string | null;
   previous_balance_note: string | null;
+  previous_balance_original?: number | null;
 };
 
 type FarmRow = {
@@ -61,6 +62,7 @@ type FarmRow = {
   location: string | null;
   transportation_fee: number | null;
   opening_balance: number | string | null;
+  opening_balance_original?: number | null;
   opening_balance_paid: number | null;
   opening_balance_date: string | null;
   opening_balance_note: string | null;
@@ -90,6 +92,21 @@ const parseSignedAmount = (value: number | string | null | undefined): number =>
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+
+async function fetchAllChunked<T = any>(buildQuery: (from: number, to: number) => any): Promise<T[]> {
+  const chunkSize = 1000;
+  const rows: T[] = [];
+  for (let from = 0; ; from += chunkSize) {
+    const to = from + chunkSize - 1;
+    const { data, error } = await buildQuery(from, to);
+    if (error) throw error;
+    const batch = (data ?? []) as T[];
+    rows.push(...batch);
+    if (batch.length < chunkSize) break;
+  }
+  return rows;
+}
+
 const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
   farm_location: "", address: "", bank_name: "", account_number: "", ifsc_code: "", notes: "",
@@ -102,8 +119,6 @@ const empty: FarmerDraft = {
   _farms: [],
   _farmsLoaded: true,
 };
-
-
 
 function FarmersPage() {
   const qc = useQueryClient();
@@ -160,21 +175,12 @@ function FarmersPage() {
     },
   });
 
-  /*
-   * Farm-level opening balances.
-   *
-   * Rule:
-   * - If a farmer has one or more explicit farms, opening balances are stored
-   *   and calculated per farm.
-   * - If a farmer has no explicit farms, the farmer-level previous_balance
-   *   remains the opening balance.
-   */
   const { data: farmBalances = [] } = useQuery({
     queryKey: ["farms", "opening-balances"],
     queryFn: async () => {
       const { data, error } = await (supabase.from("farms") as any)
         .select(
-          "id,farmer_id,name,location,transportation_fee,opening_balance,opening_balance_paid,opening_balance_date,opening_balance_note",
+          "id,farmer_id,name,location,transportation_fee,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note",
         )
         .order("name");
 
@@ -184,103 +190,114 @@ function FarmersPage() {
     },
   });
 
-  const { data: stats = {} } = useQuery({
-    queryKey: ["farmers", "stats", farmBalances, farmers],
+  const { data: openingPaymentsByFarmer = {} } = useQuery({
+    queryKey: ["farmers", "opening-balance-payments"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("purchases")
-        .select("farmer_id,net_weight,raw_qty_kg,gross_amount,amount_paid,pending_amount")
-        .limit(5000);
-      if (error) throw error;
-      const acc: Record<string, { weight: number; earned: number; pending: number }> = {};
-      for (const r of (data ?? []) as any[]) {
-        if (!r.farmer_id) continue;
-        const s = (acc[r.farmer_id] ??= { weight: 0, earned: 0, pending: 0 });
-        s.weight += Number(r.raw_qty_kg ?? r.net_weight ?? 0);
-        s.earned += Number(r.gross_amount ?? 0);
-        s.pending += Number(
-          r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0)),
-        );
+      const rows = await fetchAllChunked<any>((from, to) =>
+        supabase
+          .from("payments")
+          .select("farmer_id, farm_id, amount, notes, reference_no")
+          .eq("direction", "out")
+          .not("farmer_id", "is", null)
+          .range(from, to)
+      );
+
+      const totals: Record<string, number> = {};
+      for (const row of rows) {
+        const textValue = `${row.notes ?? ""} ${row.reference_no ?? ""}`.toLowerCase();
+        if (!textValue.includes("opening balance")) continue;
+
+        const farmerId = row.farmer_id as string | null;
+        if (!farmerId) continue;
+
+        totals[farmerId] =
+          (totals[farmerId] ?? 0) + Math.max(0, Number(row.amount ?? 0));
       }
 
-      /*
-       * Opening balance precedence:
-       *
-       * 1. Farmer has explicit farms -> sum each farm's opening balance.
-       * 2. Farmer has no explicit farms -> use the farmer-level opening balance.
-       *
-       * This prevents one farmer's single opening balance from being applied
-       * to every farm when the farmer owns multiple farms.
-       */
-      const farmsByFarmer = new Map<string, Array<FarmRow & { farmer_id: string }>>();
+      return totals;
+    },
+  });
 
-      for (const farm of farmBalances) {
-        const list = farmsByFarmer.get(farm.farmer_id) ?? [];
-        list.push(farm);
-        farmsByFarmer.set(farm.farmer_id, list);
+  const { data: stats = {} } = useQuery({
+    queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer],
+    queryFn: async () => {
+      const [purchaseRes, paymentRes] = await Promise.all([
+        fetchAllChunked<any>((from, to) =>
+          supabase
+            .from("purchases")
+            .select("farmer_id,raw_qty_kg,net_weight,gross_amount")
+            .range(from, to),
+        ),
+        fetchAllChunked<any>((from, to) =>
+          supabase
+            .from("payments")
+            .select("farmer_id,amount,direction")
+            .eq("direction", "out")
+            .not("farmer_id", "is", null)
+            .range(from, to),
+        ),
+      ]);
+
+      const acc: Record<string, {
+        weight: number;
+        earned: number;
+        purchaseTotal: number;
+        paymentsOut: number;
+        currentBalance: number;
+      }> = {};
+
+      for (const r of purchaseRes as any[]) {
+        if (!r.farmer_id) continue;
+        const s = (acc[r.farmer_id] ??= {
+          weight: 0, earned: 0, purchaseTotal: 0, paymentsOut: 0, currentBalance: 0,
+        });
+        s.weight += Number(r.raw_qty_kg ?? r.net_weight ?? 0);
+        s.earned += Number(r.gross_amount ?? 0);
+        s.purchaseTotal += Number(r.gross_amount ?? 0);
+      }
+
+      for (const r of paymentRes as any[]) {
+        if (!r.farmer_id) continue;
+        const s = (acc[r.farmer_id] ??= {
+          weight: 0, earned: 0, purchaseTotal: 0, paymentsOut: 0, currentBalance: 0,
+        });
+        s.paymentsOut += Math.max(0, Number(r.amount ?? 0));
       }
 
       for (const farmer of farmers) {
-        const explicitFarms = farmsByFarmer.get(farmer.id) ?? [];
-
-        let openingNet = 0;
-
-        if (explicitFarms.length > 0) {
-          for (const farm of explicitFarms) {
-            const balance = Number(
-              farm.opening_balance ?? 0,
-            );
-
-            if (balance < 0) {
-              /*
-               * Negative opening balance is a farm credit/advance.
-               * Keep it negative in Pending Balance.
-               */
-              openingNet += balance;
-            } else {
-              const paid = Math.max(
-                0,
-                Number(
-                  farm.opening_balance_paid ?? 0,
-                ),
-              );
-
-              openingNet +=
-                Math.max(
-                  0,
-                  balance -
-                    Math.min(
-                      balance,
-                      paid,
-                    ),
-                );
-            }
-          }
-        } else {
-          const p = previousBalanceParts(
-            farmer.previous_balance,
-            farmer.previous_balance_paid,
-          );
-
-          openingNet =
-            p.due - p.creditAvailable;
-        }
-
-        if (openingNet === 0) continue;
-
         const s = (acc[farmer.id] ??= {
-          weight: 0,
-          earned: 0,
-          pending: 0,
+          weight: 0, earned: 0, purchaseTotal: 0, paymentsOut: 0, currentBalance: 0,
         });
 
-        s.pending += openingNet;
+        const rawPrevious = Number(farmer.previous_balance ?? 0);
+        const openingPaid = Number(openingPaymentsByFarmer[farmer.id] ?? 0);
+        const originalPrevious =
+          farmer.previous_balance_original != null
+            ? Number(farmer.previous_balance_original)
+            : rawPrevious < 0 && openingPaid > 0
+              ? Math.max(0, openingPaid - Math.abs(rawPrevious))
+              : rawPrevious;
+
+        const farmerFarms = farmBalances.filter((farm) => farm.farmer_id === farmer.id);
+        const farmOpeningTotal = farmerFarms.reduce((sum, farm) => {
+          if (farm.opening_balance_original != null) {
+            return sum + Number(farm.opening_balance_original);
+          }
+          return sum + parseSignedAmount(farm.opening_balance);
+        }, 0);
+
+        // Farm-level opening balances replace the legacy farmer-level opening
+        // balance when explicit farms exist, matching the form's semantics.
+        const effectivePrevious = farmerFarms.length > 0 ? 0 : originalPrevious;
+
+        s.currentBalance =
+          effectivePrevious + farmOpeningTotal + s.purchaseTotal - s.paymentsOut;
       }
 
       return acc;
     },
+    enabled: farmers.length > 0,
   });
-
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -293,6 +310,17 @@ function FarmersPage() {
     );
   }, [farmers, search]);
 
+  const originalPreviousBalance = (farmer: Farmer): number => {
+    const raw = Number(farmer.previous_balance ?? 0);
+    if (farmer.previous_balance_original != null) {
+      return Number(farmer.previous_balance_original);
+    }
+    const openingPaid = Number(openingPaymentsByFarmer[farmer.id] ?? 0);
+    if (raw < 0 && openingPaid > 0) {
+      return Math.max(0, openingPaid - Math.abs(raw));
+    }
+    return raw;
+  };
 
   const totals = useMemo(() => {
     return filtered.reduce(
@@ -300,64 +328,31 @@ function FarmersPage() {
         const s = (stats as any)[f.id];
         acc.weight += Number(s?.weight ?? 0);
         acc.earned += Number(s?.earned ?? 0);
-        acc.pending += Number(s?.pending ?? 0);
+        acc.current += Number(s?.currentBalance ?? 0);
         return acc;
       },
-      { weight: 0, earned: 0, pending: 0 },
+      { weight: 0, earned: 0, current: 0 },
     );
   }, [filtered, stats]);
+
+  const currentBalanceFor = (farmer: Farmer): number =>
+    Number((stats as any)[farmer.id]?.currentBalance ?? 0);
 
   const exportCsv = () => {
     if (!filtered.length) { toast.error("Nothing to export"); return; }
     const header = [
       "Name", "Mobile", "WhatsApp", "Location", "District", "Default Rate/Kg",
-      "Bank", "Account Number", "IFSC", "Previous Balance", "Previous Balance Paid",
-      "Previous Balance", "Previous Balance Paid",
-      "Previous Balance Pending", "Farm Opening Balance Total",
-      "Farm Opening Balance Paid", "Farm Opening Balance Pending",
-      "Total Weight (kg)", "Total Earned", "Pending Balance"
+      "Bank", "Account Number", "IFSC", "Previous Balance",
+      "Total Weight (kg)", "Total Earned", "Farm Opening Balance", "Current Balance"
     ];
     const rows = filtered.map((f) => {
       const s = (stats as any)[f.id];
-      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
-      const farmerFarms = farmBalances.filter((farm) => farm.farmer_id === f.id);
-
-      const previous = Number(f.previous_balance ?? 0);
-      const previousPaid = pb.isCredit ? pb.creditUsed : pb.paid;
-      const previousPending = pb.isCredit ? -pb.creditAvailable : pb.due;
-
-      const farmOpeningTotal = farmerFarms.reduce(
-        (sum, farm) => sum + parseSignedAmount(farm.opening_balance),
-        0,
-      );
-
-      const farmOpeningPaid = farmerFarms.reduce(
-        (sum, farm) =>
-          sum +
-          Math.max(
-            0,
-            Number(farm.opening_balance_paid ?? 0),
-          ),
-        0,
-      );
-
-      const farmOpeningPending = farmerFarms.reduce(
-        (sum, farm) => {
-          const balance = parseSignedAmount(farm.opening_balance);
-          const paid = Math.max(
-            0,
-            Number(farm.opening_balance_paid ?? 0),
-          );
-
-          if (balance < 0) {
-            return sum + balance;
-          }
-
-          return sum + Math.max(0, balance - Math.min(balance, paid));
-        },
-        0,
-      );
-
+      const previous = originalPreviousBalance(f);
+      const farmOpening = farmBalances
+        .filter((farm) => farm.farmer_id === f.id)
+        .reduce((sum, farm) =>
+          sum + Number(farm.opening_balance_original ?? parseSignedAmount(farm.opening_balance)),
+        0);
       return [
         f.name,
         f.mobile,
@@ -369,18 +364,24 @@ function FarmersPage() {
         f.account_number ?? "",
         f.ifsc_code ?? "",
         previous.toFixed(2),
-        previousPaid.toFixed(2),
-        previousPending.toFixed(2),
-        farmOpeningTotal.toFixed(2),
-        farmOpeningPaid.toFixed(2),
-        farmOpeningPending.toFixed(2),
         Number(s?.weight ?? 0).toFixed(2),
         Number(s?.earned ?? 0).toFixed(2),
-        Number(s?.pending ?? 0).toFixed(2),
+        farmOpening.toFixed(2),
+        currentBalanceFor(f).toFixed(2),
       ];
     });
-    rows.push(["TOTAL", "", "", "", "", "", "", "", "",
-      totals.weight.toFixed(2), totals.earned.toFixed(2), totals.pending.toFixed(2)]);
+    const totalFarmOpening = filtered.reduce((sum, f) =>
+      sum + farmBalances
+        .filter((farm) => farm.farmer_id === f.id)
+        .reduce((farmSum, farm) =>
+          farmSum + Number(farm.opening_balance_original ?? parseSignedAmount(farm.opening_balance)),
+        0),
+    0);
+    rows.push([
+      "TOTAL", "", "", "", "", "", "", "", "",
+      "", totals.weight.toFixed(2), totals.earned.toFixed(2),
+      totalFarmOpening.toFixed(2), totals.current.toFixed(2),
+    ]);
     const csv = [header, ...rows]
       .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
       .join("\n");
@@ -396,44 +397,47 @@ function FarmersPage() {
     mutationFn: async (payload: FarmerDraft) => {
       const normalizedName = String(payload.name ?? "").trim().toLowerCase();
 
-    if (!normalizedName) {
-      throw new Error("Farmer Name is required");
-    }
+      if (!normalizedName) {
+        throw new Error("Farmer Name is required");
+      }
 
-    const { data: duplicateFarmers, error: duplicateCheckError } =
-      await supabase
-        .from("farmers")
-        .select("id, name")
-        .ilike("name", normalizedName);
+      const { data: duplicateFarmers, error: duplicateCheckError } =
+        await supabase
+          .from("farmers")
+          .select("id, name")
+          .ilike("name", normalizedName);
 
-    if (duplicateCheckError) {
-  throw duplicateCheckError;
-    }
+      if (duplicateCheckError) {
+        throw duplicateCheckError;
+      }
 
-    const hasDuplicateName = (duplicateFarmers ?? []).some(
-      (farmer) => farmer.id !== payload.id
-    );
-
-    if (hasDuplicateName) {
-      throw new Error(
-        `A farmer named "${String(payload.name).trim()}" already exists. Please use a different name.`,
+      const hasDuplicateName = (duplicateFarmers ?? []).some(
+        (farmer) => farmer.id !== payload.id
       );
-    }
+
+      if (hasDuplicateName) {
+        throw new Error(
+          `A farmer named "${String(payload.name).trim()}" already exists. Please use a different name.`,
+        );
+      }
+      
       if (payload.default_rate_per_kg == null || Number(payload.default_rate_per_kg) < 0) {
         throw new Error("Default Rate per Kg cannot be negative");
       }
+      
       const { _farms = [], _farmsLoaded = false, ...rest } = payload;
       const clean: any = { ...rest };
-      // Strip empty strings for nullable fields
+      
       Object.keys(clean).forEach((k) => {
         if ((clean as any)[k] === "") (clean as any)[k] = null;
       });
+      
       clean.default_rate_per_kg = clean.default_rate_per_kg === null ? null : Number(clean.default_rate_per_kg);
       clean.collection_charge = clean.collection_charge === null ? null : Number(clean.collection_charge);
-      // Negative = advance / extra money paid by the farmer (a credit).
       clean.previous_balance = clean.previous_balance === null ? 0 : Number(clean.previous_balance ?? 0);
       clean.previous_balance_date = clean.previous_balance_date || null;
       clean.previous_balance_note = clean.previous_balance_note || null;
+      
       if (clean.id) delete clean.previous_balance_paid;
       else clean.previous_balance_paid = Math.max(0, Number(clean.previous_balance_paid ?? 0));
 
@@ -447,8 +451,6 @@ function FarmersPage() {
         farmerId = (data as { id: string }).id;
       }
 
-      // Sync farms only after the edit form has successfully loaded the current farms.
-      // This prevents a failed/unfinished farm load from deleting existing farms.
       if (payload.id && payload._farmsLoaded !== true) {
         throw new Error("Farm data has not finished loading. Please wait a moment and try again.");
       }
@@ -479,29 +481,10 @@ function FarmersPage() {
               f.transportation_fee == null
                 ? DEFAULT_TRANSPORT_FEE
                 : Number(f.transportation_fee),
-
-            /*
-             * Farm-level opening balance.
-             *
-             * Positive = amount owed.
-             * Negative = farmer credit/advance.
-             */
-            opening_balance:
-              parseSignedAmount(
-                f.opening_balance,
-              ),
-
-            opening_balance_paid:
-              Math.max(
-                0,
-                Number(f.opening_balance_paid ?? 0),
-              ),
-
-            opening_balance_date:
-              f.opening_balance_date || null,
-
-            opening_balance_note:
-              f.opening_balance_note || null,
+            opening_balance: parseSignedAmount(f.opening_balance),
+            opening_balance_paid: Math.max(0, Number(f.opening_balance_paid ?? 0)),
+            opening_balance_date: f.opening_balance_date || null,
+            opening_balance_note: f.opening_balance_note || null,
           };
           if (f.id) {
             const { error } = await (supabase.from("farms") as any)
@@ -527,11 +510,7 @@ function FarmersPage() {
       setEditing(null);
       clearDraft();
 
-      // When the farmer was created from Collection Entry,
-      // return the user to the Collection Entry page after saving.
       if (openedFromSorting) {
-        // Put the newly created farmer into the saved Sorting form draft
-        // before returning to the Sorting page.
         try {
           const rawSortingDraft = window.localStorage.getItem(SORTING_DRAFT_KEY);
 
@@ -591,7 +570,6 @@ function FarmersPage() {
     onError: (e: any) => toast.error(e.message ?? "Delete failed"),
   });
 
-
   const openNew = () => {
     setFormHydrated(true);
     setEditing({ ...empty, _farms: [], _farmsLoaded: true });
@@ -600,8 +578,6 @@ function FarmersPage() {
   };
 
   const openEdit = async (f: Farmer) => {
-    // Never write the temporary empty farm list to localStorage while the real
-    // farm data is still loading. That was causing existing farms to disappear.
     setFormHydrated(false);
     setEditing({ ...f, _farms: [], _farmsLoaded: false });
     setDialogOpen(true);
@@ -626,24 +602,11 @@ function FarmersPage() {
       _farmsLoaded: true,
     };
 
-    // Restore only a fully-hydrated edit draft. Older drafts without the
-    // marker are ignored so they cannot overwrite the farms loaded from DB.
-    const draft = readDraft();
-    if (
-      draft?.mode === "edit" &&
-      draft.data.id === f.id &&
-      draft.data._farmsLoaded === true
-    ) {
-      setEditing({ ...draft.data, _farmsLoaded: true });
-      setDraftRestored(true);
-    } else {
-      setEditing(editData);
-    }
-
+    // Disabled draft restoration for Edit mode to prevent silently overwriting DB data with stale local changes.
+    setEditing(editData);
     setFormHydrated(true);
   };
 
-  // Restore an unsaved farmer draft after refresh/tab switch/minimize.
   useEffect(() => {
     const draft = readDraft();
 
@@ -655,8 +618,6 @@ function FarmersPage() {
         setDraftRestored(true);
         return;
       }
-      // For edit drafts, farms must be reloaded from the database by openEdit.
-      // Do not restore an edit draft here because it may contain an old/empty farm list.
     }
 
     if (wantsNew) {
@@ -721,24 +682,23 @@ function FarmersPage() {
             <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input placeholder="Search by name, phone, location, or district..." className="pl-9"
               value={search} onChange={(e) => setSearch(e.target.value)} />
-
           </div>
         </CardContent>
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-left">
+        <CardContent className="p-0 overflow-auto max-h-[75vh]">
+          <table className="w-full text-sm relative">
+            <thead className="bg-muted text-left sticky top-0 z-20 shadow-sm">
               <tr>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Name</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">Mobile</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">WhatsApp</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground">District</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Weight</th>
-                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Previous Balance</th>
-                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Pending Balance</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Current Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Actions</th>
               </tr>
             </thead>
@@ -756,97 +716,33 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-muted-foreground">{f.whatsapp ?? "—"}</td>
                   <td className="px-4 py-3 text-muted-foreground">{f.district ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg((stats as any)[f.id]?.weight ?? 0)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {(() => {
-                      const farmerFarms = farmBalances.filter(
-                        (farm) => farm.farmer_id === f.id,
-                      );
-
-                      if (farmerFarms.length > 0) {
-                        const farmNet = farmerFarms.reduce(
-                          (sum, farm) => {
-                            const balance = Number(
-                              farm.opening_balance ?? 0,
-                            );
-                            const paid = Math.max(
-                              0,
-                              Number(
-                                farm.opening_balance_paid ?? 0,
-                              ),
-                            );
-
-                            if (balance < 0) {
-                              return sum + balance;
-                            }
-
-                            return (
-                              sum +
-                              Math.max(
-                                0,
-                                balance -
-                                  Math.min(
-                                    balance,
-                                    paid,
-                                  ),
-                              )
-                            );
-                          },
-                          0,
-                        );
-
-                        const farmGross = farmerFarms.reduce(
-                          (sum, farm) =>
-                            sum +
-                            Number(
-                              farm.opening_balance ?? 0,
-                            ),
-                          0,
-                        );
-
-                        if (farmNet < 0) {
-                          return (
-                            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                              -{inr(Math.abs(farmNet))} adv.
-                            </span>
-                          );
-                        }
-
-                        return (
-                          <span title={`Farm opening balance total: ${inr(farmGross)}`}>
-                            {inr(farmNet)}
-                          </span>
-                        );
-                      }
-
-                      const pb = previousBalanceParts(
-                        f.previous_balance,
-                        f.previous_balance_paid,
-                      );
-
-                      return pb.isCredit
-                        ? (
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            -{inr(pb.creditAvailable)} adv.
-                          </span>
-                        )
-                        : inr(pb.due);
-                    })()}
-                  </td>
                   <td
                     className={`px-4 py-3 text-right tabular-nums font-medium ${
-                      Number((stats as any)[f.id]?.pending ?? 0) < 0
+                      originalPreviousBalance(f) < 0
                         ? "text-emerald-600 dark:text-emerald-400"
-                        : Number((stats as any)[f.id]?.pending ?? 0) > 0
+                        : originalPreviousBalance(f) > 0
                           ? "text-rose-600 dark:text-rose-400"
                           : "text-foreground"
                     }`}
                   >
-                    {Number((stats as any)[f.id]?.pending ?? 0) < 0
-                      ? `-${inr(Math.abs(Number((stats as any)[f.id]?.pending ?? 0)))} adv.`
-                      : inr(Number((stats as any)[f.id]?.pending ?? 0))}
+                    {originalPreviousBalance(f) < 0
+                      ? `-${inr(Math.abs(originalPreviousBalance(f)))} adv.`
+                      : inr(originalPreviousBalance(f))}
                   </td>
-
+                  <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
+                  <td
+                    className={`px-4 py-3 text-right tabular-nums font-medium ${
+                      currentBalanceFor(f) < 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : currentBalanceFor(f) > 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-foreground"
+                    }`}
+                  >
+                    {currentBalanceFor(f) < 0
+                      ? `-${inr(Math.abs(currentBalanceFor(f)))} adv.`
+                      : inr(currentBalanceFor(f))}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
                       <Button variant="ghost" size="icon" onClick={() => setProfileFarmer(f)}>
@@ -876,79 +772,36 @@ function FarmersPage() {
               ))}
             </tbody>
             {!isLoading && filtered.length > 0 && (
-              <tfoot className="bg-muted/40 border-t border-border">
+              <tfoot className="sticky bottom-0 z-20 bg-muted border-t border-border shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
                 <tr className="font-semibold">
                   <td className="px-4 py-3" colSpan={4}>Total ({filtered.length} farmers)</td>
                   <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {inr(
-                      filtered.reduce((sum, f) => {
-                        const farmerFarms = farmBalances.filter(
-                          (farm) => farm.farmer_id === f.id,
-                        );
-
-                        if (farmerFarms.length > 0) {
-                          return (
-                            sum +
-                            farmerFarms.reduce(
-                              (farmSum, farm) => {
-                                const balance = Number(
-                                  farm.opening_balance ?? 0,
-                                );
-                                const paid = Math.max(
-                                  0,
-                                  Number(
-                                    farm.opening_balance_paid ?? 0,
-                                  ),
-                                );
-
-                                if (balance < 0) {
-                                  return farmSum + balance;
-                                }
-
-                                return (
-                                  farmSum +
-                                  Math.max(
-                                    0,
-                                    balance -
-                                      Math.min(
-                                        balance,
-                                        paid,
-                                      ),
-                                  )
-                                );
-                              },
-                              0,
-                            )
-                          );
-                        }
-
-                        const pb = previousBalanceParts(
-                          f.previous_balance,
-                          f.previous_balance_paid,
-                        );
-
-                        return (
-                          sum +
-                          pb.due -
-                          pb.creditAvailable
-                        );
-                      }, 0),
-                    )}
-                  </td>
                   <td
                     className={`px-4 py-3 text-right tabular-nums ${
-                      totals.pending < 0
+                      filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0) < 0
                         ? "text-emerald-600 dark:text-emerald-400"
-                        : totals.pending > 0
+                        : filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0) > 0
                           ? "text-rose-600 dark:text-rose-400"
                           : "text-foreground"
                     }`}
                   >
-                    {totals.pending < 0
-                      ? `-${inr(Math.abs(totals.pending))} adv.`
-                      : inr(totals.pending)}
+                    {filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0) < 0
+                      ? `-${inr(Math.abs(filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0)))} adv.`
+                      : inr(filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0))}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
+                  <td
+                    className={`px-4 py-3 text-right tabular-nums ${
+                      totals.current < 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : totals.current > 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-foreground"
+                    }`}
+                  >
+                    {totals.current < 0
+                      ? `-${inr(Math.abs(totals.current))} adv.`
+                      : inr(totals.current)}
                   </td>
                   <td className="px-4 py-3" />
                 </tr>
@@ -1025,17 +878,7 @@ function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
           {farmer.panchayat && <div><span className="text-foreground font-medium">Location:</span> {farmer.panchayat}</div>}
           {farmer.district && <div><span className="text-foreground font-medium">District:</span> {farmer.district}</div>}
           {farmer.farm_location && <div className="col-span-2"><span className="text-foreground font-medium">Farm Location:</span> {farmer.farm_location}</div>}
-          {Number(farmer.previous_balance ?? 0) > 0 && (
-            <div><span className="text-foreground font-medium">Previous Balance:</span>{" "}
-              {inr(previousBalanceParts(farmer.previous_balance, farmer.previous_balance_paid).due)}
-            </div>
-          )}
-          {Number(farmer.previous_balance ?? 0) < 0 && (
-            <div className="text-emerald-600 dark:text-emerald-400">
-              <span className="font-medium">Advance (extra paid):</span>{" "}
-              {inr(previousBalanceParts(farmer.previous_balance, farmer.previous_balance_paid).creditAvailable)}
-            </div>
-          )}
+          <div><span className="text-foreground font-medium">Previous Balance:</span>{" "}{inr(Number(farmer.previous_balance ?? 0))}</div>
           {farmer.previous_balance_date && (
             <div><span className="text-foreground font-medium">Balance Date:</span> {fmtDate(farmer.previous_balance_date)}</div>
           )}
@@ -1098,8 +941,6 @@ function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
   );
 }
 
-// Field component defined OUTSIDE the dialog body so re-renders don't remount
-// each input (which was causing focus loss on every keystroke).
 function FarmerField({
   label, name, type = "text", required = false, value, onChange,
 }: {
@@ -1126,11 +967,6 @@ function FarmerField({
   );
 }
 
-/**
- * Name input with a live list of already-registered farmers whose name starts
- * with what is being typed — many farmers share a name + initials, so the
- * operator can see the duplicates (with mobile + district) before saving.
- */
 function FarmerNameField({
   value, onChange, existing, currentId,
 }: {
@@ -1582,33 +1418,6 @@ function FarmerFormDialog({
                     />
                   </div>
 
-                  {parseSignedAmount(f.opening_balance) > 0 && (
-                    <div className="mt-2 text-[11px] text-muted-foreground">
-                      Farm pending:{" "}
-                      <span className="font-semibold text-rose-600 dark:text-rose-400">
-                        {inr(
-                          Math.max(
-                            0,
-                            Number(
-                              f.opening_balance ?? 0,
-                            ) -
-                              Math.min(
-                                Number(
-                                  f.opening_balance ?? 0,
-                                ),
-                                Math.max(
-                                  0,
-                                  Number(
-                                    f.opening_balance_paid ??
-                                      0,
-                                  ),
-                                ),
-                              ),
-                          ),
-                        )}
-                      </span>
-                    </div>
-                  )}
                 </div>
               </div>
             ))}
