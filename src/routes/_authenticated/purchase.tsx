@@ -18,7 +18,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Search, Save, MessageCircle, Check, Plus, Pencil, Trash2, Users, ArrowLeft, Sparkles, Eye } from "lucide-react";
-import { StatusBadge, computeCollectionStatus, dispatchDatesLabel } from "@/lib/order-status";
+import { StatusBadge, dispatchDatesLabel } from "@/lib/order-status";
 import { toast } from "sonner";
 import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
@@ -40,24 +40,49 @@ type Farmer = {
   default_rate_per_kg?: number | null;
 };
 
+// The generated Supabase Database type in this project does not yet expose
+// these legacy/original opening-balance fields, even though they exist in the
+// database and are used by the accounting logic. Keep the query typed locally
+// instead of changing the generated database types.
+type FarmerBalanceRow = {
+  previous_balance: number | null;
+  previous_balance_original: number | null;
+};
 
-async function fetchAllChunked<T = any>(buildQuery: (from: number, to: number) => any): Promise<T[]> {
-  const chunkSize = 1000;
-  const rows: T[] = [];
-  for (let from = 0; ; from += chunkSize) {
-    const to = from + chunkSize - 1;
-    const { data, error } = await buildQuery(from, to);
-    if (error) throw error;
-    const batch = (data ?? []) as T[];
-    rows.push(...batch);
-    if (batch.length < chunkSize) break;
-  }
-  return rows;
-}
+type FarmOpeningRow = {
+  opening_balance: number | null;
+  opening_balance_original: number | null;
+  opening_balance_paid: number | null;
+};
+
+type PurchaseAmountRow = {
+  gross_amount: number | null;
+};
+
+type PaymentOutRow = {
+  amount: number | null;
+  direction: string | null;
+  notes: string | null;
+  reference_no: string | null;
+};
 
 const num = (v: string | number | undefined) => {
   const n = Number(v ?? 0);
   return isNaN(n) ? 0 : n;
+};
+
+// UI-only collection status. Payment status remains separate.
+// Pending/drying/polishing database labels are normalized into the three
+// physical-processing states requested for Collection Entry.
+const simpleCollectionStatus = (r: any): "in_process" | "process_completed" | "dispatched" => {
+  if (r?.dispatch_status === "dispatched") return "dispatched";
+  const completed = Boolean(
+    r?.drying_date &&
+    r?.polishing_date &&
+    r?.dry_qty_kg != null &&
+    Number(r.dry_qty_kg) > 0
+  );
+  return completed ? "process_completed" : "in_process";
 };
 
 const DEFAULT_TRANSPORT_RATE = 1;
@@ -90,6 +115,29 @@ function PurchaseEntryPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
   const [viewing, setViewing] = useState<any | null>(null);
+
+  type PurchaseFilterState = {
+    from: string;
+    to: string;
+    farmer: string;
+    farm: string;
+    transportation: "all" | "yes" | "no";
+    collectionStatus: "all" | "in_process" | "process_completed" | "dispatched";
+    paymentStatus: "all" | "paid" | "partial" | "pending";
+  };
+
+  const EMPTY_FILTERS: PurchaseFilterState = {
+    from: "",
+    to: "",
+    farmer: "",
+    farm: "",
+    transportation: "all",
+    collectionStatus: "all",
+    paymentStatus: "all",
+  };
+
+  const [filterDraft, setFilterDraft] = useState<PurchaseFilterState>({ ...EMPTY_FILTERS });
+  const [appliedFilters, setAppliedFilters] = useState<PurchaseFilterState>({ ...EMPTY_FILTERS });
 
   // Transportation confirmation before saving
   const [transportDialogOpen, setTransportDialogOpen] = useState(false);
@@ -177,15 +225,75 @@ function PurchaseEntryPage() {
 
 
   const { data: recentEntries = [], isLoading: recentLoading } = useQuery({
-    queryKey: ["purchases", "recent"],
+    queryKey: ["purchases", "all"],
     queryFn: async () => {
-      const { data, error } = await db.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
-        .order("created_at", { ascending: false }).limit(50);
-      if (error) throw error;
-      return data as any[];
+      const PAGE = 1000;
+      const all: any[] = [];
+
+      for (let start = 0; ; start += PAGE) {
+        const { data, error } = await db.from("purchases")
+          .select("id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,created_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
+          .order("purchase_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .range(start, start + PAGE - 1);
+        if (error) throw error;
+        all.push(...(data ?? []));
+        if (!data || data.length < PAGE) break;
+      }
+
+      return all as any[];
     },
   });
+
+  const displayedEntries = useMemo(() => {
+    const filters = appliedFilters;
+    const farmerNeedle = filters.farmer.trim().toLowerCase();
+    const farmNeedle = filters.farm.trim().toLowerCase();
+
+    return recentEntries.filter((r: any) => {
+      if (filters.from && r.purchase_date < filters.from) return false;
+      if (filters.to && r.purchase_date > filters.to) return false;
+
+      if (farmerNeedle) {
+        const haystack = [
+          r.farmer?.name,
+          r.farmer?.mobile,
+          r.farmer?.whatsapp,
+          r.order_no,
+          r.receipt_no,
+        ].filter(Boolean).join(" ").toLowerCase();
+        if (!haystack.includes(farmerNeedle)) return false;
+      }
+
+      if (farmNeedle) {
+        const farmName = String(r.farm_name_snapshot ?? r.farm?.name ?? "").toLowerCase();
+        if (!farmName.includes(farmNeedle)) return false;
+      }
+
+      if (filters.transportation !== "all") {
+        const used = !!r.used_transportation;
+        if (filters.transportation === "yes" && !used) return false;
+        if (filters.transportation === "no" && used) return false;
+      }
+
+      if (filters.paymentStatus !== "all" && String(r.payment_status ?? "pending") !== filters.paymentStatus) {
+        return false;
+      }
+
+      if (filters.collectionStatus !== "all") {
+        const status = simpleCollectionStatus(r);
+        if (status !== filters.collectionStatus) return false;
+      }
+
+      return true;
+    });
+  }, [recentEntries, appliedFilters]);
+
+  const applyFilters = () => setAppliedFilters({ ...filterDraft });
+  const clearFilters = () => {
+    setFilterDraft({ ...EMPTY_FILTERS });
+    setAppliedFilters({ ...EMPTY_FILTERS });
+  };
 
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
@@ -241,31 +349,44 @@ function PurchaseEntryPage() {
          * using the same accounting convention as the Farmers page:
          * previous/opening balance + earlier purchases - earlier payments.
          */
-        const [{ data: farmerRow, error: farmerError }, { data: farmRows, error: farmError }] = await Promise.all([
-          supabase.from("farmers").select("previous_balance").eq("id", farmer.id).single(),
-          (supabase.from("farms") as any)
-            .select("opening_balance,opening_balance_original,opening_balance_paid")
-            .eq("farmer_id", farmer.id),
+        const [{ data: farmerRowRaw, error: farmerError }, { data: farmRowsRaw, error: farmError }, { data: priorPurchasesRaw, error: purchaseError }, { data: priorPaymentsRaw, error: paymentError }] = await Promise.all([
+          (supabase.from("farmers") as any).select("previous_balance,previous_balance_original").eq("id", farmer.id).single(),
+          (supabase.from("farms") as any).select("opening_balance,opening_balance_original,opening_balance_paid").eq("farmer_id", farmer.id),
+          supabase.from("purchases").select("gross_amount").eq("farmer_id", farmer.id),
+          supabase.from("payments").select("amount,direction,notes,reference_no").eq("farmer_id", farmer.id).eq("direction", "out"),
         ]);
 
         if (farmerError) throw farmerError;
         if (farmError) throw farmError;
+        if (purchaseError) throw purchaseError;
+        if (paymentError) throw paymentError;
 
-        const [priorPurchases, priorPayments] = await Promise.all([
-          fetchAllChunked<any>((from, to) =>
-            supabase.from("purchases").select("gross_amount").eq("farmer_id", farmer.id).range(from, to),
-          ),
-          fetchAllChunked<any>((from, to) =>
-            supabase.from("payments").select("amount,direction").eq("farmer_id", farmer.id).eq("direction", "out").range(from, to),
-          ),
-        ]);
+        const farmerRow = farmerRowRaw as FarmerBalanceRow | null;
+        const farmRows = (farmRowsRaw ?? []) as FarmOpeningRow[];
+        const priorPurchases = (priorPurchasesRaw ?? []) as PurchaseAmountRow[];
+        const priorPayments = (priorPaymentsRaw ?? []) as PaymentOutRow[];
 
-        const rawPrevious = Number((farmerRow as any)?.previous_balance ?? 0);
+        const rawPrevious = Number(farmerRow?.previous_balance ?? 0);
+        const previousOriginal = farmerRow?.previous_balance_original != null
+          ? Number(farmerRow.previous_balance_original)
+          : rawPrevious;
 
-        // When explicit farms exist, farm opening balances replace the legacy
-        // farmer-level previous balance. Otherwise the farmer-level balance is used.
-        const hasExplicitFarms = (farmRows ?? []).length > 0;
-        const originalPrevious = hasExplicitFarms ? 0 : rawPrevious;
+        const openingPayments = (priorPayments ?? []).filter((p: any) => {
+          const text = `${p.notes ?? ""} ${p.reference_no ?? ""}`.toLowerCase();
+          return text.includes("opening balance");
+        });
+
+        const openingPaid = openingPayments.reduce(
+          (sum: number, p: any) => sum + Math.max(0, Number(p.amount ?? 0)),
+          0,
+        );
+
+        // Match the legacy opening-balance migration behaviour used by Farmers.
+        const originalPrevious = farmerRow?.previous_balance_original != null
+          ? Number(farmerRow.previous_balance_original)
+          : rawPrevious < 0 && openingPaid > 0
+            ? Math.max(0, openingPaid - Math.abs(rawPrevious))
+            : previousOriginal;
 
         const farmOpeningTotal = (farmRows ?? []).reduce((sum: number, farm: any) => {
           return sum + Number(
@@ -275,13 +396,13 @@ function PurchaseEntryPage() {
           );
         }, 0);
 
-        const purchaseTotalBefore = priorPurchases.reduce(
-          (sum: number, row: any) => sum + Math.max(0, Number(row.gross_amount ?? 0)),
+        const purchaseTotalBefore = (priorPurchases ?? []).reduce(
+          (sum: number, p: any) => sum + Math.max(0, Number(p.gross_amount ?? 0)),
           0,
         );
 
-        const paymentsOutBefore = priorPayments.reduce(
-          (sum: number, row: any) => sum + Math.max(0, Number(row.amount ?? 0)),
+        const paymentsOutBefore = (priorPayments ?? []).reduce(
+          (sum: number, p: any) => sum + Math.max(0, Number(p.amount ?? 0)),
           0,
         );
 
@@ -577,54 +698,21 @@ function PurchaseEntryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transportApplyToken]);
 
-  const selectFarmerAndOpenDetails = async (selectedFarmer: Farmer) => {
+  const selectFarmerAndOpenDetails = (selectedFarmer: Farmer) => {
     setFarmer(selectedFarmer);
 
-    // For a NEW collection, always use the farmer's CURRENT saved default rate.
-    // The farmer list can be stale after the rate is changed on the Farmers page,
-    // so refresh the selected farmer directly from Supabase.
+    // Preserve the existing default-rate and transportation-rate behavior
+    // that was previously applied when pressing the Continue button.
     if (!editingId) {
-      const cachedDefaultRate = selectedFarmer.default_rate_per_kg ?? 0;
-
-      // Apply the cached value immediately so the form updates without delay.
       setForm((s) => ({
         ...s,
-        rate: String(cachedDefaultRate),
+        rate: s.rate !== "" ? s.rate : (
+          (selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg != null
+            ? String((selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg)
+            : "0"
+        ),
         transport_rate: s.transport_rate || String(DEFAULT_TRANSPORT_RATE),
       }));
-
-      try {
-        const { data: latestFarmer, error } = await supabase
-          .from("farmers")
-          .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge")
-          .eq("id", selectedFarmer.id)
-          .single();
-
-        if (error) throw error;
-
-        const latestDefaultRate = latestFarmer?.default_rate_per_kg ?? 0;
-
-        setFarmer((current) =>
-          current
-            ? {
-                ...current,
-                ...latestFarmer,
-                default_rate_per_kg: latestDefaultRate,
-              }
-            : current,
-        );
-
-        setForm((s) => ({
-          ...s,
-          rate: String(latestDefaultRate),
-        }));
-      } catch (error) {
-        // Keep the cached farmer rate if the refresh fails.
-        console.error(
-          "[Collection Entry] Failed to refresh farmer default rate:",
-          error,
-        );
-      }
     }
 
     setStep("details");
@@ -657,14 +745,90 @@ function PurchaseEntryPage() {
         </div>
       </div>
 
-      {/* Recent Entries */}
+      {/* All Collections + Filters */}
       <Card className="rounded-3xl border-border/60 shadow-sm overflow-hidden">
-        <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/20">
-          <div>
-            <CardTitle className="text-base">Recent Collections</CardTitle>
-            <p className="text-xs text-muted-foreground mt-0.5">Latest 50 entries — tap to edit</p>
+        <CardHeader className="border-b border-border/60 bg-muted/20">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">All Collections</CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">All saved entries are shown. Use filters, then press Search.</p>
+            </div>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {displayedEntries.length} of {recentEntries.length} shown
+            </span>
           </div>
-          <span className="text-xs text-muted-foreground tabular-nums">{recentEntries.length} shown</span>
+
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="space-y-1.5">
+              <Label className="text-[11px] uppercase tracking-wide">From Date</Label>
+              <Input type="date" value={filterDraft.from} onChange={(e) => setFilterDraft((s) => ({ ...s, from: e.target.value }))} className="h-10 rounded-xl" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[11px] uppercase tracking-wide">To Date</Label>
+              <Input type="date" value={filterDraft.to} onChange={(e) => setFilterDraft((s) => ({ ...s, to: e.target.value }))} className="h-10 rounded-xl" />
+            </div>
+            <div className="space-y-1.5 lg:col-span-2">
+              <Label className="text-[11px] uppercase tracking-wide">Farmer / Mobile / Order</Label>
+              <Input
+                value={filterDraft.farmer}
+                onChange={(e) => setFilterDraft((s) => ({ ...s, farmer: e.target.value }))}
+                placeholder="Search farmer, mobile or order number…"
+                className="h-10 rounded-xl"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[11px] uppercase tracking-wide">Farm</Label>
+              <Input
+                value={filterDraft.farm}
+                onChange={(e) => setFilterDraft((s) => ({ ...s, farm: e.target.value }))}
+                placeholder="Search farm…"
+                className="h-10 rounded-xl"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[11px] uppercase tracking-wide">Transportation</Label>
+              <Select value={filterDraft.transportation} onValueChange={(v: PurchaseFilterState["transportation"]) => setFilterDraft((s) => ({ ...s, transportation: v }))}>
+                <SelectTrigger className="h-10 rounded-xl"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="yes">Used</SelectItem>
+                  <SelectItem value="no">Not used</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[11px] uppercase tracking-wide">Collection Status</Label>
+              <Select value={filterDraft.collectionStatus} onValueChange={(v: PurchaseFilterState["collectionStatus"]) => setFilterDraft((s) => ({ ...s, collectionStatus: v }))}>
+                <SelectTrigger className="h-10 rounded-xl"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="in_process">In Process</SelectItem>
+                  <SelectItem value="process_completed">Process Completed</SelectItem>
+                  <SelectItem value="dispatched">Dispatched</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-[11px] uppercase tracking-wide">Payment Status</Label>
+              <Select value={filterDraft.paymentStatus} onValueChange={(v: PurchaseFilterState["paymentStatus"]) => setFilterDraft((s) => ({ ...s, paymentStatus: v }))}>
+                <SelectTrigger className="h-10 rounded-xl"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="paid">Paid</SelectItem>
+                  <SelectItem value="partial">Partially Paid</SelectItem>
+                  <SelectItem value="pending">Pending</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-end gap-2">
+              <Button type="button" onClick={applyFilters} className="h-10 rounded-xl flex-1">
+                <Search className="size-4 mr-2" /> Search
+              </Button>
+              <Button type="button" variant="outline" onClick={clearFilters} className="h-10 rounded-xl">
+                Clear
+              </Button>
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full text-sm">
@@ -682,25 +846,18 @@ function PurchaseEntryPage() {
             </thead>
             <tbody className="divide-y divide-border/60">
               {recentLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
-              {!recentLoading && recentEntries.length === 0 && (
+              {!recentLoading && displayedEntries.length === 0 && (
                 <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
-                  No collections yet. Tap <span className="font-medium">Add New Collection Entry</span> to begin.
+                  No collections match the selected filters.
                 </td></tr>
               )}
-              {recentEntries.map((r: any) => {
+              {displayedEntries.map((r: any) => {
                 const dispatched = r.dispatch_status === "dispatched";
                 const processDone = !!(r.drying_date && r.polishing_date && r.dry_qty_kg != null);
                 const locked = dispatched || processDone;
                 const editable = canWrite && !locked;
                 const remaining = Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
-                const collectionStatus = computeCollectionStatus(r);
-                const displayedStatus = collectionStatus === "partially_dispatched"
-                  ? "partially_dispatched"
-                  : godownPurchaseIds?.has(r.id) && remaining > 0
-                    ? "in_godown"
-                    : collectionStatus === "in_process" && r.dry_qty_kg != null
-                      ? "process_completed"
-                      : collectionStatus;
+                const displayedStatus = simpleCollectionStatus(r);
                 return (
                 <tr key={r.id} className="hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3 tabular-nums font-mono text-xs">
@@ -1215,7 +1372,7 @@ function PurchaseEntryPage() {
               <div className="flex justify-between"><span className="text-muted-foreground">Paid</span><span className="tabular-nums">{inr(viewing.amount_paid ?? 0)}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">Pending</span><span className="tabular-nums">{inr(viewing.pending_amount ?? 0)}</span></div>
               <div className="flex justify-between items-center"><span className="text-muted-foreground">Payment</span><span className={paymentStatusTone(viewing.payment_status)}>{paymentStatusLabel(viewing.payment_status)}</span></div>
-              <div className="flex justify-between items-center"><span className="text-muted-foreground">Status</span><StatusBadge status={computeCollectionStatus(viewing)} /></div>
+              <div className="flex justify-between items-center"><span className="text-muted-foreground">Status</span><StatusBadge status={simpleCollectionStatus(viewing)} /></div>
               {viewing.remarks && <div><div className="text-muted-foreground">Remarks</div><div>{viewing.remarks}</div></div>}
             </div>
           )}

@@ -18,7 +18,7 @@ import { exportFarmerExcel, exportFarmerPdf, exportFarmerJpeg, farmerExportTotal
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  StatusBadge, computeCollectionStatus, DISPATCH_TYPE_LABELS, DISPATCH_STATUS_LABELS,
+  StatusBadge, DISPATCH_TYPE_LABELS, DISPATCH_STATUS_LABELS,
   COLLECTION_STATUS_LABELS, dispatchStateOf, dispatchDatesLabel,
   type DispatchType, type CollectionStatus,
 } from "@/lib/order-status";
@@ -76,6 +76,18 @@ type Row = {
 };
 
 const CHUNK = 1000;
+
+// UI-only collection status: show only the three physical-processing stages.
+const simpleCollectionStatus = (r: any): "in_process" | "process_completed" | "dispatched" => {
+  if (dispatchStateOf(r) === "dispatched" || r?.dispatch_status === "dispatched") return "dispatched";
+  const completed = Boolean(
+    r?.drying_date &&
+    r?.polishing_date &&
+    r?.dry_qty_kg != null &&
+    Number(r.dry_qty_kg) > 0
+  );
+  return completed ? "process_completed" : "in_process";
+};
 
 function HistoryPage() {
   const qc = useQueryClient();
@@ -178,7 +190,7 @@ function HistoryPage() {
       }
 
       if (statusFilter !== "all") {
-        rows = rows.filter((r) => computeCollectionStatus(r) === statusFilter);
+        rows = rows.filter((r) => simpleCollectionStatus(r) === statusFilter);
       }
       return { rows, total };
     },
@@ -437,7 +449,7 @@ function HistoryPage() {
         dispatched_kg: Number(r.dispatched_qty_kg ?? 0) > 0 ? Number(Number(r.dispatched_qty_kg).toFixed(2)) : null,
         dispatch_dates: dispatchDatesLabel(r, " and "),
         amount: Number(r.gross_amount ?? 0),
-        status: COLLECTION_STATUS_LABELS[computeCollectionStatus(r) as CollectionStatus],
+        status: COLLECTION_STATUS_LABELS[simpleCollectionStatus(r) as CollectionStatus],
       })),
     });
     if (singleParty) openWhatsApp(selectedRows[0].farmer!.mobile!, message);
@@ -465,7 +477,7 @@ function HistoryPage() {
       "Remarks",
     ];
     const lines = data.rows.map((r) => {
-      const status = computeCollectionStatus(r);
+      const status = simpleCollectionStatus(r);
       const rawQty = Number(r.raw_qty_kg ?? 0);
       const rate = Number(r.rate ?? 0);
       const baseAmount = rawQty * rate;
@@ -715,11 +727,7 @@ function HistoryPage() {
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
                 <SelectItem value="in_process">In Process</SelectItem>
-                <SelectItem value="drying">Drying</SelectItem>
-                <SelectItem value="polishing">Polishing</SelectItem>
-                <SelectItem value="ready_for_dispatch">Ready for Dispatch</SelectItem>
                 <SelectItem value="process_completed">Process Completed</SelectItem>
-                <SelectItem value="partially_dispatched">Partially Collected</SelectItem>
                 <SelectItem value="dispatched">Dispatched</SelectItem>
               </SelectContent>
             </Select>
@@ -796,16 +804,16 @@ function HistoryPage() {
                 <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
               {data?.rows.map((r) => {
-                const status = computeCollectionStatus(r);
+                const status = simpleCollectionStatus(r);
+                const dispatchState = dispatchStateOf(r);
+                const dispatched = dispatchState === "dispatched";
                 const ready = Boolean(
                   r.drying_date &&
                   r.polishing_date &&
                   r.dry_qty_kg != null &&
                   Number(r.dry_qty_kg) > 0 &&
-                  status === "ready_for_dispatch"
+                  !dispatched
                 );
-                const dispatchState = dispatchStateOf(r);
-                const dispatched = dispatchState === "dispatched";
 
                 const rawQty = Number(r.raw_qty_kg ?? 0);
                 const storedTransportationFee = Number(r.transportation_amount ?? 0);
@@ -877,13 +885,7 @@ function HistoryPage() {
                     <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.drying_date ? fmtDate(r.drying_date) : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-xs">{r.polishing_date ? fmtDate(r.polishing_date) : "—"}</td>
-                    <td className="px-3 py-3"><StatusBadge status={
-                        dispatchState === "partially_dispatched"
-                          ? "partially_dispatched"
-                          : godownPurchaseIds?.has(r.id) && remainingOf(r) > 0
-                          ? "in_godown"
-                          : status === "in_process" && r.dry_qty_kg != null ? "process_completed" : status
-                      } /></td>
+                    <td className="px-3 py-3"><StatusBadge status={status} /></td>
                     <td className="px-3 py-3">
                       <div className={`text-xs font-semibold ${paymentStatusTone(r.payment_status)}`}>
                         {paymentStatusLabel(r.payment_status)}
