@@ -448,7 +448,7 @@ function HistoryPage() {
         remaining_kg: r.dry_qty_kg != null ? Number(remainingOf(r).toFixed(2)) : null,
         dispatched_kg: Number(r.dispatched_qty_kg ?? 0) > 0 ? Number(Number(r.dispatched_qty_kg).toFixed(2)) : null,
         dispatch_dates: dispatchDatesLabel(r, " and "),
-        amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
+        amount: Number(r.gross_amount ?? 0),
         status: COLLECTION_STATUS_LABELS[simpleCollectionStatus(r) as CollectionStatus],
       })),
     });
@@ -818,28 +818,29 @@ function HistoryPage() {
                       ))}
                     </td>
                     <td className="px-3 py-3 text-right">
-                      {canWrite && !dispatched && (
-                        <Button
-                          size="sm"
-                          variant="default"
-                          className="rounded-xl"
-                          onClick={() => {
-                            if (!ready) {
-                              toast.error("Dispatch is available only after drying and polishing are completed and dry quantity is recorded.");
-                              return;
+                      <div className="flex justify-end gap-1">
+                        {canWrite && !dispatched && (
+                          <Button
+                            size="sm"
+                            variant={ready ? "default" : "outline"}
+                            className={cn("rounded-xl", ready && "bg-emerald-600 hover:bg-emerald-700 text-white border-transparent")}
+                            onClick={() => {
+                              if (!ready) {
+                                toast.error("Dispatch is available only after drying and polishing are completed and dry quantity is recorded.");
+                                return;
+                              }
+                              openDispatch(r);
+                            }}
+                            title={
+                              ready
+                                ? "Dispatch this order"
+                                : "Dispatch is available only after drying and polishing are completed and dry quantity is entered"
                             }
-                            openDispatch(r);
-                          }}
-                          disabled={!ready}
-                          title={
-                            ready
-                              ? "Dispatch this order"
-                              : "Dispatch is available only after drying and polishing are completed and dry quantity is entered"
-                          }
-                        >
-                          <Truck className="size-3.5 mr-1" />Dispatch
-                        </Button>
-                      )}
+                          >
+                            <Truck className={cn("size-3.5 mr-1", !ready && "text-blue-500")} />Dispatch
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
