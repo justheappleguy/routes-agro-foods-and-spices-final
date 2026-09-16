@@ -978,6 +978,20 @@ function PaymentsPage() {
     return list;
   }, [scopedDisplayReceivables, sourceFilter, statusFilter, q, sortBy, period]);
 
+  // Keep the expensive unmatched-ledger scan farmer-scoped. The previous
+  // implementation scanned the entire payments ledger every time a farmer was
+  // selected, which could make the breakdown/pending totals appear frozen for
+  // a long time on larger datasets.
+  const scopedLedgerRows = useMemo(() => {
+    if (farmerFilter === "all" || !selectedFarmer) return ledgerRows;
+    const farmerId = selectedFarmer.id;
+    const farmerName = selectedFarmer.name.trim().toLowerCase();
+    return ledgerRows.filter((row) =>
+      row.farmer_id === farmerId ||
+      (row.party_name ?? "").trim().toLowerCase() === farmerName,
+    );
+  }, [ledgerRows, farmerFilter, selectedFarmer]);
+
   const ledgerOnlyPaid = useMemo(() => {
     const reflectedKeys = new Set<string>();
     for (const r of scopedReceivables) {
@@ -986,7 +1000,7 @@ function PaymentsPage() {
       reflectedKeys.add([r.farmer_id ?? "", r.farm_id ?? "", reference].join("|"));
     }
     let total = 0;
-    for (const row of ledgerRows) {
+    for (const row of scopedLedgerRows) {
       if (row.direction !== "out") continue;
       const amount = Math.max(0, Number(row.amount ?? 0));
       if (!amount) continue;
@@ -998,7 +1012,7 @@ function PaymentsPage() {
       total += amount;
     }
     return total;
-  }, [ledgerRows, scopedReceivables]);
+  }, [scopedLedgerRows, scopedReceivables]);
 
   const totals = useMemo(() => {
     const receivableTotal = filtered.reduce((s, r) => s + r.total, 0);
@@ -1042,9 +1056,16 @@ function PaymentsPage() {
     if (farmerFilter === "all" || !selectedFarmer) return null;
     const out = scopedPayments.filter((p) => p.direction === "out");
     const dates = out.map((p) => p.payment_date).sort();
-    const hasExplicitFarms = (farmsByFarmer.get(selectedFarmer.id) ?? []).length > 0;
+    const explicitFarms = farmsByFarmer.get(selectedFarmer.id) ?? [];
+    const hasExplicitFarms = explicitFarms.length > 0;
+    const farmOpeningTotal = explicitFarms.reduce((sum, farm) => {
+      const original = farm.opening_balance_original != null
+        ? Number(farm.opening_balance_original)
+        : Number(farm.opening_balance ?? 0);
+      return sum + original;
+    }, 0);
     const originalPrevious = hasExplicitFarms
-      ? 0
+      ? farmOpeningTotal
       : selectedFarmer.previous_balance_original != null
         ? Number(selectedFarmer.previous_balance_original)
         : (() => {
@@ -1509,14 +1530,20 @@ function PaymentsPage() {
   );
 
   const exportCsv = () => {
-    const rows = filtered;
-    if (!rows.length && !ledgerRows.length) { toast.error("Nothing to export"); return; }
+    const openingRows = selectedFarmer
+      ? scopedDisplayReceivables.filter((r) => r.source === "previous_balance")
+      : [];
+    const rows = selectedFarmer
+      ? [...openingRows, ...filtered.filter((r) => r.source !== "previous_balance")]
+      : filtered;
+    const reportLedgerRows = selectedFarmer ? scopedLedgerRows : ledgerRows;
+    if (!rows.length && !reportLedgerRows.length) { toast.error("Nothing to export"); return; }
     const recHeader = ["Section","Source","Date","Party","Farm","Receipt","Total","Paid","Pending","Status"];
     const recLines = rows.map((r) => [
       "Receivable", SOURCE_LABEL[r.source] ?? r.source, r.date, r.party, r.farm ?? "", r.reference ?? "", r.total, r.paid, r.pending, r.status,
     ]);
     const ledHeader = ["Section","Date","Kind","Direction","Party","Method","Reference","Amount","Notes"];
-    const ledLines = ledgerRows.map((r) => [
+    const ledLines = reportLedgerRows.map((r) => [
       "Ledger", r.payment_date, r.kind, r.direction, r.farmer?.name ?? r.party_name ?? "",
       r.method ?? "", r.reference_no ?? "", r.amount, r.notes ?? "",
     ]);
@@ -1535,7 +1562,15 @@ function PaymentsPage() {
 
   const buildStatement = () => {
     if (!selectedFarmer) return null;
-    const rows: StatementRow[] = filtered.map((r) => ({
+    // Previous balance is a carried-forward item and must appear in every
+    // farmer statement report, even when the user applies source/status/date
+    // filters to the transaction table.
+    const openingRows = scopedDisplayReceivables.filter((r) => r.source === "previous_balance");
+    const reportRows = [
+      ...openingRows,
+      ...filtered.filter((r) => r.source !== "previous_balance"),
+    ];
+    const rows: StatementRow[] = reportRows.map((r) => ({
       date: fmtDate(r.date),
       source: SOURCE_LABEL[r.source] ?? r.source,
       farm: r.farm ?? "—",
