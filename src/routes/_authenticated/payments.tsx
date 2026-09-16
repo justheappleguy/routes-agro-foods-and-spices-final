@@ -959,7 +959,9 @@ function PaymentsPage() {
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const list = displayReceivables.filter((r) => {
+    // Always start from the farmer-scoped universe. This keeps the table, CSV,
+    // and farmer PDF/JPEG/Excel statements limited to the selected farmer.
+    const list = scopedDisplayReceivables.filter((r) => {
       if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
       if (statusFilter !== "all" && r.source !== "previous_balance" && r.status !== statusFilter) return false;
       if (period && r.source !== "previous_balance" && !(r.date >= period.start && r.date <= period.end)) return false;
@@ -974,7 +976,7 @@ function PaymentsPage() {
       case "paid_desc": list.sort((a, b) => b.paid - a.paid); break;
     }
     return list;
-  }, [displayReceivables, sourceFilter, statusFilter, q, sortBy, period]);
+  }, [scopedDisplayReceivables, sourceFilter, statusFilter, q, sortBy, period]);
 
   const ledgerOnlyPaid = useMemo(() => {
     const reflectedKeys = new Set<string>();
