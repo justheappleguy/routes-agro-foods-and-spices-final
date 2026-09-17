@@ -17,7 +17,7 @@ import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   fetchWarehouseLots, lotCharge, lotStorageDays, holdDaysLeft, lotStatusLabel,
-  lotStatusTone, lotRemaining, fetchLotCollections, dispatchFromLot,
+  lotStatusTone, lotRemaining, dispatchFromLot,
   type WarehouseLot,
 } from "@/lib/godown";
 import { DISPATCH_TYPE_LABELS, StatusBadge, computeCollectionStatus } from "@/lib/order-status";
@@ -456,9 +456,29 @@ function LotTable({
 
 function LotDetailsDialog({ lot, onClose }: { lot: WarehouseLot | null; onClose: () => void }) {
   const { data: rows = [], isLoading } = useQuery({
-    queryKey: ["warehouse_lot_collections", lot?.id],
-    queryFn: () => fetchLotCollections(lot as WarehouseLot),
-    enabled: !!lot,
+    queryKey: ["warehouse_lot_collections", lot?.id, lot?.purchase_ids],
+    enabled: !!lot?.id,
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    queryFn: async () => {
+      const purchaseIds = Array.from(new Set((lot?.purchase_ids ?? []).filter(Boolean)));
+      if (!purchaseIds.length) return [];
+
+      // Fast path: one focused query against the purchase IDs already stored on the lot.
+      // The previous helper could perform extra work per collection; the modal only needs
+      // these fields, so keep the request small and single-round-trip.
+      const { data, error } = await db
+        .from("purchases")
+        .select(
+          "id,order_no,receipt_no,purchase_date,raw_qty_kg,dry_qty_kg,dispatched_qty_kg,dispatch_status,collection_status,drying_date,polishing_date",
+        )
+        .in("id", purchaseIds);
+
+      if (error) throw error;
+
+      const byId = new Map((data ?? []).map((row: any) => [row.id, row]));
+      return purchaseIds.map((id) => byId.get(id)).filter(Boolean) as any[];
+    },
   });
 
   return (

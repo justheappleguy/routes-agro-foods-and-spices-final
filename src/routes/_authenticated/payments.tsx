@@ -1,39 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/db";
 import { lotCharge, lotStorageDays, type WarehouseLot } from "@/lib/godown";
 import { useAuth } from "@/lib/auth-context";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Plus, Pencil, Trash2, Save, Wallet, ArrowDownCircle, ArrowUpCircle, IndianRupee, Download, MessageCircle } from "lucide-react";
+import { toast } from "sonner";
 import { inr, fmtDate, fmtDateTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
-import { Download, Truck, MessageCircle, FileSpreadsheet, FileText, Image as ImageIcon, Plus, Pencil, Trash2, Save, Wallet, ArrowDownCircle, ArrowUpCircle, IndianRupee } from "lucide-react";
-import { exportFarmerExcel, exportFarmerPdf, exportFarmerJpeg, farmerExportTotals, type FarmerExportRow } from "@/lib/farmer-export";
-import { toast } from "sonner";
-import { cn } from "@/lib/utils";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  StatusBadge, computeCollectionStatus, DISPATCH_TYPE_LABELS, DISPATCH_STATUS_LABELS,
-  COLLECTION_STATUS_LABELS, dispatchStateOf, dispatchDatesLabel,
-  type DispatchType, type CollectionStatus,
-} from "@/lib/order-status";
-import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, previousBalanceParts, type PaymentStatus } from "@/lib/payment-status";
-import { releaseLotsForPurchases, dispatchPurchaseQty } from "@/lib/godown";
+import { cn } from "@/lib/utils";
+import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useDailyRollover } from "@/hooks/use-daily-rollover";
 import { useActionAnimation } from "@/components/ui/action-animation";
@@ -42,281 +36,6 @@ import {
   exportStatementExcel, exportStatementPdf, exportStatementJpeg, type StatementRow,
 } from "@/lib/farmer-statement";
 
-
-/* -------------------------------------------------------------------------- */
-/* Farmer filter dropdown                                                      */
-/* -------------------------------------------------------------------------- */
-
-function FarmerFilterSelect({
-  value,
-  farmers,
-  onValueChange,
-}: {
-  value: string;
-  farmers: Farmer[];
-  onValueChange: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [menuRect, setMenuRect] = useState<{ top: number; left: number; width: number } | null>(null);
-  const [viewStart, setViewStart] = useState(0);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const rowHeight = 36;
-  const visibleCount = 6;
-  const options = useMemo(() => [{ id: "all", name: "All farmers" }, ...farmers], [farmers]);
-
-  const selectedIndex = Math.max(0, options.findIndex((o) => o.id === value));
-  const maxStart = Math.max(0, options.length - visibleCount);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const updatePosition = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-
-      const menuHeight = 8 + visibleCount * rowHeight + 8;
-      const roomBelow = window.innerHeight - rect.bottom - 8;
-      const roomAbove = rect.top - 8;
-      const top = roomBelow >= menuHeight || roomBelow >= roomAbove
-        ? rect.bottom + 4
-        : Math.max(8, rect.top - menuHeight - 4);
-
-      setMenuRect({
-        top,
-        left: rect.left,
-        width: rect.width,
-      });
-    };
-
-    const initialStart = Math.max(0, Math.min(selectedIndex, maxStart));
-    setViewStart(initialStart);
-    updatePosition();
-
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-    };
-  }, [open, selectedIndex, maxStart]);
-
-  const selected = value === "all"
-    ? null
-    : farmers.find((f) => f.id === value) ?? null;
-
-  const canMoveUp = viewStart > 0;
-  const canMoveDown = viewStart < maxStart;
-
-  const setStartAndScroll = (nextStart: number) => {
-    const clamped = Math.max(0, Math.min(maxStart, nextStart));
-    setViewStart(clamped);
-    requestAnimationFrame(() => {
-      if (listRef.current) {
-        listRef.current.scrollTop = clamped * rowHeight;
-      }
-    });
-  };
-
-  const move = (direction: -1 | 1) => {
-    setStartAndScroll(viewStart + direction);
-  };
-
-  const handleListScroll = () => {
-    const el = listRef.current;
-    if (!el) return;
-    const nextStart = Math.max(0, Math.min(maxStart, Math.round(el.scrollTop / rowHeight)));
-    setViewStart(nextStart);
-  };
-
-  const menu = open && menuRect ? (
-    <div
-      className="fixed z-[99999] overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-2xl"
-      style={{ top: menuRect.top, left: menuRect.left, width: menuRect.width }}
-      onMouseDown={(e) => e.stopPropagation()}
-    >
-      <button
-        type="button"
-        className="flex h-8 w-full items-center justify-center border-b bg-muted/30 text-muted-foreground hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-30"
-        onClick={() => move(-1)}
-        disabled={!canMoveUp}
-        aria-label="Move farmer list up one"
-      >
-        ↑
-      </button>
-
-      <div
-        ref={listRef}
-        className="max-h-[216px] overflow-y-auto overscroll-contain p-1"
-        onScroll={handleListScroll}
-      >
-        {options.map((option) => (
-          <button
-            type="button"
-            key={option.id}
-            className={cn(
-              "flex h-9 w-full items-center rounded-sm px-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground",
-              value === option.id && "bg-accent",
-            )}
-            onClick={() => {
-              onValueChange(option.id);
-              setOpen(false);
-            }}
-          >
-            <span className="truncate">{option.name}</span>
-          </button>
-        ))}
-      </div>
-
-      <button
-        type="button"
-        className="flex h-8 w-full items-center justify-center border-t bg-muted/30 text-muted-foreground hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-30"
-        onClick={() => move(1)}
-        disabled={!canMoveDown}
-        aria-label="Move farmer list down one"
-      >
-        ↓
-      </button>
-    </div>
-  ) : null;
-
-  return (
-    <div className="relative">
-      <button
-        ref={triggerRef}
-        type="button"
-        className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background/80 px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-      >
-        <span className="truncate">{selected?.name ?? "All farmers"}</span>
-        <span className="ml-2 text-muted-foreground">⌄</span>
-      </button>
-
-      {typeof document !== "undefined" ? createPortal(menu, document.body) : null}
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Shared advance-payment logic (kept in this single Payments TSX file)       */
-/* -------------------------------------------------------------------------- */
-
-type PaymentStatusValue = "pending" | "partial" | "paid";
-
-export type PaymentAllocation = {
-  advanceUsed: number;
-  cashApplied: number;
-  overpayment: number;
-  totalApplied: number;
-  newPaid: number;
-  newPending: number;
-  status: PaymentStatusValue;
-};
-
-const roundMoney = (value: number): number =>
-  Math.round((Number(value) || 0) * 100) / 100;
-
-const availableAdvanceFromBalance = (balance: number | null | undefined): number =>
-  Math.max(0, roundMoney(-(Number(balance ?? 0))));
-
-const balanceAfterAdvanceUse = (
-  balance: number | null | undefined,
-  amount: number,
-): number => {
-  const currentBalance = Number(balance ?? 0);
-  const credit = availableAdvanceFromBalance(currentBalance);
-  const used = Math.min(credit, Math.max(0, Number(amount) || 0));
-  const remaining = credit - used;
-  return remaining > 0.005 ? -roundMoney(remaining) : 0;
-};
-
-const balanceAfterNewAdvance = (
-  balance: number | null | undefined,
-  overpayment: number,
-): number => {
-  const currentBalance = Number(balance ?? 0);
-  const existingCredit = availableAdvanceFromBalance(currentBalance);
-  const addedCredit = Math.max(0, Number(overpayment) || 0);
-  const totalCredit = existingCredit + addedCredit;
-  return totalCredit > 0.005 ? -roundMoney(totalCredit) : 0;
-};
-
-const allocatePayment = ({
-  total,
-  paid,
-  enteredAmount,
-  availableAdvance,
-  useAdvance = true,
-}: {
-  total: number;
-  paid: number;
-  enteredAmount: number;
-  availableAdvance: number;
-  useAdvance?: boolean;
-}): PaymentAllocation => {
-  const billTotal = Math.max(0, Number(total) || 0);
-  const alreadyPaid = Math.min(
-    billTotal,
-    Math.max(0, Number(paid) || 0),
-  );
-  const entered = Math.max(0, Number(enteredAmount) || 0);
-  const pendingBefore = Math.max(0, billTotal - alreadyPaid);
-
-  const advanceUsed = useAdvance
-    ? Math.min(
-        Math.max(0, Number(availableAdvance) || 0),
-        pendingBefore,
-      )
-    : 0;
-
-  const cashDueAfterAdvance = Math.max(
-    0,
-    pendingBefore - advanceUsed,
-  );
-
-  const cashApplied = Math.min(entered, cashDueAfterAdvance);
-  const overpayment = Math.max(
-    0,
-    entered - cashApplied,
-  );
-
-  const totalApplied = Math.min(
-    pendingBefore,
-    advanceUsed + cashApplied,
-  );
-
-  const newPaid = Math.min(
-    billTotal,
-    alreadyPaid + totalApplied,
-  );
-
-  const newPending = Math.max(
-    0,
-    billTotal - newPaid,
-  );
-
-  const status: PaymentStatusValue =
-    newPending <= 0.005
-      ? "paid"
-      : newPaid > 0
-        ? "partial"
-        : "pending";
-
-  return {
-    advanceUsed: roundMoney(advanceUsed),
-    cashApplied: roundMoney(cashApplied),
-    overpayment: roundMoney(overpayment),
-    totalApplied: roundMoney(totalApplied),
-    newPaid: roundMoney(newPaid),
-    newPending: roundMoney(newPending),
-    status,
-  };
-};
-
-/* -------------------------------------------------------------------------- */
-/* Payments route                                                             */
-/* -------------------------------------------------------------------------- */
 
 export const Route = createFileRoute("/_authenticated/payments")({
   component: PaymentsPage,
@@ -351,6 +70,8 @@ type Receivable = {
   weight?: number;
   raw_qty_kg?: number | null;
   dry_qty_kg?: number | null;
+  advanceAdjusted?: number;
+
 };
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -378,8 +99,6 @@ type PaymentRow = {
   notes: string | null;
   updated_at: string | null;
   farmer: { name: string } | null;
-  farm?: { name: string } | null;
-  farm_id?: string | null;
 };
 
 const PAYMENTS_LEDGER_DRAFT_KEY = "routes-payments-ledger-draft-v1";
@@ -397,22 +116,6 @@ const emptyLedger = {
   reference_no: "",
   notes: "",
 };
-
-// Safe chunking using exact count to prevent early loop terminates or 416 range errors
-const CHUNK_SIZE = 1000;
-async function fetchAllChunked<T = any>(buildQuery: () => any): Promise<T[]> {
-  const all: T[] = [];
-  let total = 0;
-  for (let offset = 0; ; offset += CHUNK_SIZE) {
-    const { data, error, count } = await buildQuery().range(offset, offset + CHUNK_SIZE - 1);
-    if (error) throw error;
-    const batch = (data ?? []) as T[];
-    all.push(...batch);
-    total = count ?? all.length;
-    if (batch.length < CHUNK_SIZE || all.length >= total) break;
-  }
-  return all;
-}
 
 function PaymentsPage() {
   const qc = useQueryClient();
@@ -447,8 +150,13 @@ function PaymentsPage() {
   const writeLocalDraft = (key: string, value: unknown) => {
     if (typeof window === "undefined") return;
     try {
-      window.localStorage.setItem(key, JSON.stringify({ value, savedAt: Date.now() }));
-    } catch { }
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({ value, savedAt: Date.now() }),
+      );
+    } catch {
+      // Ignore storage failures; the payment page remains usable.
+    }
   };
 
   const readLocalDraft = <T,>(key: string): T | null => {
@@ -474,6 +182,7 @@ function PaymentsPage() {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
+  // Persist all payment-entry dialogs while they are open.
   useEffect(() => {
     if (ledgerOpen) writeLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY, ledgerForm);
   }, [ledgerOpen, ledgerForm]);
@@ -481,14 +190,23 @@ function PaymentsPage() {
   useEffect(() => {
     if (!payOpen || !payTarget) return;
     writeLocalDraft(PAYMENTS_PAY_DRAFT_KEY, {
-      targetKey: rowKey(payTarget), payAmount, payMethod, payRef, payNotes, payDate,
+      targetKey: rowKey(payTarget),
+      payAmount,
+      payMethod,
+      payRef,
+      payNotes,
+      payDate,
     });
   }, [payOpen, payTarget, payAmount, payMethod, payRef, payNotes, payDate]);
 
   useEffect(() => {
     if (!bulkOpen) return;
     writeLocalDraft(PAYMENTS_BULK_DRAFT_KEY, {
-      selected: Array.from(selected), bulkMethod, bulkRef, bulkNotes, bulkDate,
+      selected: Array.from(selected),
+      bulkMethod,
+      bulkRef,
+      bulkNotes,
+      bulkDate,
     });
   }, [bulkOpen, selected, bulkMethod, bulkRef, bulkNotes, bulkDate]);
 
@@ -499,6 +217,7 @@ function PaymentsPage() {
     return next;
   });
 
+  // Live updates: any change in the source tables refreshes every derived figure.
   useRealtimeInvalidate(
     ["purchases", "payments", "sorting", "warehousing", "warehouse_lots", "sack_returns", "sack_payments"],
     [["receivables"], ["payments"], ["farmers"], ["dashboard"]],
@@ -510,7 +229,7 @@ function PaymentsPage() {
     queryKey: ["farmers", "min"],
     queryFn: async () => {
       const { data, error } = await (supabase.from("farmers") as any)
-        .select("*")
+        .select("id,name,mobile,whatsapp,previous_balance,previous_balance_paid,previous_balance_date,previous_balance_note,previous_balance_original")
         .order("name");
       if (error) throw error;
       return (data ?? []) as Farmer[];
@@ -518,17 +237,22 @@ function PaymentsPage() {
   });
 
   type FarmBalanceRow = {
-    id: string; farmer_id: string; name: string; opening_balance: number | null; opening_balance_original?: number | null;
-    opening_balance_paid: number | null; opening_balance_date: string | null; opening_balance_note: string | null;
+    id: string;
+    farmer_id: string;
+    name: string;
+    location?: string | null;
+    opening_balance: number | null;
+    opening_balance_original?: number | null;
+    opening_balance_paid: number | null;
+    opening_balance_date?: string | null;
+    opening_balance_note?: string | null;
   };
 
   const { data: farmBalances = [] } = useQuery({
     queryKey: ["farms", "opening-balances"],
     queryFn: async () => {
       const { data, error } = await (supabase.from("farms") as any)
-        .select(
-          "id,farmer_id,name,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note",
-        )
+        .select("id,farmer_id,name,location,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note")
         .order("name");
       if (error) throw error;
       return (data ?? []) as FarmBalanceRow[];
@@ -545,19 +269,30 @@ function PaymentsPage() {
     return map;
   }, [farmBalances]);
 
+  // Opening-balance payments are kept in the payments ledger.
+  // Read outgoing payments and identify Opening Balance entries in JS so the
+  // Receivables row remains reliable even when the reference text varies.
   const { data: openingPayments = [] } = useQuery({
     queryKey: ["payments", "opening-balance"],
     queryFn: async () => {
-      const data = await fetchAllChunked<any>(() =>
-        (supabase.from("payments") as any)
-          .select("farmer_id,farm_id,amount,reference_no,notes,direction,payment_date", { count: "exact" })
-          .eq("direction", "out")
-      );
+      const { data, error } = await (supabase.from("payments") as any)
+        .select("farmer_id,farm_id,amount,reference_no,notes,direction,payment_date")
+        .eq("direction", "out")
+        .limit(5000);
+      if (error) throw error;
 
-      return data.filter((row: any) => {
-        const reference = String(row?.reference_no ?? "").trim().toLowerCase();
-        const notes = String(row?.notes ?? "").trim().toLowerCase();
-        return (reference === "opening balance" || notes.includes("opening balance"));
+      return ((data ?? []) as Array<{
+        farmer_id: string | null;
+        farm_id: string | null;
+        amount: number | null;
+        reference_no: string | null;
+        notes: string | null;
+        direction: string | null;
+        payment_date: string | null;
+      }>).filter((row) => {
+        const reference = String(row.reference_no ?? "").trim().toLowerCase();
+        const notes = String(row.notes ?? "").toLowerCase();
+        return reference === "opening balance" || notes.includes("opening balance");
       });
     },
   });
@@ -585,44 +320,80 @@ function PaymentsPage() {
   }, [openingPayments]);
 
   const { data: receivables = [], isLoading: recLoading } = useQuery({
-    queryKey: ["receivables", openingPayments, farmers],
+    queryKey: ["receivables", openingPayments, farmers, farmBalances],
     queryFn: async () => {
-      const [purData, sorData, whData] = await Promise.all([
-        fetchAllChunked(() =>
-          supabase
-            .from("purchases")
-            .select("id,purchase_date,order_no,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,farm_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,farm:farms(name),farmer:farmers(name)", { count: "exact" })
-            .order("purchase_date", { ascending: false })
-            .order("created_at", { ascending: false })
-        ),
-        fetchAllChunked(() =>
-          supabase
-            .from("sorting")
-            .select("id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes", { count: "exact" })
-            .order("sort_date", { ascending: false })
-        ),
-        fetchAllChunked(() =>
-          supabase
-            .from("warehousing")
-            .select("id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status", { count: "exact" })
-            .order("entry_date", { ascending: false })
-        ),
+      const [pur, sor, wh] = await Promise.all([
+        (supabase.from("purchases") as any)
+          .select("id,purchase_date,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,advance_adjusted_amount,farm:farms(name),farmer:farmers(name)")
+          .order("purchase_date", { ascending: false }).limit(2000),
+        supabase.from("sorting")
+          .select("id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes")
+          .order("sort_date", { ascending: false }).limit(2000),
+        supabase.from("warehousing")
+          .select("id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status")
+          .order("entry_date", { ascending: false }).limit(2000),
       ]);
-
-      const purchases: Receivable[] = purData.map((r: any) => ({
+      if (pur.error) throw pur.error;
+      if (sor.error) throw sor.error;
+      if (wh.error) throw wh.error;
+      const purchases: Receivable[] = (pur.data ?? []).map((r: any) => ({
         source: "collection" as const,
-        id: r.id, date: r.purchase_date, party: r.farmer?.name ?? "—",
-        farm: r.farm_name_snapshot ?? r.farm?.name ?? null, farm_id: r.farm_id ?? null,
-        farmer_id: r.farmer_id ?? null, total: Number(r.gross_amount ?? 0),
+        id: r.id,
+        date: r.purchase_date,
+        party: r.farmer?.name ?? "—",
+        farm: r.farm_name_snapshot ?? r.farm?.name ?? null,
+        farm_id: r.farm_id ?? null,
+        farmer_id: r.farmer_id ?? null,
+        total: Number(r.gross_amount ?? 0),
         paid: Number(r.amount_paid ?? 0),
         pending: Number(r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0))),
-        status: (r.payment_status ?? "pending") as PaymentStatus, reference: r.order_no ?? r.receipt_no ?? null,
-        weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0), raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
+        status: (r.payment_status ?? "pending") as PaymentStatus,
+        reference: r.receipt_no ?? null,
+        weight: Number(r.raw_qty_kg ?? r.net_weight ?? 0),
+        raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
         dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
-      }));
+        advanceAdjusted: Math.max(0, Math.min(Number(r.amount_paid ?? 0), Number(r.advance_adjusted_amount ?? 0))),
 
+      }));
+      /*
+       * Opening / previous balance is stored on the farmer record.
+       *
+       * IMPORTANT:
+       * Keep a positive opening balance as a real receivable row so it
+       * appears in the Receivables table and participates in totals.
+       *
+       * A negative previous_balance is a farmer credit/advance. It is not
+       * a receivable row, but we keep the credit on the row for future use.
+       */
+      /*
+       * Opening / previous balance is stored on the farmer record.
+       *
+       * Positive previous_balance:
+       *   current opening balance still due.
+       *
+       * Negative previous_balance:
+       *   farmer credit / advance.
+       *
+       * When an opening balance has been overpaid, the original opening
+       * total can be reconstructed from the Opening Balance payments:
+       *
+       *   original total = opening payments - current credit
+       *
+       * Example:
+       *   opening amount = ₹710
+       *   paid = ₹730
+       *   previous_balance = -₹20
+       *
+       *   Receivable row = Total ₹710 | Paid ₹730 | Pending -₹20
+       */
       const previousBalances: Receivable[] = [];
 
+      /*
+       * Opening balances are represented at the same level as the source of truth:
+       * farmers without explicit farms use farmers.previous_balance; farmers with
+       * explicit farms use each farms.opening_balance. This keeps multi-farm opening
+       * amounts (including Graamya) in Payments without double counting the farmer row.
+       */
       for (const f of farmers ?? []) {
         const explicitFarms = farmsByFarmer.get(f.id) ?? [];
 
@@ -630,101 +401,153 @@ function PaymentsPage() {
           for (const farm of explicitFarms) {
             const rawBalance = Number(farm.opening_balance ?? 0);
             const ledgerPaid = Math.max(0, Number(openingPaidByFarm.get(farm.id) ?? 0));
-            const originalBalance = farm.opening_balance_original != null
-              ? Number(farm.opening_balance_original)
-              : rawBalance < 0 && ledgerPaid > 0
-                ? Math.max(0, ledgerPaid - Math.abs(rawBalance))
+            const originalBalance =
+              farm.opening_balance_original != null
+                ? Number(farm.opening_balance_original)
                 : rawBalance;
-            const creditAvailable = originalBalance - ledgerPaid < 0
-              ? Math.abs(originalBalance - ledgerPaid)
-              : 0;
+            const creditAvailable = Math.max(0, -(originalBalance - ledgerPaid));
             const recordedPaid = Math.max(0, Number(farm.opening_balance_paid ?? 0));
-
             const total = Math.max(0, originalBalance);
-            const paid = ledgerPaid > 0 ? Math.min(ledgerPaid, total) : Math.min(recordedPaid, total);
-            const pending = creditAvailable > 0 ? -creditAvailable : Math.max(0, total - paid);
+            const paid = ledgerPaid > 0
+              ? Math.min(ledgerPaid, total)
+              : Math.min(recordedPaid, total);
+            const pending = creditAvailable > 0
+              ? -creditAvailable
+              : Math.max(0, total - paid);
 
             if (total === 0 && paid === 0 && creditAvailable === 0) continue;
 
             previousBalances.push({
-              source: "previous_balance", id: `opening-farm-${farm.id}`, date: "1900-01-01",
-              party: f.name, farm: farm.name, farm_id: farm.id, farmer_id: f.id, total, paid, pending, creditAvailable,
-              status: (pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
-              reference: "Opening Balance", weight: 0,
+              source: "previous_balance" as const,
+              id: `opening-farm-${farm.id}`,
+              date: farm.opening_balance_date ?? "1900-01-01",
+              party: f.name,
+              farm: farm.name,
+              farm_id: farm.id,
+              farmer_id: f.id,
+              total,
+              paid,
+              pending,
+              creditAvailable,
+              status: (
+                pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending"
+              ) as PaymentStatus,
+              reference: "Opening Balance",
+              weight: 0,
             });
           }
         } else {
           const rawBalance = Number(f.previous_balance ?? 0);
           const ledgerPaid = Math.max(0, Number(openingPaidByFarmer.get(f.id) ?? 0));
-          const originalBalance = f.previous_balance_original != null
-            ? Number(f.previous_balance_original)
-            : rawBalance < 0 && ledgerPaid > 0
-              ? Math.max(0, ledgerPaid - Math.abs(rawBalance))
-              : rawBalance;
-          const creditAvailable = originalBalance - ledgerPaid < 0
-            ? Math.abs(originalBalance - ledgerPaid)
-            : 0;
+          const originalBalance =
+            f.previous_balance_original != null
+              ? Number(f.previous_balance_original)
+              : rawBalance < 0 && ledgerPaid > 0
+                ? Math.max(0, ledgerPaid - Math.abs(rawBalance))
+                : rawBalance;
+          const creditAvailable = Math.max(0, -(originalBalance - ledgerPaid));
           const recordedPaid = Math.max(0, Number(f.previous_balance_paid ?? 0));
-
           const total = Math.max(0, originalBalance);
-          const paid = ledgerPaid > 0 ? Math.min(ledgerPaid, total) : Math.min(recordedPaid, total);
-          const pending = creditAvailable > 0 ? -creditAvailable : Math.max(0, total - paid);
+          const paid = ledgerPaid > 0
+            ? Math.min(ledgerPaid, total)
+            : Math.min(recordedPaid, total);
+          const pending = creditAvailable > 0
+            ? -creditAvailable
+            : Math.max(0, total - paid);
 
           if (total === 0 && paid === 0 && creditAvailable === 0) continue;
 
           previousBalances.push({
-            source: "previous_balance", id: `opening-${f.id}`, date: "1900-01-01",
-            party: f.name, farm: null, farm_id: null, farmer_id: f.id, total, paid, pending, creditAvailable,
-            status: (pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
-            reference: "Opening Balance", weight: 0,
+            source: "previous_balance" as const,
+            id: `opening-${f.id}`,
+            date: f.previous_balance_date ?? "1900-01-01",
+            party: f.name,
+            farm: null,
+            farm_id: null,
+            farmer_id: f.id,
+            total,
+            paid,
+            pending,
+            creditAvailable,
+            status: (
+              pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending"
+            ) as PaymentStatus,
+            reference: "Opening Balance",
+            weight: 0,
           });
         }
       }
 
-      const sortings: Receivable[] = sorData.map((r: any) => ({
+      const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
         source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
-        id: r.id, date: r.sort_date, party: r.customer_name, farmer_id: null, total: Number(r.amount ?? 0),
+        id: r.id,
+        date: r.sort_date,
+        party: r.customer_name,
+        farmer_id: null,
+        total: Number(r.amount ?? 0),
         paid: Number(r.amount_paid ?? 0),
         pending: Number(r.pending_amount ?? Math.max(0, Number(r.amount ?? 0) - Number(r.amount_paid ?? 0))),
-        status: (r.payment_status ?? "pending") as PaymentStatus, reference: r.receipt_no ?? null, weight: 0,
+        status: (r.payment_status ?? "pending") as PaymentStatus,
+        reference: r.receipt_no ?? null,
+        weight: 0,
       }));
-      const warehouses: Receivable[] = whData.map((r: any) => {
+      const warehouses: Receivable[] = (wh.data ?? []).map((r: any) => {
         const total = Number(r.total_amount ?? r.warehouse_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
         return {
-          source: "warehouse" as const, id: r.id, date: r.entry_date, party: r.farmer_name,
-          farmer_id: null, total, paid, pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
-          status: (r.payment_status ?? "pending") as PaymentStatus, reference: r.reference_no ?? null, weight: 0,
+          source: "warehouse" as const,
+          id: r.id,
+          date: r.entry_date,
+          party: r.farmer_name,
+          farmer_id: null,
+          total,
+          paid,
+          pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
+          status: (r.payment_status ?? "pending") as PaymentStatus,
+          reference: r.reference_no ?? null,
+          weight: 0,
         };
       });
-
-      const lotData = await fetchAllChunked(() =>
-        db.from("warehouse_lots")
-          .select("id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,status", { count: "exact" })
-          .in("status", ["approved", "released"])
-      );
-        
-      const godown: Receivable[] = lotData.map((r: any) => {
+      // Automatic warehouse records. Stock still in storage accrues a live
+      // daily charge, so it appears here from the approval date onward and the
+      // amount grows every day until the lot is released.
+      const lotRes = await db.from("warehouse_lots")
+        .select("id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,status")
+        .in("status", ["approved", "released"]);
+      const godown: Receivable[] = (lotRes.data ?? []).map((r: any) => {
         const lot = r as WarehouseLot;
         const live = lot.status !== "released";
-        const total = live ? Math.round(lotCharge(lot) * 100) / 100 : Number(r.final_charge ?? 0);
+        const total = live
+          ? Math.round(lotCharge(lot) * 100) / 100
+          : Number(r.final_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
         const days = live ? lotStorageDays(lot) : Number(r.storage_days_final ?? 0);
         return {
-          source: "godown" as const, id: r.id, date: (live ? r.approval_date : r.release_date) ?? r.last_collection_date,
-          party: r.farmer_name, farmer_id: r.farmer_id ?? null, total, paid, pending: Math.max(0, total - paid),
+          source: "godown" as const,
+          id: r.id,
+          date: (live ? r.approval_date : r.release_date) ?? r.last_collection_date,
+          party: r.farmer_name,
+          farmer_id: r.farmer_id ?? null,
+          total,
+          paid,
+          pending: Math.max(0, total - paid),
           status: (total > 0 && paid >= total ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
-          reference: live ? `In storage · ${days} day${days === 1 ? "" : "s"} @ ₹${Number(r.rate_per_kg_per_day ?? 0.1).toFixed(2)}/kg/day` : `Released · ${days} day${days === 1 ? "" : "s"}`,
+          reference: live
+            ? `In storage · ${days} day${days === 1 ? "" : "s"} @ ₹${Number(r.rate_per_kg_per_day ?? 0.1).toFixed(2)}/kg/day`
+            : `Released · ${days} day${days === 1 ? "" : "s"}`,
           weight: Number(r.total_weight ?? 0),
         };
       }).filter((r: Receivable) => r.total > 0);
 
+      // Sack charges (₹40 per Routes sack used in Drying & Polishing).
+      // Sacks the farmer returns are deducted before billing.
       const [sackUse, sackRet, sackPay] = await Promise.all([
-        fetchAllChunked(() => db.from("purchases").select("farmer_id,purchase_date,drying_date,total_sacks_used,dry_sacks_count,farm_name_snapshot,farmer:farmers(name)", { count: "exact" })),
-        fetchAllChunked(() => db.from("sack_returns").select("farmer_id,return_date,sacks_returned", { count: "exact" })),
-        fetchAllChunked(() => db.from("sack_payments").select("farmer_id,payment_date,sacks_paid,amount", { count: "exact" })),
+        db.from("purchases")
+          .select("farmer_id,purchase_date,drying_date,total_sacks_used,dry_sacks_count,farm_name_snapshot,farmer:farmers(name)")
+          .limit(2000),
+        db.from("sack_returns").select("farmer_id,return_date,sacks_returned").limit(2000),
+        db.from("sack_payments").select("farmer_id,payment_date,sacks_paid,amount").limit(2000),
       ]);
-      
       const sackMap = new Map<string, {
         name: string; farm: string | null; used: number; returned: number; paid: number; date: string;
       }>();
@@ -733,7 +556,7 @@ function PaymentsPage() {
         if (!row) { row = { name, farm: null, used: 0, returned: 0, paid: 0, date: "" }; sackMap.set(id, row); }
         return row;
       };
-      for (const r of sackUse) {
+      for (const r of (sackUse.data ?? []) as any[]) {
         if (!r.farmer_id) continue;
         const used = Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0);
         if (used <= 0) continue;
@@ -743,16 +566,17 @@ function PaymentsPage() {
         const d = r.drying_date ?? r.purchase_date ?? "";
         if (d > row.date) row.date = d;
       }
-      for (const r of sackRet) {
+      for (const r of (sackRet.data ?? []) as any[]) {
         if (!r.farmer_id) continue;
         ensureSack(r.farmer_id, "—").returned += Number(r.sacks_returned ?? 0);
       }
-      for (const r of sackPay) {
+      for (const r of (sackPay.data ?? []) as any[]) {
         if (!r.farmer_id) continue;
         ensureSack(r.farmer_id, "—").paid += Number(r.amount ?? Number(r.sacks_paid ?? 0) * SACK_RATE);
       }
       const sacks: Receivable[] = [];
       for (const [farmer_id, s] of sackMap.entries()) {
+        // Sacks the farmer still holds are billed; anything returned is not.
         const billableSacks = Math.max(0, s.used - s.returned);
         const total = billableSacks * SACK_RATE;
         const paid = Math.min(s.paid, total);
@@ -761,32 +585,61 @@ function PaymentsPage() {
 
         if (total > 0) {
           sacks.push({
-            source: "sack" as const, id: farmer_id, date, party: s.name, farm: s.farm, farmer_id,
-            total, paid, pending,
+            source: "sack" as const,
+            id: farmer_id,
+            date,
+            party: s.name,
+            farm: s.farm,
+            farmer_id,
+            total,
+            paid,
+            pending,
             status: (pending <= 0 ? "paid" : paid > 0 ? "partial" : "pending") as PaymentStatus,
-            reference: `${billableSacks} sacks @ ₹${SACK_RATE}`, weight: 0,
+            reference: `${billableSacks} sacks @ ₹${SACK_RATE}`,
+            weight: 0,
           });
         }
 
+        // Sacks returned after the farmer had already paid for them. That money
+        // is owed back, so it shows as a credit line that reduces the farmer's
+        // total outstanding automatically.
         const credit = Math.round(Math.max(0, s.paid - total) * 100) / 100;
         if (credit > 0) {
           sacks.push({
-            source: "sack" as const, id: `${farmer_id}:sack-credit`, date, party: s.name, farm: s.farm, farmer_id,
-            total: -credit, paid: 0, pending: -credit, status: "pending" as PaymentStatus,
-            reference: `Sack return credit — ₹${credit.toFixed(2)} deducted from total due`, weight: 0,
+            source: "sack" as const,
+            id: `${farmer_id}:sack-credit`,
+            date,
+            party: s.name,
+            farm: s.farm,
+            farmer_id,
+            total: -credit,
+            paid: 0,
+            pending: -credit,
+            status: "pending" as PaymentStatus,
+            reference: `Sack return credit — ₹${credit.toFixed(2)} deducted from total due`,
+            weight: 0,
           });
         }
       }
 
+
       return [...previousBalances, ...purchases, ...sortings, ...warehouses, ...godown, ...sacks];
+
+
     },
   });
 
+  // Restore an unfinished payment dialog after receivables are available.
   useEffect(() => {
     if (recLoading) return;
 
     const payDraft = readLocalDraft<{
-      targetKey: string; payAmount: string; payMethod: string; payRef: string; payNotes: string; payDate: string;
+      targetKey: string;
+      payAmount: string;
+      payMethod: string;
+      payRef: string;
+      payNotes: string;
+      payDate: string;
     }>(PAYMENTS_PAY_DRAFT_KEY);
 
     if (payDraft && !payOpen) {
@@ -813,12 +666,18 @@ function PaymentsPage() {
     }
 
     const bulkDraft = readLocalDraft<{
-      selected: string[]; bulkMethod: string; bulkRef: string; bulkNotes: string; bulkDate: string;
+      selected: string[];
+      bulkMethod: string;
+      bulkRef: string;
+      bulkNotes: string;
+      bulkDate: string;
     }>(PAYMENTS_BULK_DRAFT_KEY);
 
     if (bulkDraft && !bulkOpen) {
       const validKeys = new Set(receivables.map(rowKey));
-      const restoredSelected = new Set((bulkDraft.selected ?? []).filter((k) => validKeys.has(k)));
+      const restoredSelected = new Set(
+        (bulkDraft.selected ?? []).filter((k) => validKeys.has(k)),
+      );
       setSelected(restoredSelected);
       setBulkMethod(bulkDraft.bulkMethod ?? "cash");
       setBulkRef(bulkDraft.bulkRef ?? "");
@@ -827,35 +686,40 @@ function PaymentsPage() {
       setBulkOpen(true);
       setBulkDraftRestored(true);
     }
+    // Restore only once after initial receivables load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recLoading]);
 
   const { data: ledgerRows = [], isLoading: ledgerLoading } = useQuery({
     queryKey: ["payments", "ledger"],
     queryFn: async () => {
-      return fetchAllChunked<PaymentRow>(() =>
-        supabase.from("payments")
-          .select("*, farmer:farmers(name), farm:farms(name)")
-          .order("payment_date", { ascending: false })
-          .order("created_at", { ascending: false }),
-      );
+      const { data, error } = await supabase.from("payments")
+        .select("*, farmer:farmers(name)")
+        .order("payment_date", { ascending: false }).order("created_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      return (data ?? []) as unknown as PaymentRow[];
     },
   });
 
+  // Lightweight aggregate feed for month / farmer maths (no joins, no extra columns).
   const { data: paymentFacts = [] } = useQuery({
     queryKey: ["payments", "facts"],
     queryFn: async () => {
-      const data = await fetchAllChunked(() => supabase.from("payments")
-        .select("id,payment_date,amount,direction,farmer_id,party_name", { count: "exact" })
-        .order("payment_date", { ascending: false }));
-      return data as unknown as {
+      const { data, error } = await supabase.from("payments")
+        .select("id,payment_date,amount,direction,farmer_id,party_name")
+        .order("payment_date", { ascending: false }).limit(5000);
+      if (error) throw error;
+      return (data ?? []) as unknown as {
         id: string; payment_date: string; amount: number;
         direction: "in" | "out"; farmer_id: string | null; party_name: string | null;
       }[];
     },
   });
 
-  const selectedFarmer = useMemo(() => farmers.find((f) => f.id === farmerFilter) ?? null, [farmers, farmerFilter]);
+  const selectedFarmer = useMemo(
+    () => farmers.find((f) => f.id === farmerFilter) ?? null,
+    [farmers, farmerFilter],
+  );
 
   const matchesFarmer = useMemo(() => {
     if (farmerFilter === "all" || !selectedFarmer) return () => true;
@@ -872,100 +736,60 @@ function PaymentsPage() {
     return { start, end, label, prevLabel: `Before ${fromDate ? fmtDate(fromDate) : "start"}` };
   }, [fromDate, toDate]);
 
-  const scopedReceivables = useMemo(() => receivables.filter((r) => matchesFarmer(r)), [receivables, matchesFarmer]);
+
+  // Farmer-scoped universe (all time), used by summaries and opening balances.
+  const scopedReceivables = useMemo(
+    () => receivables.filter((r) => matchesFarmer(r)),
+    [receivables, matchesFarmer],
+  );
 
   const scopedPayments = useMemo(() => {
     if (farmerFilter === "all" || !selectedFarmer) return paymentFacts;
     const name = selectedFarmer.name.trim().toLowerCase();
-    return paymentFacts.filter((p) => p.farmer_id === selectedFarmer.id || (p.party_name ?? "").trim().toLowerCase() === name);
-  }, [paymentFacts, farmerFilter, selectedFarmer]);
-
-  const currentBalanceByFarmer = useMemo(() => {
-    const billed = new Map<string, number>();
-    const paid = new Map<string, number>();
-
-    // Match every receivable to its farmer. Older Sorting/Warehouse rows may
-    // not have farmer_id populated, so fall back to the saved farmer name.
-    const farmerByName = new Map(
-      farmers.map((f) => [f.name.trim().toLowerCase(), f.id]),
+    return paymentFacts.filter(
+      (p) => p.farmer_id === selectedFarmer.id || (p.party_name ?? "").trim().toLowerCase() === name,
     );
-
-    for (const r of receivables) {
-      // Opening balances are added from the immutable original fields below.
-      // Do not count those rows here or they would be doubled.
-      if (r.source === "previous_balance") continue;
-
-      const farmerId = r.farmer_id ?? farmerByName.get(r.party.trim().toLowerCase());
-      if (!farmerId) continue;
-      billed.set(farmerId, (billed.get(farmerId) ?? 0) + Number(r.total ?? 0));
-    }
-
-    for (const p of paymentFacts) {
-      if (p.direction !== "out") continue;
-      const farmerId =
-        p.farmer_id ??
-        farmerByName.get((p.party_name ?? "").trim().toLowerCase());
-      if (!farmerId) continue;
-      paid.set(
-        farmerId,
-        (paid.get(farmerId) ?? 0) + Math.max(0, Number(p.amount ?? 0)),
-      );
-    }
-
-    const result = new Map<string, number>();
-    for (const f of farmers) {
-      const rawPrevious = Number(f.previous_balance ?? 0);
-      const openingPaid = Number(openingPaidByFarmer.get(f.id) ?? 0);
-      const originalPrevious =
-        f.previous_balance_original != null
-          ? Number(f.previous_balance_original)
-          : rawPrevious < 0 && openingPaid > 0
-            ? Math.max(0, openingPaid - Math.abs(rawPrevious))
-            : rawPrevious;
-
-      const farmOpeningTotal = (farmsByFarmer.get(f.id) ?? []).reduce(
-        (sum, farm) => {
-          const original =
-            farm.opening_balance_original != null
-              ? Number(farm.opening_balance_original)
-              : Number(farm.opening_balance ?? 0);
-          return sum + original;
-        },
-        0,
-      );
-
-      // Explicit farm openings replace the legacy farmer-level opening balance.
-      const hasExplicitFarms = (farmsByFarmer.get(f.id) ?? []).length > 0;
-      const effectivePrevious = hasExplicitFarms ? 0 : originalPrevious;
-
-      result.set(
-        f.id,
-        roundMoney(
-          effectivePrevious +
-            farmOpeningTotal +
-            (billed.get(f.id) ?? 0) -
-            (paid.get(f.id) ?? 0),
-        ),
-      );
-    }
-
-    return result;
-  }, [receivables, paymentFacts, farmers, farmsByFarmer, openingPaidByFarmer]);
-
-  // New collection records persist the advance-adjusted amount_paid/pending_amount.
-  // Do not apply the same advance a second time on the Payments display.
-  const displayReceivables = receivables;
-  const scopedDisplayReceivables = useMemo(() => displayReceivables.filter((r) => matchesFarmer(r)), [displayReceivables, matchesFarmer]);
+  }, [paymentFacts, farmerFilter, selectedFarmer]);
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    // Always start from the farmer-scoped universe. This keeps the table, CSV,
-    // and farmer PDF/JPEG/Excel statements limited to the selected farmer.
-    const list = scopedDisplayReceivables.filter((r) => {
+    const list = scopedReceivables.filter((r) => {
       if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
-      if (statusFilter !== "all" && r.source !== "previous_balance" && r.status !== statusFilter) return false;
-      if (period && r.source !== "previous_balance" && !(r.date >= period.start && r.date <= period.end)) return false;
-      if (s && !(r.party.toLowerCase().includes(s) || (r.reference ?? "").toLowerCase().includes(s))) return false;
+
+      /*
+       * Opening balance is carried forward, so it must remain visible even
+       * when a normal transaction status filter is active.
+       */
+      if (
+        statusFilter !== "all" &&
+        r.source !== "previous_balance" &&
+        r.status !== statusFilter
+      ) {
+        return false;
+      }
+
+      /*
+       * Opening balance is historical/carry-forward data. Do not hide it
+       * because its stored date is before the selected reporting period.
+       */
+      if (
+        period &&
+        r.source !== "previous_balance" &&
+        !(r.date >= period.start && r.date <= period.end)
+      ) {
+        return false;
+      }
+
+      if (
+        s &&
+        !(
+          r.party.toLowerCase().includes(s) ||
+          (r.reference ?? "").toLowerCase().includes(s)
+        )
+      ) {
+        return false;
+      }
+
       return true;
     });
     switch (sortBy) {
@@ -976,154 +800,160 @@ function PaymentsPage() {
       case "paid_desc": list.sort((a, b) => b.paid - a.paid); break;
     }
     return list;
-  }, [scopedDisplayReceivables, sourceFilter, statusFilter, q, sortBy, period]);
+  }, [scopedReceivables, sourceFilter, statusFilter, q, sortBy, period]);
 
-  // Keep the expensive unmatched-ledger scan farmer-scoped. The previous
-  // implementation scanned the entire payments ledger every time a farmer was
-  // selected, which could make the breakdown/pending totals appear frozen for
-  // a long time on larger datasets.
-  const scopedLedgerRows = useMemo(() => {
-    if (farmerFilter === "all" || !selectedFarmer) return ledgerRows;
-    const farmerId = selectedFarmer.id;
-    const farmerName = selectedFarmer.name.trim().toLowerCase();
-    return ledgerRows.filter((row) =>
-      row.farmer_id === farmerId ||
-      (row.party_name ?? "").trim().toLowerCase() === farmerName,
-    );
-  }, [ledgerRows, farmerFilter, selectedFarmer]);
+  // Table totals use the same net accounting convention as the KPI:
+  // gross receivables minus advance/credit rows.
+  // This keeps Total = Paid + Pending and prevents a gross/net mismatch.
+  const totals = useMemo(() => ({
+    total: filtered.reduce(
+      (s, r) => s + Number(r.total ?? 0) + Math.min(0, Number(r.pending ?? 0)),
+      0,
+    ),
+    paid: filtered.reduce((s, r) => s + Math.max(0, Number(r.paid ?? 0)), 0),
+    pending: filtered.reduce((s, r) => s + Number(r.pending ?? 0), 0),
+  }), [filtered]);
 
-  const ledgerOnlyPaid = useMemo(() => {
-    const reflectedKeys = new Set<string>();
-    for (const r of scopedReceivables) {
-      const reference = String(r.reference ?? "").trim().toLowerCase();
-      if (!reference) continue;
-      reflectedKeys.add([r.farmer_id ?? "", r.farm_id ?? "", reference].join("|"));
-    }
-    let total = 0;
-    for (const row of scopedLedgerRows) {
-      if (row.direction !== "out") continue;
-      const amount = Math.max(0, Number(row.amount ?? 0));
-      if (!amount) continue;
-      const reference = String(row.reference_no ?? "").trim().toLowerCase();
-      if (reference) {
-        const key = [row.farmer_id ?? "", row.farm_id ?? "", reference].join("|");
-        if (reflectedKeys.has(key)) continue;
-      }
-      total += amount;
-    }
-    return total;
-  }, [scopedLedgerRows, scopedReceivables]);
-
-  const totals = useMemo(() => {
-    const receivableTotal = filtered.reduce((s, r) => s + r.total, 0);
-    const receivablePaid = filtered.reduce((s, r) => s + r.paid, 0);
-    const receivablePending = filtered.reduce((s, r) => s + r.pending, 0);
-    const useLedgerAdjustment = sourceFilter === "all" && statusFilter === "all" && !q.trim();
-    const extraPaid = useLedgerAdjustment ? ledgerOnlyPaid : 0;
-    return {
-      total: receivableTotal,
-      paid: receivablePaid + extraPaid,
-      pending: Math.max(0, receivablePending - extraPaid),
-    };
-  }, [filtered, sourceFilter, statusFilter, q, ledgerOnlyPaid]);
-
+  // Per-module breakdown (Collection, Sack, Sorting, Grading, Warehouse…)
+  // built from the same farmer/date-scoped receivables shown in the table.
   const bySource = useMemo(() => {
     const map = new Map<string, { source: string; total: number; paid: number; pending: number; count: number }>();
-    for (const r of scopedDisplayReceivables) {
-      if (period && r.source !== "previous_balance" && !(r.date >= period.start && r.date <= period.end)) continue;
-      const cur = map.get(r.source) ?? { source: r.source, total: 0, paid: 0, pending: 0, count: 0 };
-      cur.total += r.total; cur.paid += r.paid; cur.pending += r.pending; cur.count += 1;
+    for (const r of scopedReceivables) {
+      /*
+       * Opening balance is always a carried-forward amount and should remain
+       * in the module breakdown even when a date range is selected.
+       */
+      if (
+        period &&
+        r.source !== "previous_balance" &&
+        !(r.date >= period.start && r.date <= period.end)
+      ) {
+        continue;
+      }
+
+      const cur = map.get(r.source) ?? {
+        source: r.source,
+        total: 0,
+        paid: 0,
+        pending: 0,
+        count: 0,
+      };
+      // Net module total = gross total minus any negative pending/advance credit rows.
+      cur.total += Number(r.total ?? 0) + Math.min(0, Number(r.pending ?? 0));
+      cur.paid += Number(r.paid ?? 0);
+      cur.pending += Number(r.pending ?? 0);
+      cur.count += 1;
       map.set(r.source, cur);
     }
-    const useLedgerAdjustment = !period;
-    if (useLedgerAdjustment && ledgerOnlyPaid > 0) {
-      const previous = map.get("previous_balance") ?? { source: "previous_balance", total: 0, paid: 0, pending: 0, count: 0 };
-      previous.paid += ledgerOnlyPaid;
-      previous.pending -= ledgerOnlyPaid;
-      map.set("previous_balance", previous);
-    }
     return [...map.values()].sort((a, b) => b.total - a.total);
-  }, [scopedDisplayReceivables, period, ledgerOnlyPaid]);
+  }, [scopedReceivables, period]);
 
+
+
+  // Overall financial dashboard.
+  // Explicit farm opening balances are already represented as Previous Balance
+  // receivable rows, so both farmer-level and farm-level openings are included.
+  // Negative previous balances/overpayments are credits and reduce net payable.
   const overall = useMemo(() => {
-    const payable = scopedDisplayReceivables.reduce((s, r) => s + r.total, 0);
-    const receivablePaid = scopedDisplayReceivables.reduce((s, r) => s + r.paid, 0);
-    const paid = receivablePaid + ledgerOnlyPaid;
-    return { payable, paid, pending: payable - paid };
-  }, [scopedDisplayReceivables, ledgerOnlyPaid]);
+    const grossPayable = scopedReceivables.reduce(
+      (sum, r) => sum + Math.max(0, Number(r.total ?? 0)),
+      0,
+    );
+    const creditAmount = scopedReceivables.reduce(
+      (sum, r) =>
+        sum +
+        (r.source === "previous_balance"
+          ? Math.max(0, -Number(r.pending ?? 0))
+          : 0),
+      0,
+    );
+    const receivablePaid = scopedReceivables.reduce(
+      (sum, r) => sum + Math.max(0, Number(r.paid ?? 0)),
+      0,
+    );
+    const paid = receivablePaid;
+    const payable = Math.max(0, grossPayable - creditAmount);
+    const pending = Math.max(0, payable - paid);
+
+    return { grossPayable, creditAmount, payable, paid, pending };
+  }, [scopedReceivables]);
 
   const farmerSummary = useMemo(() => {
     if (farmerFilter === "all" || !selectedFarmer) return null;
     const out = scopedPayments.filter((p) => p.direction === "out");
     const dates = out.map((p) => p.payment_date).sort();
-    const explicitFarms = farmsByFarmer.get(selectedFarmer.id) ?? [];
-    const hasExplicitFarms = explicitFarms.length > 0;
-    const farmOpeningTotal = explicitFarms.reduce((sum, farm) => {
-      const original = farm.opening_balance_original != null
-        ? Number(farm.opening_balance_original)
-        : Number(farm.opening_balance ?? 0);
-      return sum + original;
-    }, 0);
-    const originalPrevious = hasExplicitFarms
-      ? farmOpeningTotal
-      : selectedFarmer.previous_balance_original != null
-        ? Number(selectedFarmer.previous_balance_original)
-        : (() => {
-            const raw = Number(selectedFarmer.previous_balance ?? 0);
-            const openingPaid = Number(openingPaidByFarmer.get(selectedFarmer.id) ?? 0);
-            return raw < 0 && openingPaid > 0 ? Math.max(0, openingPaid - Math.abs(raw)) : raw;
-          })();
-    const currentBalance = Number(currentBalanceByFarmer.get(selectedFarmer.id) ?? 0);
+    const pb = previousBalanceParts(selectedFarmer.previous_balance, selectedFarmer.previous_balance_paid);
+    const creditAvailable = pb.creditAvailable;
+    const openingLedgerPaid = Math.max(0, Number(openingPaidByFarmer.get(selectedFarmer.id) ?? 0));
+    const previousTotal = pb.isCredit
+      ? Math.max(0, openingLedgerPaid - creditAvailable)
+      : Math.max(0, Number(selectedFarmer.previous_balance ?? 0));
+    const previousPaid = pb.isCredit ? openingLedgerPaid : pb.paid;
+    const previousPending = pb.isCredit ? -creditAvailable : pb.due;
 
     return {
       name: selectedFarmer.name,
-      purchases: scopedDisplayReceivables.filter((r) => r.source !== "previous_balance").reduce((s, r) => s + r.total, 0),
-      previousBalance: originalPrevious,
-      payable: scopedDisplayReceivables.reduce((s, r) => s + r.total, 0),
-      paid: out.reduce((s, p) => s + Number(p.amount ?? 0), 0),
-      currentBalance,
+      purchases: scopedReceivables
+        .filter((r) => r.source !== "previous_balance")
+        .reduce((s, r) => s + r.total, 0),
+      previousBalance: previousTotal,
+      previousBalancePaid: previousPaid,
+      previousBalancePending: previousPending,
+      payable: scopedReceivables.reduce((s, r) => s + r.total, 0),
+      paid: scopedReceivables.reduce((s, r) => s + r.paid, 0),
+      pending: scopedReceivables.reduce((s, r) => s + r.pending, 0),
       paymentsCount: out.length,
       lastPaymentDate: dates.length ? dates[dates.length - 1] : null,
-      weight: scopedDisplayReceivables.reduce((s, r) => s + (r.weight ?? 0), 0),
+      weight: scopedReceivables.reduce((s, r) => s + (r.weight ?? 0), 0),
+      advanceAvailable: pb.creditAvailable,
     };
-  }, [farmerFilter, selectedFarmer, scopedDisplayReceivables, scopedPayments, openingPaidByFarmer, currentBalanceByFarmer, farmsByFarmer]);
+  }, [farmerFilter, selectedFarmer, scopedReceivables, scopedPayments, openingPaidByFarmer]);
 
+  // Advance (extra money already paid) available per farmer, usable against pending bills.
   const advanceByFarmer = useMemo(() => {
     const m = new Map<string, number>();
     for (const f of farmers) {
-      const current = Number(currentBalanceByFarmer.get(f.id) ?? 0);
-      if (current < 0) m.set(f.id, Math.abs(current));
+      const pb = previousBalanceParts(f.previous_balance, f.previous_balance_paid);
+      if (pb.creditAvailable > 0) m.set(f.id, pb.creditAvailable);
     }
     return m;
-  }, [farmers, currentBalanceByFarmer]);
+  }, [farmers]);
 
   const payAdvanceAvailable = payTarget?.farmer_id
     ? (advanceByFarmer.get(payTarget.farmer_id) ?? 0)
     : 0;
-  const payAdvanceApplied = payTarget ? Math.min(payAdvanceAvailable, payTarget.pending) : 0;
+  const payAdvanceApplied = payTarget
+    ? Math.min(payAdvanceAvailable, payTarget.pending)
+    : 0;
 
+  // Month-based reporting: opening (carried forward) → closing balance.
   const monthly = useMemo(() => {
     if (!period) return null;
-    const before = scopedDisplayReceivables.filter((r) => r.date < period.start);
+    const before = scopedReceivables.filter((r) => r.date < period.start);
     const openingBilled = before.reduce((s, r) => s + r.total, 0);
     const openingPaid = before.reduce((s, r) => s + r.paid, 0);
     const opening = Math.max(0, openingBilled - openingPaid);
-    const inMonth = scopedDisplayReceivables.filter((r) => r.date >= period.start && r.date <= period.end);
+    const inMonth = scopedReceivables.filter((r) => r.date >= period.start && r.date <= period.end);
     const purchases = inMonth.reduce((s, r) => s + r.total, 0);
     const payments = scopedPayments
       .filter((p) => p.direction === "out" && p.payment_date >= period.start && p.payment_date <= period.end)
       .reduce((s, p) => s + Number(p.amount ?? 0), 0);
     return {
-      opening, purchases, payments,
+      opening,
+      purchases,
+      payments,
       pending: inMonth.reduce((s, r) => s + r.pending, 0),
       closing: opening + purchases - payments,
-      label: period.label, prevLabel: period.prevLabel,
+      label: period.label,
+      prevLabel: period.prevLabel,
     };
-  }, [period, scopedDisplayReceivables, scopedPayments]);
+  }, [period, scopedReceivables, scopedPayments]);
+
 
   const sendReminders = () => {
     const chosen = filtered.filter((r) => selected.has(rowKey(r)) && r.pending > 0);
     if (!chosen.length) { toast.error("Select at least one pending receivable"); return; }
+    // Group by farmer_id if present, else by party name
     const groups = new Map<string, { party: string; farmer_id: string | null; items: typeof chosen }>();
     for (const r of chosen) {
       const key = r.farmer_id ?? `name:${r.party.trim().toLowerCase()}`;
@@ -1140,6 +970,8 @@ function PaymentsPage() {
         : "Cardamom Warehousing";
     const list = [...groups.values()];
 
+    // Anything still unpaid from before the selected period is carried into the
+    // reminder as "Previous Balance" so the farmer sees the true total due.
     const prevBalanceFor = (farmer_id: string | null, party: string) => {
       if (!period) return 0;
       const key = party.trim().toLowerCase();
@@ -1151,20 +983,28 @@ function PaymentsPage() {
     };
     const itemsOf = (items: typeof chosen) =>
       items.map((r) => ({
-        service: serviceOf(r.source), reference: r.reference,
-        date: r.date ? fmtDate(r.date) : null, pending: r.pending, total: r.total,
+        service: serviceOf(r.source),
+        reference: r.reference,
+        date: r.date ? fmtDate(r.date) : null,
+        pending: r.pending,
+        total: r.total,
       }));
 
+    // More than one party → one combined message covering every selected reminder.
     if (list.length > 1) {
       const parties = list.map((g) => {
         const prev = prevBalanceFor(g.farmer_id, g.party);
         return {
-          party_name: g.party, items: itemsOf(g.items), previous_balance: prev,
+          party_name: g.party,
+          items: itemsOf(g.items),
+          previous_balance: prev,
           total_outstanding: prev + g.items.reduce((s, r) => s + r.pending, 0),
         };
       });
       const msg = bulkPaymentReminderMessage({
-        as_of_date: asOf, parties, grand_total: parties.reduce((s, p) => s + p.total_outstanding, 0),
+        as_of_date: asOf,
+        parties,
+        grand_total: parties.reduce((s, p) => s + p.total_outstanding, 0),
       });
       window.open(buildWaLink("", msg), "_blank", "noopener,noreferrer");
       toast.success(`Combined reminder for ${list.length} parties ready`);
@@ -1178,19 +1018,41 @@ function PaymentsPage() {
     if (!phone) { toast.error(`No WhatsApp/mobile number saved for ${g.party}`); return; }
     const prev = prevBalanceFor(g.farmer_id, g.party);
     openWhatsApp(phone, paymentReminderMessage({
-      party_name: g.party, as_of_date: asOf, items: itemsOf(g.items),
-      previous_balance: prev, previous_balance_label: period ? `Previous Balance (before ${period.label})` : "Previous Balance",
+      party_name: g.party,
+      as_of_date: asOf,
+      items: itemsOf(g.items),
+      previous_balance: prev,
+      previous_balance_label: period ? `Previous Balance (before ${period.label})` : "Previous Balance",
       total_outstanding: prev + g.items.reduce((s, r) => s + r.pending, 0),
     }));
     toast.success("Opened WhatsApp reminder");
     setSelected(new Set());
   };
 
+
   const openPay = (r: Receivable) => {
-    const availableAdvance = r.farmer_id ? (advanceByFarmer.get(r.farmer_id) ?? 0) : 0;
-    const advanceToApply = Math.min(availableAdvance, Math.max(0, r.pending));
-    const cashDue = Math.max(0, r.pending - advanceToApply);
-    const draft = readLocalDraft<{ targetKey: string; payAmount: string; payMethod: string; payRef: string; payNotes: string; payDate: string; }>(PAYMENTS_PAY_DRAFT_KEY);
+    const availableAdvance = r.farmer_id
+      ? (advanceByFarmer.get(r.farmer_id) ?? 0)
+      : 0;
+
+    const advanceToApply = Math.min(
+      availableAdvance,
+      Math.max(0, r.pending),
+    );
+
+    const cashDue = Math.max(
+      0,
+      r.pending - advanceToApply,
+    );
+
+    const draft = readLocalDraft<{
+      targetKey: string;
+      payAmount: string;
+      payMethod: string;
+      payRef: string;
+      payNotes: string;
+      payDate: string;
+    }>(PAYMENTS_PAY_DRAFT_KEY);
 
     if (draft?.targetKey === rowKey(r)) {
       setPayTarget(r);
@@ -1209,6 +1071,7 @@ function PaymentsPage() {
       setPayDate("");
       setPayDraftRestored(false);
     }
+
     setPayOpen(true);
   };
 
@@ -1217,113 +1080,482 @@ function PaymentsPage() {
       if (!payTarget) throw new Error("Missing target");
 
       const enteredAmount = Number(payAmount || 0);
-      if (!Number.isFinite(enteredAmount) || enteredAmount < 0) throw new Error("Enter a valid amount");
-      if (!payDate) throw new Error("Select the payment date");
+      if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) {
+        throw new Error("Enter a valid amount");
+      }
 
+      if (!payDate) {
+        throw new Error("Select the payment date");
+      }
+
+      /*
+       * Existing farmer credit is stored in farmers.previous_balance as
+       * a negative number.
+       *
+       * Example:
+       * previous_balance = -300
+       * available credit = ₹300
+       */
       const advanceAvailable = payTarget.farmer_id
         ? (advanceByFarmer.get(payTarget.farmer_id) ?? 0)
         : 0;
-      // The Amount field is the CASH amount the user wants to pay.
-      // The dialog has already shown/allowed the existing advance to cover
-      // part of the pending amount, so include that advance in the total
-      // amount offered to the allocator rather than consuming it twice.
-      const advancePreApplied = payTarget.source !== "previous_balance"
-        ? Math.min(advanceAvailable, Math.max(0, payTarget.pending))
-        : 0;
 
-      const allocation = allocatePayment({
-        total: payTarget.total,
-        paid: payTarget.paid,
-        enteredAmount: enteredAmount + advancePreApplied,
-        availableAdvance: advanceAvailable,
-        useAdvance: payTarget.source !== "previous_balance",
-      });
+      /*
+       * Use existing credit against this bill first.
+       */
+      const advanceUsed =
+        payTarget.source === "previous_balance"
+          ? 0
+          : Math.min(
+              advanceAvailable,
+              Math.max(0, payTarget.pending),
+            );
 
-      const advanceUsed = allocation.advanceUsed;
-      const cashAppliedToBill = allocation.cashApplied;
-      const overpayment = allocation.overpayment;
-      const totalAppliedToBill = allocation.totalApplied;
-      const newPaid = allocation.newPaid;
-      const newPending = allocation.newPending;
-      const newStatus = allocation.status as PaymentStatus;
+      /*
+       * Amount of the new payment used to settle the current bill.
+       * IMPORTANT: do NOT cap the user's entered amount here. Any excess
+       * becomes a new farmer credit below.
+       */
+      const cashAppliedToBill = Math.min(
+        enteredAmount,
+        Math.max(0, payTarget.pending - advanceUsed),
+      );
 
-      // 1. Existing advance is consumed logically through the live balance.
-      // Do not mutate previous_balance/opening_balance; those fields are immutable historical values.
+      /*
+       * Any amount above the remaining bill becomes farmer credit.
+       *
+       * Example:
+       * bill pending = 1200
+       * entered = 1500
+       * cashAppliedToBill = 1200
+       * overpayment = 300
+       */
+      const overpayment = Math.max(
+        0,
+        enteredAmount - cashAppliedToBill,
+      );
 
+      const totalAppliedToBill =
+        advanceUsed + cashAppliedToBill;
 
-      // 2. Direct Payment Against Existing Opening Balance
-      // Previous Balance is immutable. Recording this payment in the ledger is
-      // what reduces Current Balance while Previous Balance remains unchanged.
-      if (payTarget.source === "previous_balance" && !payTarget.farmer_id) {
-        throw new Error("Previous balance is not linked to a farmer");
-      }
+      const newPaid = Math.min(
+        payTarget.total,
+        payTarget.paid + totalAppliedToBill,
+      );
 
-      // 3. Sack Payment
-      else if (payTarget.source === "sack") {
-        if (cashAppliedToBill > 0) {
-          const insSack = await db.from("sack_payments").insert({
-            farmer_id: payTarget.farmer_id, payment_date: payDate,
-            sacks_paid: Math.round(cashAppliedToBill / SACK_RATE), rate_per_sack: SACK_RATE, amount: cashAppliedToBill,
-            method: payMethod || null, notes: payNotes || "Sack charges payment",
-          } as any);
-          if (insSack.error) throw insSack.error;
+      const newPending = Math.max(
+        0,
+        payTarget.total - newPaid,
+      );
+
+      const newStatus: PaymentStatus =
+        newPending <= 0
+          ? "paid"
+          : newPaid > 0
+            ? "partial"
+            : "pending";
+
+      /*
+       * -------------------------------------------------------
+       * 1. CONSUME EXISTING NEGATIVE previous_balance CREDIT
+       * -------------------------------------------------------
+       */
+      if (advanceUsed > 0 && payTarget.farmer_id) {
+        const { data: farmerRow, error: farmerError } =
+          await (supabase.from("farmers") as any)
+            .select("previous_balance")
+            .eq("id", payTarget.farmer_id)
+            .single();
+
+        if (farmerError) throw farmerError;
+
+        const currentPreviousBalance = Number(
+          farmerRow?.previous_balance ?? 0,
+        );
+
+        if (currentPreviousBalance < 0) {
+          const availableCredit = Math.abs(
+            currentPreviousBalance,
+          );
+
+          const creditUsed = Math.min(
+            advanceUsed,
+            availableCredit,
+          );
+
+          const remainingCredit =
+            availableCredit - creditUsed;
+
+          const { error: updateCreditError } =
+            await (supabase.from("farmers") as any)
+              .update({
+                previous_balance:
+                  remainingCredit > 0.005
+                    ? -Math.round(remainingCredit * 100) / 100
+                    : 0,
+                previous_balance_paid: 0,
+              })
+              .eq("id", payTarget.farmer_id);
+
+          if (updateCreditError) {
+            throw updateCreditError;
+          }
         }
       }
-      // 4. Normal Receivable 
-      else {
-        const table = payTarget.source === "godown" ? "warehouse_lots"
-            : payTarget.source === "warehouse" ? "warehousing"
-            : payTarget.source === "sorting" || payTarget.source === "grading" ? "sorting" : "purchases";
-        const paidField = payTarget.source === "warehouse" || payTarget.source === "godown" ? "amount_received" : "amount_paid";
-        const upd = await db.from(table).update({
-            [paidField]: newPaid, pending_amount: newPending, payment_status: newStatus,
-          } as any).eq("id", payTarget.id);
-        if (upd.error) throw upd.error;
+
+      /*
+       * -------------------------------------------------------
+       * 2. PAYMENT AGAINST THE EXISTING PREVIOUS BALANCE
+       * -------------------------------------------------------
+       *
+       * This is also allowed to create a negative balance.
+       *
+       * Example:
+       * previous_balance = 1200
+       * payment = 1500
+       * new previous_balance = -300
+       */
+      if (payTarget.source === "previous_balance") {
+        if (!payTarget.farmer_id) {
+          throw new Error(
+            "Previous balance is not linked to a farmer",
+          );
+        }
+
+        const { data: farmerRow, error: farmerError } =
+          await (supabase.from("farmers") as any)
+            .select("previous_balance,previous_balance_paid")
+            .eq("id", payTarget.farmer_id)
+            .single();
+
+        if (farmerError) throw farmerError;
+
+        const previousBalance = Number(
+          farmerRow?.previous_balance ?? 0,
+        );
+
+        const previousPaid = Math.max(
+          0,
+          Number(
+            farmerRow?.previous_balance_paid ?? 0,
+          ),
+        );
+
+        const openingDue =
+          previousBalance > 0
+            ? Math.max(
+                0,
+                previousBalance - previousPaid,
+              )
+            : 0;
+
+        const paymentApplied = Math.min(
+          enteredAmount,
+          openingDue,
+        );
+
+        const openingOverpayment = Math.max(
+          0,
+          enteredAmount - paymentApplied,
+        );
+
+        const newPreviousBalance =
+          openingOverpayment > 0
+            ? -Math.round(openingOverpayment * 100) / 100
+            : Math.max(0, previousBalance - paymentApplied);
+
+        // Keep a cumulative record of what was paid against the opening balance.
+        // This lets Receivables show: Total ₹710 | Paid ₹730 | Pending -₹20.
+        const newPreviousBalancePaid =
+          previousPaid + enteredAmount;
+
+        const { error: updateFarmerError } =
+          await (supabase.from("farmers") as any)
+            .update({
+              previous_balance:
+                newPreviousBalance,
+              previous_balance_paid:
+                newPreviousBalancePaid,
+              previous_balance_date:
+                payDate,
+            })
+            .eq("id", payTarget.farmer_id);
+
+        if (updateFarmerError) {
+          throw updateFarmerError;
+        }
       }
 
-      // 5. Overpayments automatically become Current Balance credit.
-      // The full payment amount is stored in the ledger; no historical opening
-      // balance field is modified.
+      /*
+       * -------------------------------------------------------
+       * 3. SACK PAYMENT
+       * -------------------------------------------------------
+       */
+      else if (payTarget.source === "sack") {
+        if (cashAppliedToBill > 0) {
+          const insSack = await db
+            .from("sack_payments")
+            .insert({
+              farmer_id:
+                payTarget.farmer_id,
+              payment_date:
+                payDate,
+              sacks_paid:
+                Math.round(
+                  cashAppliedToBill /
+                    SACK_RATE,
+                ),
+              rate_per_sack:
+                SACK_RATE,
+              amount:
+                cashAppliedToBill,
+              method:
+                payMethod || null,
+              notes:
+                payNotes ||
+                "Sack charges payment",
+            } as any);
 
-      // 6. Save Ledger Entry
-      const kind = payTarget.source === "sorting" || payTarget.source === "grading" ? "sorting" : "collection";
-      const paymentNotes = payNotes || `Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0, 8)}`;
+          if (insSack.error) {
+            throw insSack.error;
+          }
+        }
+      }
+
+      /*
+       * -------------------------------------------------------
+       * 4. NORMAL RECEIVABLE
+       * -------------------------------------------------------
+       */
+      else {
+        const table =
+          payTarget.source === "godown"
+            ? "warehouse_lots"
+            : payTarget.source === "warehouse"
+              ? "warehousing"
+              : payTarget.source === "sorting" ||
+                  payTarget.source === "grading"
+                ? "sorting"
+                : "purchases";
+
+        const paidField =
+          payTarget.source === "warehouse" ||
+          payTarget.source === "godown"
+            ? "amount_received"
+            : "amount_paid";
+
+        const updatePayload: any = {
+          [paidField]: newPaid,
+          pending_amount: newPending,
+          payment_status: newStatus,
+        };
+
+        // Persist any additional existing-farmer-credit used against a collection.
+        if (payTarget.source === "collection" && advanceUsed > 0) {
+          updatePayload.advance_adjusted_amount =
+            Math.max(0, Number(payTarget.advanceAdjusted ?? 0)) + advanceUsed;
+        }
+
+        const upd = await (db.from(table) as any)
+          .update(updatePayload)
+          .eq("id", payTarget.id);
+
+        if (upd.error) {
+          throw upd.error;
+        }
+      }
+
+      /*
+       * -------------------------------------------------------
+       * 5. SAVE OVERPAYMENT AS NEGATIVE previous_balance
+       * -------------------------------------------------------
+       *
+       * Only normal receivables reach this block. If the farmer
+       * overpays a ₹1200 bill with ₹1500, ₹300 becomes credit.
+       *
+       * Existing credit is carried forward as well:
+       *   old credit -₹200 + new overpayment ₹300 = -₹500
+       */
+      if (
+        overpayment > 0 &&
+        payTarget.farmer_id &&
+        payTarget.source !== "previous_balance"
+      ) {
+        const {
+          data: farmerRow,
+          error: farmerError,
+        } = await (supabase.from("farmers") as any)
+          .select(
+            "previous_balance,previous_balance_paid",
+          )
+          .eq(
+            "id",
+            payTarget.farmer_id,
+          )
+          .single();
+
+        if (farmerError) {
+          throw farmerError;
+        }
+
+        const currentPreviousBalance = Number(
+          farmerRow?.previous_balance ?? 0,
+        );
+
+        const currentCredit =
+          currentPreviousBalance < 0
+            ? Math.abs(currentPreviousBalance)
+            : 0;
+
+        const totalCredit =
+          currentCredit + overpayment;
+
+        const { error: creditError } =
+          await (supabase.from("farmers") as any)
+            .update({
+              previous_balance:
+                -Math.round(
+                  totalCredit * 100,
+                ) / 100,
+              previous_balance_paid:
+                Math.max(0, Number(farmerRow?.previous_balance_paid ?? 0)),
+              previous_balance_date:
+                payDate,
+              previous_balance_note:
+                `Farmer credit from overpayment of ₹${enteredAmount.toFixed(2)} against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source}`,
+            })
+            .eq(
+              "id",
+              payTarget.farmer_id,
+            );
+
+        if (creditError) {
+          throw creditError;
+        }
+      }
+
+      /*
+       * -------------------------------------------------------
+       * 6. PAYMENT LEDGER
+       * -------------------------------------------------------
+       *
+       * Store the FULL amount actually received from the farmer.
+       * This is important for audit/history.
+       */
+      const kind =
+        payTarget.source === "sorting" ||
+        payTarget.source === "grading"
+          ? "sorting"
+          : "collection";
+
+      const paymentNotes =
+        payNotes ||
+        `Payment against ${
+          SOURCE_LABEL[payTarget.source] ??
+          payTarget.source
+        } #${
+          payTarget.reference ??
+          payTarget.id.slice(0, 8)
+        }`;
+
       const extraNotes = [
-        advanceUsed > 0 ? `₹${advanceUsed.toFixed(2)} adjusted from existing advance` : null,
-        overpayment > 0 ? `₹${overpayment.toFixed(2)} added to farmer Current Balance as advance` : null,
-      ].filter(Boolean).join(" · ");
+        advanceUsed > 0
+          ? `₹${advanceUsed.toFixed(2)} adjusted from existing advance`
+          : null,
+        overpayment > 0
+          ? `₹${overpayment.toFixed(2)} saved as farmer credit`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
 
-      // A pure advance adjustment is an accounting allocation, not a new cash
-      // movement, so do not create a zero-value ledger row.
-      if (enteredAmount > 0) {
-        const ins = await supabase.from("payments").insert({
-            payment_date: payDate, kind, direction: "out", farmer_id: payTarget.farmer_id,
-            party_name: payTarget.farmer_id ? null : payTarget.party, amount: enteredAmount,
-            method: payMethod || null, reference_no: payRef || payTarget.reference || null,
-            notes: extraNotes ? `${paymentNotes} (${extraNotes})` : paymentNotes, created_by: user?.id ?? null,
-          });
+      const ins = await supabase
+        .from("payments")
+        .insert({
+          payment_date:
+            payDate,
+          kind,
+          direction:
+            "out",
+          farmer_id:
+            payTarget.farmer_id,
+          party_name:
+            payTarget.farmer_id
+              ? null
+              : payTarget.party,
+          amount:
+            enteredAmount,
+          method:
+            payMethod || null,
+          reference_no:
+            payRef ||
+            payTarget.reference ||
+            null,
+          notes:
+            extraNotes
+              ? `${paymentNotes} (${extraNotes})`
+              : paymentNotes,
+          created_by:
+            user?.id ?? null,
+        });
 
-        if (ins.error) throw ins.error;
+      if (ins.error) {
+        throw ins.error;
       }
     },
 
     onSuccess: () => {
-      play("payment", "Payment recorded");
-      toast.success("Payment recorded");
-      qc.invalidateQueries({ queryKey: ["receivables"] });
-      qc.invalidateQueries({ queryKey: ["farmers"] });
-      qc.invalidateQueries({ queryKey: ["farms"] });
-      qc.invalidateQueries({ queryKey: ["payments"] });
-      qc.invalidateQueries({ queryKey: ["purchases"] });
-      qc.invalidateQueries({ queryKey: ["sorting"] });
-      qc.invalidateQueries({ queryKey: ["sacks"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      play(
+        "payment",
+        "Payment recorded",
+      );
+
+      toast.success(
+        "Payment recorded",
+      );
+
+      qc.invalidateQueries({
+        queryKey: ["receivables"],
+      });
+
+      qc.invalidateQueries({
+        queryKey: ["farmers"],
+      });
+
+      qc.invalidateQueries({
+        queryKey: ["payments"],
+      });
+
+      qc.invalidateQueries({
+        queryKey: ["purchases"],
+      });
+
+      qc.invalidateQueries({
+        queryKey: ["sorting"],
+      });
+
+      qc.invalidateQueries({
+        queryKey: ["sacks"],
+      });
+
+      qc.invalidateQueries({
+        queryKey: ["dashboard"],
+      });
+
       setPayOpen(false);
       setPayTarget(null);
       setPayDraftRestored(false);
-      clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
+
+      clearLocalDraft(
+        PAYMENTS_PAY_DRAFT_KEY,
+      );
     },
-    onError: (e: any) => toast.error(e?.message ?? "Could not record payment"),
+
+    onError: (e: any) =>
+      toast.error(
+        e?.message ??
+          "Could not record payment",
+      ),
   });
 
   const bulkSelected = useMemo(
@@ -1335,6 +1567,8 @@ function PaymentsPage() {
     [bulkSelected],
   );
 
+  // A farmer is identified by their name so that records coming from different
+  // modules (Collection, Drying, Sorting, Grading, Godown, Dispatch) group together.
   const partyKey = (r: Receivable) => r.party.trim().toLowerCase();
   const bulkPartyCount = useMemo(
     () => new Set(bulkSelected.map(partyKey)).size,
@@ -1346,7 +1580,11 @@ function PaymentsPage() {
     if (bulkPartyCount > 1) { toast.error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer."); return; }
 
     const draft = readLocalDraft<{
-      selected: string[]; bulkMethod: string; bulkRef: string; bulkNotes: string; bulkDate: string;
+      selected: string[];
+      bulkMethod: string;
+      bulkRef: string;
+      bulkNotes: string;
+      bulkDate: string;
     }>(PAYMENTS_BULK_DRAFT_KEY);
 
     if (draft?.selected?.length) {
@@ -1377,32 +1615,31 @@ function PaymentsPage() {
       if (!bulkSelected.length) throw new Error("No receivables selected");
       if (!bulkDate) throw new Error("Select the payment date");
       if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer.");
-      const remainingAdvance = new Map<string, number>();
       for (const r of bulkSelected) {
-        const capped = Math.max(0, Number(r.pending ?? 0));
-        const farmerKey = r.farmer_id ?? "";
-        const availableAdvance = r.source === "previous_balance"
-          ? 0
-          : (remainingAdvance.has(farmerKey)
-              ? Number(remainingAdvance.get(farmerKey) ?? 0)
-              : Number(advanceByFarmer.get(farmerKey) ?? 0));
-        const allocation = allocatePayment({
-          total: r.total,
-          paid: r.paid,
-          enteredAmount: capped,
-          availableAdvance,
-          useAdvance: r.source !== "previous_balance",
-        });
-        if (r.farmer_id) {
-          remainingAdvance.set(r.farmer_id, Math.max(0, availableAdvance - allocation.advanceUsed));
-        }
-        const newPaid = allocation.newPaid;
-        const cashLedgerAmount = Math.max(0, capped - allocation.advanceUsed);
+        const capped = r.pending;
+        const newPaid = r.paid + capped;
         if (r.source === "previous_balance") {
           if (!r.farmer_id) throw new Error("Previous balance is not linked to a farmer");
-          // Immutable Previous Balance: bulk payment is recorded only in the
-          // payments ledger; Current Balance changes from the ledger entry.
 
+          const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
+            .select("previous_balance,previous_balance_paid")
+            .eq("id", r.farmer_id)
+            .single();
+
+          if (farmerError) throw farmerError;
+
+          const previousTotal = Math.max(0, Number(farmerRow?.previous_balance ?? 0));
+          const previousPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? 0));
+          const openingPending = Math.max(0, previousTotal - previousPaid);
+          const openingPayment = Math.min(capped, openingPending);
+
+          const { error: updateFarmerError } = await (supabase.from("farmers") as any)
+            .update({
+              previous_balance_paid: previousPaid + openingPayment,
+            })
+            .eq("id", r.farmer_id);
+
+          if (updateFarmerError) throw updateFarmerError;
         } else if (r.source === "sack") {
           const insSack = await db.from("sack_payments").insert({
             farmer_id: r.farmer_id,
@@ -1421,27 +1658,25 @@ function PaymentsPage() {
             ? "warehousing"
             : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
           const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
-          const upd = await db.from(table)
+          const upd = await (db.from(table) as any)
             .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
             .eq("id", r.id);
           if (upd.error) throw upd.error;
         }
 
         const kind = (r.source === "sorting" || r.source === "grading") ? "sorting" : "collection";
-        if (cashLedgerAmount > 0) {
-          const ins = await supabase.from("payments").insert({
-            payment_date: bulkDate,
-            kind, direction: "out",
-            farmer_id: r.farmer_id,
-            party_name: r.farmer_id ? null : r.party,
-            amount: cashLedgerAmount,
-            method: bulkMethod || null,
-            reference_no: bulkRef || r.reference || null,
-            notes: bulkNotes || `Bulk payment against ${SOURCE_LABEL[r.source] ?? r.source} #${r.reference ?? r.id.slice(0, 8)}`,
-            created_by: user?.id ?? null,
-          });
-          if (ins.error) throw ins.error;
-        }
+        const ins = await supabase.from("payments").insert({
+          payment_date: bulkDate,
+          kind, direction: "out",
+          farmer_id: r.farmer_id,
+          party_name: r.farmer_id ? null : r.party,
+          amount: capped,
+          method: bulkMethod || null,
+          reference_no: bulkRef || r.reference || null,
+          notes: bulkNotes || `Bulk payment against ${SOURCE_LABEL[r.source] ?? r.source} #${r.reference ?? r.id.slice(0, 8)}`,
+          created_by: user?.id ?? null,
+        });
+        if (ins.error) throw ins.error;
       }
     },
     onSuccess: () => {
@@ -1472,6 +1707,7 @@ function PaymentsPage() {
         kind: ledgerForm.kind,
         direction: ledgerForm.direction,
         farmer_id: ledgerForm.farmer_id,
+        // Ledger entries are now farmer-only. Keep the DB column null for new entries.
         party_name: null,
         amount: amt,
         method: ledgerForm.method || null,
@@ -1525,25 +1761,19 @@ function PaymentsPage() {
   const setLF = <K extends keyof typeof ledgerForm>(k: K, v: (typeof ledgerForm)[K]) =>
     setLedgerForm((s) => ({ ...s, [k]: v }));
 
-  const H = ({ children, right }: { children: ReactNode; right?: boolean }) => (
-    <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap sticky top-0 z-10 bg-muted border-b border-border shadow-sm ${right ? "text-right" : ""}`}>{children}</th>
+  const H = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
+    <th className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap ${right ? "text-right" : ""}`}>{children}</th>
   );
 
   const exportCsv = () => {
-    const openingRows = selectedFarmer
-      ? scopedDisplayReceivables.filter((r) => r.source === "previous_balance")
-      : [];
-    const rows = selectedFarmer
-      ? [...openingRows, ...filtered.filter((r) => r.source !== "previous_balance")]
-      : filtered;
-    const reportLedgerRows = selectedFarmer ? scopedLedgerRows : ledgerRows;
-    if (!rows.length && !reportLedgerRows.length) { toast.error("Nothing to export"); return; }
+    const rows = filtered;
+    if (!rows.length && !ledgerRows.length) { toast.error("Nothing to export"); return; }
     const recHeader = ["Section","Source","Date","Party","Farm","Receipt","Total","Paid","Pending","Status"];
     const recLines = rows.map((r) => [
       "Receivable", SOURCE_LABEL[r.source] ?? r.source, r.date, r.party, r.farm ?? "", r.reference ?? "", r.total, r.paid, r.pending, r.status,
     ]);
     const ledHeader = ["Section","Date","Kind","Direction","Party","Method","Reference","Amount","Notes"];
-    const ledLines = reportLedgerRows.map((r) => [
+    const ledLines = ledgerRows.map((r) => [
       "Ledger", r.payment_date, r.kind, r.direction, r.farmer?.name ?? r.party_name ?? "",
       r.method ?? "", r.reference_no ?? "", r.amount, r.notes ?? "",
     ]);
@@ -1560,17 +1790,10 @@ function PaymentsPage() {
     URL.revokeObjectURL(url);
   };
 
+  /* ----------------------- Farmer statement (PDF/JPEG/Excel) ---------------------- */
   const buildStatement = () => {
     if (!selectedFarmer) return null;
-    // Previous balance is a carried-forward item and must appear in every
-    // farmer statement report, even when the user applies source/status/date
-    // filters to the transaction table.
-    const openingRows = scopedDisplayReceivables.filter((r) => r.source === "previous_balance");
-    const reportRows = [
-      ...openingRows,
-      ...filtered.filter((r) => r.source !== "previous_balance"),
-    ];
-    const rows: StatementRow[] = reportRows.map((r) => ({
+    const rows: StatementRow[] = filtered.map((r) => ({
       date: fmtDate(r.date),
       source: SOURCE_LABEL[r.source] ?? r.source,
       farm: r.farm ?? "—",
@@ -1602,7 +1825,8 @@ function PaymentsPage() {
 
   const sendFarmerReminder = () => {
     if (!selectedFarmer) { toast.error("Select a farmer first"); return; }
-    const pendingRows = scopedDisplayReceivables.filter((r) => r.pending > 0);
+    // Inside the selected period vs. carried forward from before it.
+    const pendingRows = scopedReceivables.filter((r) => r.pending > 0);
     const items = period ? pendingRows.filter((r) => r.date >= period.start && r.date <= period.end) : pendingRows;
     const previous = period
       ? Math.max(0, Math.round(pendingRows.filter((r) => r.date < period.start)
@@ -1681,13 +1905,15 @@ function PaymentsPage() {
       )}
 
 
+      {/* Financial dashboard */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <KPI label={farmerSummary ? `${farmerSummary.name} — Total Payable` : "Overall Total Payable"}
+        <KPI label={farmerSummary ? `${farmerSummary.name} — Net Payable` : "Overall Net Payable"}
           value={inr(overall.payable)} icon={IndianRupee} tone="text-brand" />
         <KPI label="Total Paid" value={inr(overall.paid)} icon={ArrowDownCircle} tone="text-emerald-600 dark:text-emerald-400" />
         <KPI label="Total Pending" value={inr(overall.pending)} icon={ArrowUpCircle} tone="text-rose-600 dark:text-rose-400" />
       </div>
 
+      {/* Module-wise breakdown */}
       <Card>
         <CardHeader><CardTitle className="text-base">Breakdown by Module</CardTitle></CardHeader>
         <CardContent className="p-0 overflow-x-auto">
@@ -1712,7 +1938,7 @@ function PaymentsPage() {
               ))}
               {bySource.length > 0 && (
                 <tr className="bg-muted/30 font-semibold">
-                  <td className="px-3 py-3">Total</td>
+                  <td className="px-3 py-3">Net Total</td>
                   <td className="px-3 py-3 text-right tabular-nums">{bySource.reduce((a, s) => a + s.count, 0)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(bySource.reduce((a, s) => a + s.total, 0))}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(bySource.reduce((a, s) => a + s.paid, 0))}</td>
@@ -1731,12 +1957,12 @@ function PaymentsPage() {
           <CardContent className="grid grid-cols-2 md:grid-cols-6 gap-4 text-sm">
             <Stat label="Current Purchases" value={inr(farmerSummary.purchases)} />
             <Stat label="Previous Balance" value={inr(farmerSummary.previousBalance)} tone="text-amber-600 dark:text-amber-400" />
-            <Stat
-              label="Current Balance"
-              value={farmerSummary.currentBalance < 0 ? `-${inr(Math.abs(farmerSummary.currentBalance))} adv.` : inr(farmerSummary.currentBalance)}
-              tone={farmerSummary.currentBalance < 0 ? "text-emerald-600 dark:text-emerald-400" : farmerSummary.currentBalance > 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground"}
-            />
-            <Stat label="Total Paid" value={inr(farmerSummary.paid)} tone="text-emerald-600 dark:text-emerald-400" />
+            <Stat label="Previous Balance Pending" value={inr(farmerSummary.previousBalancePending)} tone="text-orange-600 dark:text-orange-400" />
+            {farmerSummary.advanceAvailable > 0 && (
+              <Stat label="Advance (Extra Paid)" value={inr(farmerSummary.advanceAvailable)} tone="text-emerald-600 dark:text-emerald-400" />
+            )}
+            <Stat label="Total Paid (incl. advance)" value={inr(farmerSummary.paid)} tone="text-emerald-600 dark:text-emerald-400" />
+            <Stat label="Total Balance Due" value={inr(farmerSummary.pending)} tone="text-rose-600 dark:text-rose-400" />
             <Stat label="No. of Payments" value={String(farmerSummary.paymentsCount)} />
           </CardContent>
         </Card>
@@ -1762,11 +1988,13 @@ function PaymentsPage() {
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-6 gap-3">
           <div className="space-y-1.5">
             <Label>Farmer</Label>
-            <FarmerFilterSelect
-              value={farmerFilter}
-              farmers={farmers}
-              onValueChange={setFarmerFilter}
-            />
+            <Select value={farmerFilter} onValueChange={setFarmerFilter}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All farmers</SelectItem>
+                {farmers.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <Label>From Date</Label>
@@ -1859,9 +2087,10 @@ function PaymentsPage() {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="p-0 overflow-auto max-h-[75vh]">
-          <table className="w-full text-sm">
-            <thead className="bg-muted text-left sticky top-0 z-10 shadow-sm">
+        <CardContent className="p-0">
+          <div className="max-h-[65vh] overflow-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 z-30 bg-background text-left shadow-sm">
               <tr>
                 <th className="px-3 py-3 w-8">
                   <Checkbox
@@ -1909,11 +2138,18 @@ function PaymentsPage() {
                     {r.farm && <div className="text-[11px] font-normal text-muted-foreground">{r.farm}</div>}
                   </td>
                   <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.reference ?? "—"}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? `${Number(r.raw_qty_kg).toFixed(2)} kg` : "—"}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? `${Number(r.dry_qty_kg).toFixed(2)} kg` : "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? `${r.raw_qty_kg.toFixed(2)} kg` : "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? `${r.dry_qty_kg.toFixed(2)} kg` : "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.total)}</td>
 
-                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(r.paid)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">
+                    <div>{inr(r.paid)}</div>
+                    {Number((r as any).advanceAdjusted ?? 0) > 0 && (
+                      <div className="text-[10px] leading-tight font-medium text-emerald-600/80 dark:text-emerald-300/80">
+                        ({inr(Number((r as any).advanceAdjusted ?? 0))} adjusted from previous balance / advance)
+                      </div>
+                    )}
+                  </td>
                   <td className={cn(
                     "px-3 py-3 text-right tabular-nums",
                     r.pending < 0
@@ -1923,9 +2159,9 @@ function PaymentsPage() {
                     {r.pending < 0 ? `-${inr(Math.abs(r.pending))} adv.` : inr(r.pending)}
                   </td>
                   <td className="px-3 py-3">
-                    {r.source === "previous_balance" && r.pending <= 0 ? (
+                    {r.pending < 0 ? (
                       <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        Paid
+                        Advance
                       </span>
                     ) : (
                       <span className={cn("text-xs font-medium", paymentStatusTone(r.status))}>
@@ -1944,18 +2180,20 @@ function PaymentsPage() {
                   </td>
                 </tr>
               ))}
+            </tbody>
+            <tfoot className="sticky bottom-0 z-20 bg-background/95 backdrop-blur-md shadow-[0_-4px_12px_rgba(0,0,0,0.12)]">
               {filtered.length > 0 && (
-                <tr className="bg-muted/30 font-semibold">
-                  <td className="px-3 py-3" colSpan={7}>Total ({filtered.length} records)</td>
+                <tr className="font-semibold border-t border-border">
+                  <td className="px-3 py-3" colSpan={7}>Net Total ({filtered.length} records)</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(totals.total)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{inr(totals.paid)}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-rose-600 dark:text-rose-400">{inr(totals.pending)}</td>
                   <td colSpan={2}></td>
                 </tr>
               )}
-            </tbody>
-
+            </tfoot>
           </table>
+          </div>
         </CardContent>
       </Card>
 
@@ -1989,14 +2227,7 @@ function PaymentsPage() {
                       {r.direction === "in" ? "Received" : "Paid Out"}
                     </span>
                   </td>
-                  <td className="px-3 py-3 font-medium">
-                    <div>{r.farmer?.name ?? r.party_name ?? "—"}</div>
-                    {r.farm?.name && (
-                      <div className="text-[11px] font-normal text-muted-foreground">
-                        {r.farm.name}
-                      </div>
-                    )}
-                  </td>
+                  <td className="px-3 py-3 font-medium">{r.farmer?.name ?? r.party_name ?? "—"}</td>
                   <td className="px-3 py-3 capitalize">{r.method ?? "—"}</td>
                   <td className="px-3 py-3 tabular-nums">{r.reference_no ?? "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.amount)}</td>
@@ -2056,7 +2287,7 @@ function PaymentsPage() {
               <Input
                 type="number"
                 step="0.01"
-                min="0"
+                min="0.01"
                 className="tabular-nums"
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}

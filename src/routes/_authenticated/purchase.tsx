@@ -27,28 +27,6 @@ import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib
 import { cn } from "@/lib/utils";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 
-const buildCollectionWhatsAppMessage = ({
-  farmerName,
-  farmName,
-  receivingDate,
-  rawQty,
-  transportationUsed,
-}: {
-  farmerName: string;
-  farmName?: string | null;
-  receivingDate: string;
-  rawQty: string;
-  transportationUsed: boolean;
-}) =>
-  `Dear ${farmerName},${farmName?.trim() ? `\n\nFarm Name: ${farmName.trim()}` : ""}
-
-Receiving Date: ${receivingDate}
-Raw Qty: ${rawQty}
-Transportation Used: ${transportationUsed ? "Yes" : "No"}
-
-Thank you,
-Routes Agro Foods and Spices`;
-
 export const Route = createFileRoute("/_authenticated/purchase")({
   component: PurchaseEntryPage,
 });
@@ -93,20 +71,6 @@ const num = (v: string | number | undefined) => {
   return isNaN(n) ? 0 : n;
 };
 
-// UI-only collection status. Payment status remains separate.
-// Pending/drying/polishing database labels are normalized into the three
-// physical-processing states requested for Collection Entry.
-const simpleCollectionStatus = (r: any): "in_process" | "process_completed" | "dispatched" => {
-  if (r?.dispatch_status === "dispatched") return "dispatched";
-  const completed = Boolean(
-    r?.drying_date &&
-    r?.polishing_date &&
-    r?.dry_qty_kg != null &&
-    Number(r.dry_qty_kg) > 0
-  );
-  return completed ? "process_completed" : "in_process";
-};
-
 const DEFAULT_TRANSPORT_RATE = 1;
 
 const emptyForm = {
@@ -144,7 +108,7 @@ function PurchaseEntryPage() {
     farmer: string;
     farm: string;
     transportation: "all" | "yes" | "no";
-    collectionStatus: "all" | "in_process" | "process_completed" | "dispatched";
+    collectionStatus: "all" | "in_process" | "drying" | "polishing" | "process_completed" | "ready_for_dispatch" | "partially_dispatched" | "dispatched";
     paymentStatus: "all" | "paid" | "partial" | "pending";
   };
 
@@ -504,6 +468,7 @@ function PurchaseEntryPage() {
         additional_comments: form.additional_comments || null,
         remarks: form.remarks || null,
         raw_qty_kg: qty,
+        ...(editingId ? {} : { advance_adjusted_amount: advanceAdjusted }),
       };
 
       if (editingId) {
@@ -547,21 +512,21 @@ function PurchaseEntryPage() {
     if (!f) { toast.error("Select a farmer"); return; }
     const phone = f.whatsapp || f.mobile;
     if (!phone) { toast.error("Farmer has no WhatsApp number"); return; }
-    openWhatsApp(
-      phone,
-      buildCollectionWhatsAppMessage({
-        farmerName: f.name,
-        farmName:
-          (data.farm_id
-            ? farms.find((farm) => farm.id === data.farm_id)?.name
-            : farms.length === 1
-              ? farms[0]?.name
-              : null) ?? null,
-        receivingDate: fmtDate(data.purchase_date),
-        rawQty: num(data.raw_qty_kg).toFixed(2),
-        transportationUsed: data.used_transportation === "yes",
-      }),
-    );
+    openWhatsApp(phone, collectionMessage({
+      order_no: extra?.order_no ?? null,
+      farmer_name: f.name,
+      mobile: phone,
+      product: "Cardamom",
+      bags: data.bags || null,
+      raw_qty_kg: num(data.raw_qty_kg).toFixed(2),
+      rate: num(data.rate).toFixed(2),
+      net_amount: computed.total.toFixed(2),
+      date: fmtDate(data.purchase_date),
+      used_transportation: data.used_transportation === "yes",
+      drying_ratio: extra?.drying_ratio ?? null,
+      additional_charges: num(data.additional_charges) > 0 ? num(data.additional_charges).toFixed(2) : null,
+      remarks: data.additional_comments || data.remarks || null,
+    }));
   };
 
   /**
@@ -612,13 +577,9 @@ function PurchaseEntryPage() {
   const loadEntry = (r: any) => {
     setEditingId(r.id);
     setFarmer(r.farmer ? {
-        id: r.farmer.id,
-        name: r.farmer.name,
-        mobile: r.farmer.mobile,
-        whatsapp: r.farmer.whatsapp,
-        district: r.farmer.district,
-        default_rate_per_kg: r.farmer.default_rate_per_kg ?? null,
-      } : null);
+      id: r.farmer.id, name: r.farmer.name, mobile: r.farmer.mobile,
+      whatsapp: r.farmer.whatsapp, district: r.farmer.district,
+    } : null);
     setForm({
       purchase_date: r.purchase_date,
       farm_id: r.farm_id ?? "",
@@ -641,16 +602,22 @@ function PurchaseEntryPage() {
   const sendRowWa = (r: any) => {
     const phone = r.farmer?.whatsapp || r.farmer?.mobile;
     if (!phone) { toast.error("Farmer has no WhatsApp number"); return; }
-    openWhatsApp(
-      phone,
-      buildCollectionWhatsAppMessage({
-        farmerName: r.farmer?.name ?? "Farmer",
-        farmName: r.farm_name_snapshot ?? r.farm?.name ?? null,
-        receivingDate: fmtDate(r.purchase_date),
-        rawQty: Number(r.raw_qty_kg ?? 0).toFixed(2),
-        transportationUsed: !!r.used_transportation,
-      }),
-    );
+    const extras = Number(r.additional_charges ?? 0);
+    openWhatsApp(phone, collectionMessage({
+      order_no: r.order_no ?? r.receipt_no ?? null,
+      farmer_name: r.farmer?.name ?? "Farmer",
+      mobile: phone,
+      product: "Cardamom",
+      bags: r.bags ?? null,
+      raw_qty_kg: Number(r.raw_qty_kg ?? 0).toFixed(2),
+      rate: Number(r.rate ?? 0).toFixed(2),
+      net_amount: Number(r.gross_amount ?? 0).toFixed(2),
+      date: fmtDate(r.purchase_date),
+      used_transportation: !!r.used_transportation,
+      drying_ratio: r.drying_ratio ?? null,
+      additional_charges: extras > 0 ? extras.toFixed(2) : null,
+      remarks: r.additional_comments || r.remarks || null,
+    }));
   };
 
   const setF = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
@@ -662,10 +629,7 @@ function PurchaseEntryPage() {
     if (save.isPending) return;
 
     setPendingSaveAction(action);
-
-    // Require the user to explicitly choose Yes or No every time before saving.
-    setTransportChoice("no");
-
+    setTransportChoice(form.used_transportation === "yes" ? "yes" : "no");
     setTransportRateDraft(
       form.transport_rate ||
         selectedFarm?.transportation_fee?.toString() ||
@@ -721,57 +685,21 @@ function PurchaseEntryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transportApplyToken]);
 
-  const selectFarmerAndOpenDetails = async (selectedFarmer: Farmer) => {
+  const selectFarmerAndOpenDetails = (selectedFarmer: Farmer) => {
     setFarmer(selectedFarmer);
 
-    // For a NEW collection, always load the farmer's CURRENT saved
-    // default rate. Do not rely only on the farmer object held in the
-    // React Query list because that list can contain an older cached value.
-    //
-    // Zero is a valid default rate, so use nullish checking instead of
-    // truthy/falsy checking.
+    // Preserve the existing default-rate and transportation-rate behavior
+    // that was previously applied when pressing the Continue button.
     if (!editingId) {
-      const cachedDefaultRate = selectedFarmer.default_rate_per_kg ?? 0;
-
-      // Set the cached value immediately so the form is responsive.
       setForm((s) => ({
         ...s,
-        rate: String(cachedDefaultRate),
+        rate: s.rate !== "" ? s.rate : (
+          (selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg != null
+            ? String((selectedFarmer as Farmer & { default_rate_per_kg?: number | null }).default_rate_per_kg)
+            : "0"
+        ),
         transport_rate: s.transport_rate || String(DEFAULT_TRANSPORT_RATE),
       }));
-
-      // Then fetch the latest farmer record directly from Supabase.
-      // This guarantees that a rate changed on the Farmers page is
-      // reflected in Collection Entry even if the farmer list is stale.
-      try {
-        const { data: latestFarmer, error } = await supabase
-          .from("farmers")
-          .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge")
-          .eq("id", selectedFarmer.id)
-          .single();
-
-        if (error) throw error;
-
-        const latestDefaultRate = latestFarmer?.default_rate_per_kg ?? 0;
-
-        setFarmer((current) =>
-          current
-            ? {
-                ...current,
-                ...latestFarmer,
-                default_rate_per_kg: latestDefaultRate,
-              }
-            : current,
-        );
-
-        setForm((s) => ({
-          ...s,
-          rate: String(latestDefaultRate),
-        }));
-      } catch (error) {
-        // Keep the cached value if the refresh request fails.
-        console.error("[Collection Entry] Failed to refresh farmer default rate:", error);
-      }
     }
 
     setStep("details");
@@ -862,7 +790,11 @@ function PurchaseEntryPage() {
                 <SelectContent>
                   <SelectItem value="all">All</SelectItem>
                   <SelectItem value="in_process">In Process</SelectItem>
+                  <SelectItem value="drying">Drying</SelectItem>
+                  <SelectItem value="polishing">Polishing</SelectItem>
                   <SelectItem value="process_completed">Process Completed</SelectItem>
+                  <SelectItem value="ready_for_dispatch">Ready for Dispatch</SelectItem>
+                  <SelectItem value="partially_dispatched">Partially Dispatched</SelectItem>
                   <SelectItem value="dispatched">Dispatched</SelectItem>
                 </SelectContent>
               </Select>
@@ -889,9 +821,9 @@ function PurchaseEntryPage() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="p-0 overflow-auto max-h-[75vh]">
-          <table className="w-full text-sm relative">
-            <thead className="bg-muted text-left sticky top-0 z-20 shadow-sm">
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/30 text-left">
               <tr>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Order #</th>
                 <th className="px-4 py-3 text-[11px] uppercase tracking-wide font-semibold text-muted-foreground">Date</th>
@@ -916,7 +848,14 @@ function PurchaseEntryPage() {
                 const locked = dispatched || processDone;
                 const editable = canWrite && !locked;
                 const remaining = Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
-                const displayedStatus = simpleCollectionStatus(r);
+                const collectionStatus = computeCollectionStatus(r);
+                const displayedStatus = collectionStatus === "partially_dispatched"
+                  ? "partially_dispatched"
+                  : godownPurchaseIds?.has(r.id) && remaining > 0
+                    ? "in_godown"
+                    : collectionStatus === "in_process" && r.dry_qty_kg != null
+                      ? "process_completed"
+                      : collectionStatus;
                 return (
                 <tr key={r.id} className="hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3 tabular-nums font-mono text-xs">
@@ -1054,10 +993,7 @@ function PurchaseEntryPage() {
               <div className="border border-border/60 rounded-2xl overflow-hidden bg-card">
                 <button
                   type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    navigate({ to: "/farmers", search: { new: true, from: "collection",} as any });
-                  }}
+                  onClick={() => { setOpen(false); navigate({ to: "/farmers", search: { new: true, from: "collection",} as any }); }}
                   className="w-full text-left px-4 py-3 flex items-center gap-3 border-b border-border/60 hover:bg-brand/10 transition-colors"
                 >
                   <span className="size-8 rounded-full bg-brand/15 text-brand grid place-items-center shrink-0">
@@ -1147,12 +1083,8 @@ function PurchaseEntryPage() {
                       value={form.raw_qty_kg} onChange={(e) => setF("raw_qty_kg", e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>
-                      No. of Bags <span className="text-destructive">*</span>
-                    </Label>
-                    <Input className="h-11 rounded-xl" type="number" min="0"
-                    required value={form.bags} onChange={(e) => setF("bags", e.target.value)} aria-invalid={form.bags.trim() === ""}
-                  />
+                    <Label>No. of Bags<span className="text-destructive"> *</span></Label>
+                    <Input className="h-11 rounded-xl" type="number" min="0" value={form.bags} onChange={(e) => setF("bags", e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Rate per Kg (₹)</Label>
@@ -1438,7 +1370,7 @@ function PurchaseEntryPage() {
               <div className="flex justify-between"><span className="text-muted-foreground">Paid</span><span className="tabular-nums">{inr(viewing.amount_paid ?? 0)}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">Pending</span><span className="tabular-nums">{inr(viewing.pending_amount ?? 0)}</span></div>
               <div className="flex justify-between items-center"><span className="text-muted-foreground">Payment</span><span className={paymentStatusTone(viewing.payment_status)}>{paymentStatusLabel(viewing.payment_status)}</span></div>
-              <div className="flex justify-between items-center"><span className="text-muted-foreground">Status</span><StatusBadge status={simpleCollectionStatus(viewing)} /></div>
+              <div className="flex justify-between items-center"><span className="text-muted-foreground">Status</span><StatusBadge status={computeCollectionStatus(viewing)} /></div>
               {viewing.remarks && <div><div className="text-muted-foreground">Remarks</div><div>{viewing.remarks}</div></div>}
             </div>
           )}

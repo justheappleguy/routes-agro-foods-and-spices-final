@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -17,7 +18,9 @@ type AppRole = "admin" | "staff" | "accountant" | "owner";
  */
 export const ADMIN_EMAIL = "routesagro@gmail.com";
 
-interface AuthContextValue {
+const ROLE_LOAD_TIMEOUT_MS = 4_000;
+
+type AuthContextValue = {
   session: Session | null;
   user: User | null;
   roles: AppRole[];
@@ -27,244 +30,186 @@ interface AuthContextValue {
   canWrite: boolean;
   signOut: () => Promise<void>;
   refreshRoles: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+const VALID_ROLES = new Set<AppRole>([
+  "admin",
+  "staff",
+  "accountant",
+  "owner",
+]);
+
+function parseRoles(data: Array<{ role: string | null }> | null | undefined): AppRole[] {
+  return (data ?? [])
+    .map((row) => row.role)
+    .filter((role): role is AppRole => !!role && VALID_ROLES.has(role as AppRole))
+    .filter((role, index, list) => list.indexOf(role) === index);
 }
 
-const AuthContext = createContext<AuthContextValue | undefined>(
-  undefined,
-);
+/**
+ * Keep role loading bounded so a slow/unavailable user_roles request can
+ * never leave the whole application stuck on the global loading screen.
+ */
+async function loadRolesForUser(userId: string): Promise<AppRole[]> {
+  try {
+    const query = (async () => {
+      const { data, error } = await (supabase.from("user_roles") as any)
+        .select("role")
+        .eq("user_id", userId)
+        .limit(10);
 
-export function AuthProvider({
-  children,
-}: {
-  children: ReactNode;
-}) {
+      if (error) {
+        console.error("Failed to load user roles:", error);
+        return [] as AppRole[];
+      }
+
+      return parseRoles(data as Array<{ role: string | null }> | null | undefined);
+    })();
+
+    const timeout = new Promise<AppRole[]>((resolve) => {
+      window.setTimeout(() => {
+        console.warn(
+          `Role lookup exceeded ${ROLE_LOAD_TIMEOUT_MS}ms; continuing without waiting.`,
+        );
+        resolve([]);
+      }, ROLE_LOAD_TIMEOUT_MS);
+    });
+
+    return await Promise.race([query, timeout]);
+  } catch (error) {
+    console.error("Unexpected error loading roles:", error);
+    return [];
+  }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [loading, setLoading] = useState(true);
-
-  /**
-   * Load roles only after Supabase has a valid authenticated session.
-   *
-   * We intentionally get the current session immediately before
-   * querying user_roles. This prevents a stale/missing JWT from
-   * being used during auth state transitions.
-   */
-  const loadRoles = async (
-    userId?: string,
-  ): Promise<AppRole[]> => {
-    if (!userId) {
-      setRoles([]);
-      return [];
-    }
-
-    try {
-      /**
-       * Make sure the current Supabase client has the latest
-       * authenticated session before querying PostgREST.
-       */
-      const {
-        data: { session: currentSession },
-        error: sessionError,
-      } = await supabase.auth.getSession();
-
-      if (sessionError) {
-        console.error(
-          "Unable to get current session:",
-          sessionError,
-        );
-        setRoles([]);
-        return [];
-      }
-
-      if (
-        !currentSession ||
-        currentSession.user.id !== userId
-      ) {
-        console.warn(
-          "Session changed before roles could be loaded.",
-        );
-        setRoles([]);
-        return [];
-      }
-
-      const { data, error } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", userId);
-
-      if (error) {
-        console.error(
-          "Failed to load user roles:",
-          error,
-        );
-        setRoles([]);
-        return [];
-      }
-
-      const loadedRoles = (data ?? [])
-        .map((row) => row.role as AppRole)
-        .filter(
-          (role): role is AppRole =>
-            role === "admin" ||
-            role === "staff" ||
-            role === "accountant" ||
-            role === "owner",
-        );
-
-      console.log(
-        "User ID:",
-        userId,
-      );
-
-      console.log(
-        "Roles:",
-        loadedRoles,
-      );
-
-      setRoles(loadedRoles);
-
-      return loadedRoles;
-    } catch (error) {
-      console.error(
-        "Unexpected error loading roles:",
-        error,
-      );
-
-      setRoles([]);
-      return [];
-    }
-  };
+  const mountedRef = useRef(true);
+  const roleLoadGeneration = useRef(0);
 
   useEffect(() => {
-    let mounted = true;
+    mountedRef.current = true;
 
-    /**
-     * Initial session loading.
-     *
-     * Load the session first, then load roles.
-     */
+    const applyRoles = async (userId: string, generation: number) => {
+      const loadedRoles = await loadRolesForUser(userId);
+
+      if (!mountedRef.current || generation !== roleLoadGeneration.current) {
+        return;
+      }
+
+      setRoles(loadedRoles);
+    };
+
     const initializeAuth = async () => {
       try {
+        // One session lookup only. The old implementation called getSession()
+        // again inside loadRoles(), doubling the bootstrap auth round-trip.
         const {
           data: { session: initialSession },
           error,
         } = await supabase.auth.getSession();
 
-        if (!mounted) return;
+        if (!mountedRef.current) return;
 
         if (error) {
-          console.error(
-            "Failed to initialize authentication:",
-            error,
-          );
-
+          console.error("Failed to initialize authentication:", error);
           setSession(null);
           setRoles([]);
-          setLoading(false);
           return;
         }
 
         setSession(initialSession);
 
         if (initialSession?.user?.id) {
-          await loadRoles(initialSession.user.id);
+          roleLoadGeneration.current += 1;
+          const generation = roleLoadGeneration.current;
+          await applyRoles(initialSession.user.id, generation);
         } else {
           setRoles([]);
         }
       } catch (error) {
-        console.error(
-          "Authentication initialization failed:",
-          error,
-        );
+        console.error("Authentication initialization failed:", error);
 
-        if (mounted) {
+        if (mountedRef.current) {
           setSession(null);
           setRoles([]);
         }
       } finally {
-        if (mounted) {
+        if (mountedRef.current) {
           setLoading(false);
         }
       }
     };
 
-    initializeAuth();
+    void initializeAuth();
 
-    /**
-     * Listen for authentication changes.
-     *
-     * IMPORTANT:
-     * Do not perform the database role query directly inside
-     * the auth callback. Supabase can still be updating its
-     * session state at that exact moment.
-     */
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(
-      (event, newSession) => {
-        if (!mounted) return;
+    } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (!mountedRef.current) return;
 
-        console.log(
-          "Auth state changed:",
-          event,
-        );
-
+      // TOKEN_REFRESHED / INITIAL_SESSION should not block the entire UI.
+      // They only update the in-memory session.
+      if (event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") {
         setSession(newSession);
-        setLoading(true);
+        return;
+      }
 
-        /**
-         * Defer the role query until after the auth callback
-         * finishes and Supabase has completed its internal
-         * session update.
-         */
-        setTimeout(async () => {
-          if (!mounted) return;
+      setSession(newSession);
 
-          if (newSession?.user?.id) {
-            await loadRoles(newSession.user.id);
-          } else {
-            setRoles([]);
-          }
+      if (event === "SIGNED_OUT") {
+        roleLoadGeneration.current += 1;
+        setRoles([]);
+        setLoading(false);
+        return;
+      }
 
-          if (mounted) {
+      if (
+        event === "SIGNED_IN" ||
+        event === "USER_UPDATED" ||
+        event === "PASSWORD_RECOVERY"
+      ) {
+        roleLoadGeneration.current += 1;
+        const generation = roleLoadGeneration.current;
+        const userId = newSession?.user?.id;
+
+        if (!userId) {
+          setRoles([]);
+          setLoading(false);
+          return;
+        }
+
+        // Defer the role request until Supabase finishes its auth callback.
+        const timer = window.setTimeout(async () => {
+          await applyRoles(userId, generation);
+          if (mountedRef.current && generation === roleLoadGeneration.current) {
             setLoading(false);
           }
         }, 0);
-      },
-    );
+
+        // Store a cleanup handle on the window object is unnecessary; React
+        // cleanup below covers the subscription and mountedRef prevents stale
+        // state updates. This timer is intentionally tiny (0ms).
+        void timer;
+      }
+    });
 
     return () => {
-      mounted = false;
+      mountedRef.current = false;
+      roleLoadGeneration.current += 1;
       subscription.unsubscribe();
     };
   }, []);
 
-  const email = (
-    session?.user?.email ?? ""
-  ).toLowerCase();
+  const email = (session?.user?.email ?? "").toLowerCase();
+  const isLegacyAdminEmail = email === ADMIN_EMAIL.toLowerCase();
 
-  const isLegacyAdminEmail =
-    email === ADMIN_EMAIL.toLowerCase();
+  const isAdmin = roles.includes("admin") || isLegacyAdminEmail;
 
-  /**
-   * Real role-based authorization.
-   *
-   * Admin is granted through the database role.
-   * The legacy email remains supported for the configured
-   * legacy admin account.
-   */
-  const isAdmin =
-    roles.includes("admin") ||
-    isLegacyAdminEmail;
-
-  /**
-   * Authorized users:
-   *
-   * admin
-   * owner
-   * staff
-   * accountant
-   */
   const isAuthorized =
     !!session &&
     (
@@ -274,24 +219,18 @@ export function AuthProvider({
       roles.includes("accountant")
     );
 
-  /**
-   * Writing is currently allowed for authenticated,
-   * authorized application users.
-   */
   const canWrite = isAuthorized;
 
   const signOut = async () => {
+    roleLoadGeneration.current += 1;
     setRoles([]);
     setSession(null);
+    setLoading(false);
 
-    const { error } =
-      await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
 
     if (error) {
-      console.error(
-        "Sign out failed:",
-        error,
-      );
+      console.error("Sign out failed:", error);
     }
   };
 
@@ -300,16 +239,26 @@ export function AuthProvider({
       data: { session: currentSession },
     } = await supabase.auth.getSession();
 
+    if (!mountedRef.current) return;
+
     if (!currentSession?.user?.id) {
+      roleLoadGeneration.current += 1;
       setRoles([]);
+      setSession(null);
       return;
     }
 
     setSession(currentSession);
 
-    await loadRoles(
-      currentSession.user.id,
-    );
+    roleLoadGeneration.current += 1;
+    const generation = roleLoadGeneration.current;
+    const loadedRoles = await loadRolesForUser(currentSession.user.id);
+
+    if (!mountedRef.current || generation !== roleLoadGeneration.current) {
+      return;
+    }
+
+    setRoles(loadedRoles);
   };
 
   const value: AuthContextValue = {
@@ -324,21 +273,14 @@ export function AuthProvider({
     refreshRoles,
   };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
-  const context =
-    useContext(AuthContext);
+  const context = useContext(AuthContext);
 
   if (!context) {
-    throw new Error(
-      "useAuth must be used within AuthProvider",
-    );
+    throw new Error("useAuth must be used within AuthProvider");
   }
 
   return context;

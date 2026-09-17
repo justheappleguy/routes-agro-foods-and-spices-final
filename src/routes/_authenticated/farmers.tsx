@@ -322,18 +322,39 @@ function FarmersPage() {
     return raw;
   };
 
+  // Total opening balance = farmer-level opening + explicit farm-level openings.
+  // This is the amount that should match Current Balance when there are no
+  // purchases or outgoing payments yet.
+  const totalOpeningBalanceFor = (farmer: Farmer): number => {
+    const farmerOpening = originalPreviousBalance(farmer);
+    const farmOpening = farmBalances
+      .filter((farm) => farm.farmer_id === farmer.id)
+      .reduce(
+        (sum, farm) =>
+          sum +
+          Number(
+            farm.opening_balance_original ??
+              parseSignedAmount(farm.opening_balance),
+          ),
+        0,
+      );
+
+    return farmerOpening + farmOpening;
+  };
+
   const totals = useMemo(() => {
     return filtered.reduce(
       (acc, f) => {
         const s = (stats as any)[f.id];
         acc.weight += Number(s?.weight ?? 0);
         acc.earned += Number(s?.earned ?? 0);
+        acc.previous += totalOpeningBalanceFor(f);
         acc.current += Number(s?.currentBalance ?? 0);
         return acc;
       },
-      { weight: 0, earned: 0, current: 0 },
+      { weight: 0, earned: 0, previous: 0, current: 0 },
     );
-  }, [filtered, stats]);
+  }, [filtered, stats, farmBalances]);
 
   const currentBalanceFor = (farmer: Farmer): number =>
     Number((stats as any)[farmer.id]?.currentBalance ?? 0);
@@ -347,7 +368,7 @@ function FarmersPage() {
     ];
     const rows = filtered.map((f) => {
       const s = (stats as any)[f.id];
-      const previous = originalPreviousBalance(f);
+      const previous = totalOpeningBalanceFor(f);
       const farmOpening = farmBalances
         .filter((farm) => farm.farmer_id === f.id)
         .reduce((sum, farm) =>
@@ -718,16 +739,16 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-right tabular-nums">{kg((stats as any)[f.id]?.weight ?? 0)}</td>
                   <td
                     className={`px-4 py-3 text-right tabular-nums font-medium ${
-                      originalPreviousBalance(f) < 0
+                      totalOpeningBalanceFor(f) < 0
                         ? "text-emerald-600 dark:text-emerald-400"
-                        : originalPreviousBalance(f) > 0
+                        : totalOpeningBalanceFor(f) > 0
                           ? "text-rose-600 dark:text-rose-400"
                           : "text-foreground"
                     }`}
                   >
-                    {originalPreviousBalance(f) < 0
-                      ? `-${inr(Math.abs(originalPreviousBalance(f)))} adv.`
-                      : inr(originalPreviousBalance(f))}
+                    {totalOpeningBalanceFor(f) < 0
+                      ? `-${inr(Math.abs(totalOpeningBalanceFor(f)))} adv.`
+                      : inr(totalOpeningBalanceFor(f))}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
                   <td
@@ -778,16 +799,16 @@ function FarmersPage() {
                   <td className="px-4 py-3 text-right tabular-nums">{kg(totals.weight)}</td>
                   <td
                     className={`px-4 py-3 text-right tabular-nums ${
-                      filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0) < 0
+                      totals.previous < 0
                         ? "text-emerald-600 dark:text-emerald-400"
-                        : filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0) > 0
+                        : totals.previous > 0
                           ? "text-rose-600 dark:text-rose-400"
                           : "text-foreground"
                     }`}
                   >
-                    {filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0) < 0
-                      ? `-${inr(Math.abs(filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0)))} adv.`
-                      : inr(filtered.reduce((sum, f) => sum + originalPreviousBalance(f), 0))}
+                    {totals.previous < 0
+                      ? `-${inr(Math.abs(totals.previous))} adv.`
+                      : inr(totals.previous)}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
                   <td
@@ -878,7 +899,7 @@ function FarmerProfileDialog({ farmer }: { farmer: Farmer }) {
           {farmer.panchayat && <div><span className="text-foreground font-medium">Location:</span> {farmer.panchayat}</div>}
           {farmer.district && <div><span className="text-foreground font-medium">District:</span> {farmer.district}</div>}
           {farmer.farm_location && <div className="col-span-2"><span className="text-foreground font-medium">Farm Location:</span> {farmer.farm_location}</div>}
-          <div><span className="text-foreground font-medium">Previous Balance:</span>{" "}{inr(Number(farmer.previous_balance ?? 0))}</div>
+          <div><span className="text-foreground font-medium">Farmer Previous Balance:</span>{" "}{inr(Number(farmer.previous_balance ?? 0))}</div>
           {farmer.previous_balance_date && (
             <div><span className="text-foreground font-medium">Balance Date:</span> {fmtDate(farmer.previous_balance_date)}</div>
           )}
