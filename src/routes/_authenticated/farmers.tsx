@@ -21,6 +21,7 @@ import { previousBalanceParts } from "@/lib/payment-status";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { SACK_RATE } from "@/lib/sack-export";
+import { lotCharge, type WarehouseLot } from "@/lib/godown";
 import * as XLSX from "xlsx";
 
 export const Route = createFileRoute("/_authenticated/farmers")({
@@ -208,7 +209,7 @@ function FarmersPage() {
   const { data: stats = {} } = useQuery({
     queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer],
     queryFn: async () => {
-      const [purchaseRes, paymentRes, sackReturnRes] = await Promise.all([
+      const [purchaseRes, paymentRes, sackReturnRes, warehouseRes] = await Promise.all([
         supabase
           .from("purchases")
           .select("farmer_id,raw_qty_kg,net_weight,gross_amount,total_sacks_used,dry_sacks_count,advance_adjusted_amount")
@@ -222,55 +223,96 @@ function FarmersPage() {
         (supabase as any).from("sack_returns")
           .select("farmer_id,sacks_returned")
           .limit(10000),
+        (supabase as any).from("warehouse_lots")
+          .select(
+            "id,farmer_id,status,total_weight,rate_per_kg_per_day,approval_date,release_date,final_charge,storage_days_final"
+          )
+          .in("status", ["approved", "released"]),
       ]);
 
       if (purchaseRes.error) throw purchaseRes.error;
       if (paymentRes.error) throw paymentRes.error;
       if (sackReturnRes.error) throw sackReturnRes.error;
+      if (warehouseRes.error) throw warehouseRes.error;
 
       const returnedSacksByFarmer: Record<string, number> = {};
       for (const r of (sackReturnRes.data ?? []) as any[]) {
         if (!r.farmer_id) continue;
         returnedSacksByFarmer[r.farmer_id] =
-          (returnedSacksByFarmer[r.farmer_id] ?? 0) + Math.max(0, Number(r.sacks_returned ?? 0));
+          (returnedSacksByFarmer[r.farmer_id] ?? 0) +
+          Math.max(0, Number(r.sacks_returned ?? 0));
       }
 
-      const acc: Record<string, {
-        weight: number;
-        earned: number;
-        purchaseTotal: number;
-        paymentsOut: number;
-        currentBalance: number;
-        sackCharge: number;
-        sackUsed: number;
-        sackReturned: number;
-        advanceAdjusted: number;
-      }> = {};
+      const acc: Record<
+        string,
+        {
+          weight: number;
+          earned: number;
+          purchaseTotal: number;
+          paymentsOut: number;
+          currentBalance: number;
+          sackCharge: number;
+          sackUsed: number;
+          sackReturned: number;
+          advanceAdjusted: number;
+          warehouseCharge: number;
+        }
+      > = {};
+
+      const ensureFarmer = (farmerId: string) =>
+        (acc[farmerId] ??= {
+          weight: 0,
+          earned: 0,
+          purchaseTotal: 0,
+          paymentsOut: 0,
+          currentBalance: 0,
+          sackCharge: 0,
+          sackUsed: 0,
+          sackReturned: 0,
+          advanceAdjusted: 0,
+          warehouseCharge: 0,
+        });
 
       for (const r of (purchaseRes.data ?? []) as any[]) {
         if (!r.farmer_id) continue;
-        const s = (acc[r.farmer_id] ??= {
-          weight: 0, earned: 0, purchaseTotal: 0, paymentsOut: 0, currentBalance: 0, sackCharge: 0, sackUsed: 0, sackReturned: 0, advanceAdjusted: 0,
-        });
+        const s = ensureFarmer(r.farmer_id);
         s.weight += Number(r.raw_qty_kg ?? r.net_weight ?? 0);
         s.earned += Number(r.gross_amount ?? 0);
         s.purchaseTotal += Number(r.gross_amount ?? 0);
-        s.sackUsed += Math.max(0, Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0));
-        s.advanceAdjusted += Math.max(0, Number(r.advance_adjusted_amount ?? 0));
+        s.sackUsed += Math.max(
+          0,
+          Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0),
+        );
+        s.advanceAdjusted += Math.max(
+          0,
+          Number(r.advance_adjusted_amount ?? 0),
+        );
       }
 
       for (const r of (paymentRes.data ?? []) as any[]) {
         if (!r.farmer_id) continue;
-        const s = (acc[r.farmer_id] ??= {
-          weight: 0, earned: 0, purchaseTotal: 0, paymentsOut: 0, currentBalance: 0, sackCharge: 0, sackUsed: 0, sackReturned: 0, advanceAdjusted: 0,
-        });
+        const s = ensureFarmer(r.farmer_id);
         s.paymentsOut += Math.max(0, Number(r.amount ?? 0));
       }
 
+      // Approved lots accrue live warehouse charges every day.
+      // Released lots use their finalized stored charge.
+      for (const r of (warehouseRes.data ?? []) as any[]) {
+        if (!r.farmer_id) continue;
+
+        const s = ensureFarmer(r.farmer_id);
+        const lot = r as WarehouseLot;
+        const isLive = lot.status === "approved";
+
+        const charge = isLive
+          ? Math.round(lotCharge(lot) * 100) / 100
+          : Math.round(Number(r.final_charge ?? 0) * 100) / 100;
+
+        s.warehouseCharge += Math.max(0, charge);
+      }
+
       for (const farmer of farmers) {
-        const s = (acc[farmer.id] ??= {
-          weight: 0, earned: 0, purchaseTotal: 0, paymentsOut: 0, currentBalance: 0, sackCharge: 0, sackUsed: 0, sackReturned: 0, advanceAdjusted: 0,
-        });
+        const s = ensureFarmer(farmer.id);
 
         const rawPrevious = Number(farmer.previous_balance ?? 0);
         const openingPaid = Number(openingPaymentsByFarmer[farmer.id] ?? 0);
@@ -290,21 +332,30 @@ function FarmersPage() {
             return sum + parseSignedAmount(farm.opening_balance);
           }, 0);
 
-        const returnedSacks = Number(returnedSacksByFarmer[farmer.id] ?? 0);
+        const returnedSacks = Number(
+          returnedSacksByFarmer[farmer.id] ?? 0,
+        );
         s.sackReturned = returnedSacks;
-        s.sackCharge = Math.max(0, s.sackUsed - returnedSacks) * SACK_RATE;
+        s.sackCharge =
+          Math.max(0, s.sackUsed - returnedSacks) * SACK_RATE;
 
-        // Routes sack charges are part of the farmer's outstanding balance.
-        // Farmer-owned sacks never enter this calculation because only
-        // total_sacks_used/dry_sacks_count (Routes sacks) are billable here.
-        // Sack payments are already included in paymentsOut via the Payments page.
+        // Current Balance includes live/finalized warehouse charges.
         s.currentBalance =
-          originalPrevious + farmOpeningTotal + s.purchaseTotal + s.sackCharge - s.paymentsOut;
+          originalPrevious +
+          farmOpeningTotal +
+          s.purchaseTotal +
+          s.sackCharge +
+          s.warehouseCharge -
+          s.paymentsOut;
       }
 
       return acc;
     },
     enabled: farmers.length > 0,
+    // Recalculate the live warehouse amount while the Farmers page is open.
+    // The warehouse charge therefore changes automatically as the day changes.
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: true,
   });
 
   const filtered = useMemo(() => {
@@ -349,11 +400,12 @@ function FarmersPage() {
         acc.earned += Number(s?.earned ?? 0);
         acc.current += Number(s?.currentBalance ?? 0);
         acc.sackCharge += Number(s?.sackCharge ?? 0);
+        acc.warehouseCharge += Number(s?.warehouseCharge ?? 0);
         acc.farmOpening += farmOpeningFor(f.id);
         acc.previousCombined += combinedPreviousBalanceFor(f);
         return acc;
       },
-      { weight: 0, earned: 0, current: 0, sackCharge: 0, farmOpening: 0, previousCombined: 0 },
+      { weight: 0, earned: 0, current: 0, sackCharge: 0, warehouseCharge: 0, farmOpening: 0, previousCombined: 0 },
     );
   }, [filtered, stats]);
 
@@ -366,138 +418,281 @@ function FarmersPage() {
       return;
     }
 
-    const money = (value: number) =>
-      Number((Number(value) || 0).toFixed(2));
+    const money = (value: number) => Number((Number(value) || 0).toFixed(2));
+    const quantity = (value: number) => Number((Number(value) || 0).toFixed(2));
 
-    const farmRows = farmers.flatMap((farmer) => {
+    const farmerRows = farmers.map((farmer) => {
       const s = (stats as any)[farmer.id] ?? {};
-      const farms = farmBalances.filter(
-        (farm) => farm.farmer_id === farmer.id,
-      );
+      const farms = farmBalances.filter((farm) => farm.farmer_id === farmer.id);
 
       const farmerPrevious = originalPreviousBalance(farmer);
+      const farmOpening = farms.reduce(
+        (sum, farm) =>
+          sum +
+          Number(
+            farm.opening_balance_original ??
+              parseSignedAmount(farm.opening_balance),
+          ),
+        0,
+      );
+      const combinedPrevious = farmerPrevious + farmOpening;
       const currentBalance = Number(s.currentBalance ?? 0);
-      const location = [farmer.panchayat, farmer.district]
-        .filter(Boolean)
-        .join(" / ");
 
-      const makeRow = (
-        farmName: string,
-        farmPreviousBalance: number,
-      ) => ({
+      return {
+        "Farmer ID": farmer.id,
         "Farmer Name": farmer.name,
-        "Mobile Number": farmer.mobile,
-        Location: location,
-        "Farm Name": farmName,
-        "Previous Balance": money(farmerPrevious),
-        "Farm Previous Balance": money(farmPreviousBalance),
+        Mobile: farmer.mobile,
+        WhatsApp: farmer.whatsapp ?? "",
+        Location: farmer.panchayat ?? "",
+        District: farmer.district ?? "",
+        Address: farmer.address ?? "",
+        "Default Rate/Kg": money(Number(farmer.default_rate_per_kg ?? 0)),
+        "Collection Charge": money(Number(farmer.collection_charge ?? 0)),
+        "Bank Name": farmer.bank_name ?? "",
+        "Account Number": farmer.account_number ?? "",
+        IFSC: farmer.ifsc_code ?? "",
+        Notes: farmer.notes ?? "",
+        "Farm Count": farms.length,
+        "Farm Names": farms.length
+          ? farms.map((farm) => farm.name).filter(Boolean).join(" | ")
+          : "Farmer-level / Default",
+        "Farmer Previous Balance": money(farmerPrevious),
+        "Farm Opening Balance": money(farmOpening),
+        "Combined Previous Balance": money(combinedPrevious),
+        "Total Weight (kg)": quantity(s.weight),
         "Total Earned": money(s.earned),
-        "Sack Charge": money(s.sackCharge),
+        "Total Paid (Cash/Ledger)": money(s.paymentsOut),
         "Advance Adjusted": money(s.advanceAdjusted),
+        "Total Paid (Incl. Advance)": money(
+          Number(s.paymentsOut ?? 0) + Number(s.advanceAdjusted ?? 0),
+        ),
+        "Sacks Used": quantity(s.sackUsed),
+        "Sacks Returned": quantity(s.sackReturned),
+        "Billable Sacks": quantity(
+          Math.max(
+            0,
+            Number(s.sackUsed ?? 0) - Number(s.sackReturned ?? 0),
+          ),
+        ),
+        "Sack Charge": money(s.sackCharge),
+        "Warehouse Charge": money(s.warehouseCharge),
         "Pending Balance": money(Math.max(0, currentBalance)),
+        "Advance / Credit": money(Math.max(0, -currentBalance)),
         "Current Balance": money(currentBalance),
-      });
-
-      // No explicit farm: still export the farmer once.
-      if (!farms.length) {
-        return [makeRow("—", 0)];
-      }
-
-      // Multi-farm farmers get one row per farm, with the
-      // farm-specific immutable opening balance on that row.
-      return farms.map((farm) => {
-        const farmPreviousBalance = Number(
-          farm.opening_balance_original ??
-            parseSignedAmount(farm.opening_balance),
-        );
-
-        return makeRow(farm.name || "—", farmPreviousBalance);
-      });
+      };
     });
 
-    // Keep the report clean and useful: one sheet, one row per farm.
-    const totalFarmPrevious = farmRows.reduce(
-      (sum, row) => sum + Number(row["Farm Previous Balance"] ?? 0),
+    const farmRows: Record<string, unknown>[] = [];
+
+for (const farmer of farmers) {
+  const s = (stats as any)[farmer.id] ?? {};
+
+  const farms = farmBalances.filter(
+    (farm) => farm.farmer_id === farmer.id,
+  );
+
+  const currentBalance = Number(
+    s.currentBalance ?? 0,
+  );
+
+  if (!farms.length) {
+    farmRows.push({
+      "Farmer Name": farmer.name,
+      Mobile: farmer.mobile,
+      District: farmer.district ?? "",
+      "Farm Name": "Farmer-level / Default",
+      "Farm Location": farmer.farm_location ?? "",
+      "Transportation Fee": "",
+      "Farm Opening Date": "",
+      "Farm Opening Note": "",
+      "Farm Opening Original": 0,
+      "Farm Opening Paid": 0,
+      "Farm Opening Pending": 0,
+      "Farmer Previous Balance": money(
+        originalPreviousBalance(farmer),
+      ),
+      "Combined Previous Balance": money(
+        originalPreviousBalance(farmer),
+      ),
+      "Total Weight (kg)": quantity(s.weight),
+      "Total Earned": money(s.earned),
+      "Total Paid (Cash/Ledger)": money(
+        s.paymentsOut,
+      ),
+      "Advance Adjusted": money(
+        s.advanceAdjusted,
+      ),
+      "Sack Charge": money(
+        s.sackCharge,
+      ),
+      "Warehouse Charge": money(
+        s.warehouseCharge,
+      ),
+      "Pending Balance": money(
+        Math.max(0, currentBalance),
+      ),
+      "Current Balance": money(
+        currentBalance,
+      ),
+    });
+
+    continue;
+  }
+
+  for (const farm of farms) {
+    const opening = Number(
+      farm.opening_balance_original ??
+        parseSignedAmount(farm.opening_balance),
+    );
+
+    const paid = Math.max(
+      0,
+      Number(farm.opening_balance_paid ?? 0),
+    );
+
+    const pending =
+      opening < 0
+        ? opening
+        : Math.max(
+            0,
+            opening - Math.min(opening, paid),
+          );
+
+    farmRows.push({
+      "Farmer Name": farmer.name,
+      Mobile: farmer.mobile,
+      District: farmer.district ?? "",
+      "Farm Name": farm.name,
+      "Farm Location": farm.location ?? "",
+      "Transportation Fee": money(
+        Number(farm.transportation_fee ?? 0),
+      ),
+      "Farm Opening Date":
+        farm.opening_balance_date ?? "",
+      "Farm Opening Note":
+        farm.opening_balance_note ?? "",
+      "Farm Opening Original": money(opening),
+      "Farm Opening Paid": money(paid),
+      "Farm Opening Pending": money(pending),
+      "Farmer Previous Balance": money(
+        originalPreviousBalance(farmer),
+      ),
+      "Combined Previous Balance": money(
+        combinedPreviousBalanceFor(farmer),
+      ),
+      "Total Weight (kg)": quantity(s.weight),
+      "Total Earned": money(s.earned),
+      "Total Paid (Cash/Ledger)": money(
+        s.paymentsOut,
+      ),
+      "Advance Adjusted": money(
+        s.advanceAdjusted,
+      ),
+      "Sack Charge": money(
+        s.sackCharge,
+      ),
+      "Warehouse Charge": money(
+        s.warehouseCharge,
+      ),
+      "Pending Balance": money(
+        Math.max(0, currentBalance),
+      ),
+      "Current Balance": money(
+        currentBalance,
+      ),
+    });
+  }
+}
+    const totalWeight = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Total Weight (kg)"] ?? 0),
+      0,
+    );
+    const totalEarned = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Total Earned"] ?? 0),
+      0,
+    );
+    const totalCashPaid = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Total Paid (Cash/Ledger)"] ?? 0),
+      0,
+    );
+    const totalAdvanceAdjusted = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Advance Adjusted"] ?? 0),
+      0,
+    );
+    const totalSackCharge = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Sack Charge"] ?? 0),
+      0,
+    );
+    const totalWarehouseCharge = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Warehouse Charge"] ?? 0),
+      0,
+    );
+    const totalPending = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Pending Balance"] ?? 0),
+      0,
+    );
+    const totalCurrent = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Current Balance"] ?? 0),
+      0,
+    );
+    const totalFarmerPrevious = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Farmer Previous Balance"] ?? 0),
+      0,
+    );
+    const totalFarmOpening = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Farm Opening Balance"] ?? 0),
+      0,
+    );
+    const totalCombinedPrevious = farmerRows.reduce(
+      (sum, row) => sum + Number(row["Combined Previous Balance"] ?? 0),
       0,
     );
 
-    const totalEarned = farmers.reduce(
-      (sum, farmer) => sum + Number((stats as any)[farmer.id]?.earned ?? 0),
-      0,
-    );
-
-    const totalSackCharge = farmers.reduce(
-      (sum, farmer) =>
-        sum + Number((stats as any)[farmer.id]?.sackCharge ?? 0),
-      0,
-    );
-
-    const totalAdvanceAdjusted = farmers.reduce(
-      (sum, farmer) =>
-        sum + Number((stats as any)[farmer.id]?.advanceAdjusted ?? 0),
-      0,
-    );
-
-    const totalCurrentBalance = farmers.reduce(
-      (sum, farmer) =>
-        sum + Number((stats as any)[farmer.id]?.currentBalance ?? 0),
-      0,
-    );
-
-    const totalPendingBalance = farmers.reduce(
-      (sum, farmer) =>
-        sum +
-        Math.max(
-          0,
-          Number((stats as any)[farmer.id]?.currentBalance ?? 0),
-        ),
-      0,
-    );
-
-    const ws = XLSX.utils.json_to_sheet(farmRows);
-
-    ws["!cols"] = [
-      { wch: 30 }, // Farmer Name
-      { wch: 18 }, // Mobile Number
-      { wch: 28 }, // Location
-      { wch: 30 }, // Farm Name
-      { wch: 20 }, // Previous Balance
-      { wch: 22 }, // Farm Previous Balance
-      { wch: 18 }, // Total Earned
-      { wch: 16 }, // Sack Charge
-      { wch: 18 }, // Advance Adjusted
-      { wch: 20 }, // Pending Balance
-      { wch: 20 }, // Current Balance
-    ];
-
-    ws["!autofilter"] = {
-      ref: `A1:K${farmRows.length + 1}`,
-    };
-
-    const totalStartRow = farmRows.length + 3;
-
-    XLSX.utils.sheet_add_aoa(
-      ws,
-      [
-        ["REPORT TOTALS"],
-        ["Farmers", farmers.length],
-        ["Farm Rows", farmRows.length],
-        ["Farm Previous Balance", money(totalFarmPrevious)],
-        ["Total Earned", money(totalEarned)],
-        ["Sack Charge", money(totalSackCharge)],
-        ["Advance Adjusted", money(totalAdvanceAdjusted)],
-        ["Pending Balance", money(totalPendingBalance)],
-        ["Current Balance", money(totalCurrentBalance)],
-      ],
-      { origin: `A${totalStartRow}` },
-    );
-
-    ws["!rows"] = [
-      { hpt: 24 },
+    const totalsRows = [
+      ["Report", "Farmers Report"],
+      ["Generated", new Date().toLocaleString("en-IN")],
+      ["Farmers", farmers.length],
+      ["Farm Records", farmRows.length],
+      ["Total Weight (kg)", quantity(totalWeight)],
+      ["Farmer Previous Balance", money(totalFarmerPrevious)],
+      ["Farm Opening Balance", money(totalFarmOpening)],
+      ["Combined Previous Balance", money(totalCombinedPrevious)],
+      ["Total Earned", money(totalEarned)],
+      ["Total Paid (Cash/Ledger)", money(totalCashPaid)],
+      ["Advance Adjusted", money(totalAdvanceAdjusted)],
+      ["Total Paid (Incl. Advance)", money(totalCashPaid + totalAdvanceAdjusted)],
+      ["Sack Charge", money(totalSackCharge)],
+      ["Warehouse Charge", money(totalWarehouseCharge)],
+      ["Pending Balance", money(totalPending)],
+      ["Current Balance", money(totalCurrent)],
     ];
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Farmers Report");
+    const summaryWs = XLSX.utils.json_to_sheet(farmerRows);
+    const farmWs = XLSX.utils.json_to_sheet(farmRows);
+    const totalsWs = XLSX.utils.aoa_to_sheet(totalsRows);
+
+    summaryWs["!cols"] = [
+      { wch: 38 }, { wch: 24 }, { wch: 16 }, { wch: 16 }, { wch: 18 },
+      { wch: 18 }, { wch: 34 }, { wch: 14 }, { wch: 18 }, { wch: 16 },
+      { wch: 18 }, { wch: 18 }, { wch: 34 }, { wch: 20 }, { wch: 20 },
+      { wch: 22 }, { wch: 18 }, { wch: 18 }, { wch: 22 }, { wch: 18 },
+      { wch: 24 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 16 },
+      { wch: 18 }, { wch: 18 }, { wch: 18 },
+    ];
+
+    farmWs["!cols"] = [
+      { wch: 28 }, { wch: 16 }, { wch: 18 }, { wch: 28 }, { wch: 28 },
+      { wch: 20 }, { wch: 18 }, { wch: 28 }, { wch: 16 }, { wch: 18 },
+      { wch: 22 }, { wch: 20 }, { wch: 22 }, { wch: 18 }, { wch: 18 },
+      { wch: 22 }, { wch: 18 }, { wch: 18 }, { wch: 18 },
+    ];
+
+    totalsWs["!cols"] = [{ wch: 34 }, { wch: 24 }];
+
+    XLSX.utils.book_append_sheet(wb, summaryWs, "Farmer Summary");
+    XLSX.utils.book_append_sheet(wb, farmWs, "Farm Details");
+    XLSX.utils.book_append_sheet(wb, totalsWs, "Report Totals");
 
     XLSX.writeFile(
       wb,
@@ -505,9 +700,7 @@ function FarmersPage() {
       { bookType: "xlsx" },
     );
 
-    toast.success(
-      `Excel report ready — ${farmers.length} farmers, ${farmRows.length} farm rows`,
-    );
+    toast.success(`Excel report ready — ${farmers.length} farmers`);
   };
 
   const save = useMutation({
@@ -816,16 +1009,17 @@ function FarmersPage() {
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Previous Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Total Earned</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Sack Charge</th>
+                <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Warehouse Charge</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Current Balance</th>
                 <th className="px-4 py-3 text-[11px] uppercase font-semibold text-muted-foreground text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading && (
-                <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
               )}
               {!isLoading && filtered.length === 0 && (
-                <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
+                <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
               )}
               {filtered.map((f) => (
                 <tr key={f.id} className="hover:bg-muted/30">
@@ -868,6 +1062,7 @@ function FarmersPage() {
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.earned ?? 0)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.sackCharge ?? 0)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr((stats as any)[f.id]?.warehouseCharge ?? 0)}</td>
                   <td
                     className={`px-4 py-3 text-right tabular-nums font-medium ${
                       currentBalanceFor(f) < 0
@@ -930,6 +1125,7 @@ function FarmersPage() {
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr(totals.earned)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{inr(totals.sackCharge)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{inr(totals.warehouseCharge)}</td>
                   <td
                     className={`px-4 py-3 text-right tabular-nums ${
                       totals.current < 0
@@ -952,7 +1148,7 @@ function FarmersPage() {
       </Card>
 
       <Dialog open={!!profileFarmer} onOpenChange={(o) => !o && setProfileFarmer(null)}>
-        {profileFarmer && <FarmerProfileDialog farmer={profileFarmer} farmBalances={farmBalances} />}
+        {profileFarmer && <FarmerProfileDialog farmer={profileFarmer} farmBalances={farmBalances} warehouseCharge={Number((stats as any)[profileFarmer.id]?.warehouseCharge ?? 0)} />}
       </Dialog>
     </div>
   );
@@ -961,9 +1157,11 @@ function FarmersPage() {
 function FarmerProfileDialog({
   farmer,
   farmBalances,
+  warehouseCharge,
 }: {
   farmer: Farmer;
   farmBalances: Array<FarmRow & { farmer_id: string }>;
+  warehouseCharge: number;
 }) {
   const { data, isLoading } = useQuery({
     queryKey: ["farmer-profile", farmer.id],
@@ -1066,7 +1264,8 @@ function FarmerProfileDialog({
               <Stat label="Total Weight" value={kg(stats.totalWeight)} />
               <Stat label="Total Earned" value={inr(stats.totalAmount)} />
               <Stat label="Sack Charge" value={inr(stats.sackCharge)} sub={`${stats.sackUsed} used · ${stats.sacksReturned} returned · ${Math.max(0, stats.sackUsed - stats.sacksReturned)} billable @ ${inr(SACK_RATE)}`} />
-              <Stat label="Average Rate" value={`${inr(stats.avgRate)}/kg`} />
+              <Stat label="Warehouse Charge" value={inr(warehouseCharge)} sub="Live daily charge from approved warehouse lots" />
+                            <Stat label="Average Rate" value={`${inr(stats.avgRate)}/kg`} />
               <Stat label="Favourite Product" value={stats.favourite ?? "—"} />
               {stats.latest && (
                 <Stat

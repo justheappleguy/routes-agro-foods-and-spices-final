@@ -80,8 +80,8 @@ const SOURCE_LABEL: Record<string, string> = {
   drying: "Collection",
   sorting: "Sorting",
   grading: "Grading",
-  warehouse: "Godown (Manual)",
-  godown: "Godown (Auto)",
+  warehouse: "Warehouse (Manual)",
+  godown: "Warehouse (Auto)",
   sack: "Sack Charges",
   previous_balance: "Previous Balance",
 };
