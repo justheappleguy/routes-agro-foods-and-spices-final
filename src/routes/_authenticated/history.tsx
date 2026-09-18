@@ -516,7 +516,42 @@ function HistoryPage() {
         r.remarks ?? "",
       ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",");
     });
-    const csv = [header.join(","), ...lines].join("\n");
+    const totalRow = [
+  "TOTAL", // Order #
+  "", // Date
+  "", // Farmer
+  "", // Farm
+  "", // Mobile
+  totals.rawQty, // Raw Qty
+  totals.rawBags, // Bags (Raw)
+  "", // Rate
+  "", // Base Amount
+  "", // Transportation Charge
+  "", // Additional Charges
+  totals.amount, // Final Amount
+  "", // Transport
+  "", // Transportation Rate
+  "", // Dryer
+  "", // Drying Date
+  "", // Polishing Date
+  totals.dryQty, // Dry Qty
+  totals.dryBags, // Bags (Dry)
+  totals.avgRatio, // Drying Ratio
+  "", // Dispatched
+  totals.remainingQty, // Remaining
+  "", // Collection Status
+  "", // Dispatch Status
+  "", // Dispatch Type
+  "", // Dispatch Date
+  "", // Final Collection Date
+  "", // Remarks
+].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",");
+
+const csv = [
+  header.join(","),
+  ...lines,
+  totalRow,
+].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -529,7 +564,36 @@ function HistoryPage() {
     const rows = data?.rows ?? [];
     const ratios = rows.map((r) => Number(r.drying_ratio ?? 0)).filter((v) => v > 0);
     return {
-      amount: rows.reduce((s, r) => s + Number(r.gross_amount), 0),
+      amount: rows.reduce((sum, r) => {
+  const rawQty = Number(r.raw_qty_kg ?? 0);
+  const rate = Number(r.rate ?? 0);
+  const baseAmount = rawQty * rate;
+
+  const extras = Number(r.additional_charges ?? 0);
+
+  const storedTransportationFee = Number(r.transportation_amount ?? 0);
+
+  const legacyTransportationFee = r.used_transportation
+    ? Number(r.collection_charge ?? 0)
+    : 0;
+
+  const transportationRate = r.used_transportation
+    ? Number(r.transportation_rate_used ?? r.transport_fee_per_kg ?? 0)
+    : 0;
+
+  const calculatedTransportationFee = r.used_transportation
+    ? rawQty * transportationRate
+    : 0;
+
+  const transportationFee =
+    storedTransportationFee > 0
+      ? storedTransportationFee
+      : legacyTransportationFee > 0
+        ? legacyTransportationFee
+        : calculatedTransportationFee;
+
+  return sum + baseAmount + transportationFee + extras;
+}, 0),
       rawQty: rows.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0),
       dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
       remainingQty: rows.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0),
