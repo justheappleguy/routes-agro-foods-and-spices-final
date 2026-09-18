@@ -273,7 +273,7 @@ function PaymentsPage() {
   const { data: receivables = [], isLoading: recLoading } = useQuery({
     queryKey: ["receivables", farmers, farmBalances],
     queryFn: async () => {
-      const [pur, sor, wh] = await Promise.all([
+      const [pur, sor, wh, openingPay] = await Promise.all([
         (supabase.from("purchases") as any)
           .select("id,purchase_date,order_no,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,advance_adjusted_amount,farm:farms(name),farmer:farmers(name)")
           .order("purchase_date", { ascending: false }).limit(2000),
@@ -283,10 +283,15 @@ function PaymentsPage() {
         supabase.from("warehousing")
           .select("id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status")
           .order("entry_date", { ascending: false }).limit(2000),
+        supabase.from("payments")
+          .select("farmer_id,amount,reference_no,notes,direction")
+          .eq("direction", "out")
+          .limit(5000),
       ]);
       if (pur.error) throw pur.error;
       if (sor.error) throw sor.error;
       if (wh.error) throw wh.error;
+      if (openingPay.error) throw openingPay.error;
       const purchases: Receivable[] = (pur.data ?? []).map((r: any) => ({
         source: "collection" as const,
         id: r.id,
@@ -341,6 +346,27 @@ function PaymentsPage() {
        */
       // One immutable opening position per farmer. Explicit farm openings are
       // summed once; the legacy farmer-level opening is not added again.
+      // Payments recorded against the opening balance are read from the ledger
+      // so an already-recorded payment immediately moves from Pending to Paid.
+      const openingPaidByFarmer = new Map<string, number>();
+      for (const row of (openingPay.data ?? []) as any[]) {
+        if (!row?.farmer_id) continue;
+        const reference = String(row.reference_no ?? "").trim().toLowerCase();
+        const notes = String(row.notes ?? "").trim().toLowerCase();
+        const isOpeningPayment =
+          reference === "opening balance" ||
+          notes.includes("payment against previous balance") ||
+          notes.includes("opening balance");
+        if (!isOpeningPayment) continue;
+
+        const amount = Math.max(0, Number(row.amount ?? 0));
+        if (amount <= 0) continue;
+        openingPaidByFarmer.set(
+          row.farmer_id,
+          (openingPaidByFarmer.get(row.farmer_id) ?? 0) + amount,
+        );
+      }
+
       const previousBalances: Receivable[] = [];
       for (const f of farmers ?? []) {
         const farms = farmsByFarmer.get(f.id) ?? [];
@@ -349,11 +375,35 @@ function PaymentsPage() {
           farmerPreviousFallback: Number(f.previous_balance ?? 0), farms,
         });
         if (Math.abs(opening) <= 0.005) continue;
+
+        const ledgerPaid = Math.max(0, Number(openingPaidByFarmer.get(f.id) ?? 0));
+        const storedPaid = Math.max(0, Number(f.previous_balance_paid ?? 0));
+
+        // IMPORTANT: do not cap paid at the original opening balance.
+        // If the farmer pays more than the opening amount, the excess must
+        // remain visible as a negative pending/credit amount.
+        // Example: opening ₹710 + payment ₹732 => paid ₹732, pending -₹22.
+        const paid = opening > 0
+          ? Math.max(storedPaid, ledgerPaid)
+          : 0;
+
+        const pending = opening > 0
+          ? Number((opening - paid).toFixed(2))
+          : opening;
+
+        const status: PaymentStatus = opening <= 0
+          ? "pending"
+          : pending <= 0.005
+            ? "paid"
+            : paid > 0
+              ? "partial"
+              : "pending";
+
         previousBalances.push({
           source: "previous_balance", id: `opening-${f.id}`, date: "1900-01-01",
           party: f.name, farm: null, farm_id: null, farmer_id: f.id,
-          total: opening, paid: 0, pending: opening,
-          creditAvailable: Math.max(0, -opening), status: "pending",
+          total: opening, paid, pending,
+          creditAvailable: Math.max(0, -opening), status,
           reference: "Opening Balance", weight: 0, advanceAdjusted: 0, autoAdvanceApplied: 0,
         });
       }
@@ -755,55 +805,39 @@ function PaymentsPage() {
 
 
 
-  // Overall live account balance. Previous Balance is immutable; only the live
-  // current balance changes when cash is paid or when gross new receivables arrive.
+  // Top-level payment KPIs must reconcile exactly with the receivable rows.
+  // Do not subtract ledger payments a second time here: source rows already
+  // contain their applied Paid values, and Previous Balance rows include the
+  // full opening payment (including any overpayment) in their paid amount.
+  //
+  // Example:
+  //   Total    ₹710
+  //   Paid     ₹732
+  //   Pending -₹22
+  //
+  // Therefore the three KPIs must satisfy: Total = Paid + Pending.
   const overall = useMemo(() => {
-    const historicalOpeningNet = scopedReceivables
-      .filter((r) => r.source === "previous_balance")
-      .reduce((sum, r) => {
-        if (r.total > 0) return sum + Number(r.total);
-        return sum + Number(r.pending); // negative historical advance/credit
-      }, 0);
+    const total = scopedReceivables.reduce(
+      (sum, r) => sum + Number(r.total ?? 0),
+      0,
+    );
 
-    const grossPayable = scopedReceivables
-      .filter((r) => r.source !== "previous_balance")
-      .reduce((sum, r) => sum + Math.max(0, Number(r.total ?? 0)), 0)
-      + scopedReceivables
-        .filter((r) => r.source === "previous_balance" && r.total > 0)
-        .reduce((sum, r) => sum + Number(r.total ?? 0), 0);
+    const paid = scopedReceivables.reduce(
+      (sum, r) => sum + Number(r.paid ?? 0),
+      0,
+    );
 
-    const cashPaid = scopedPayments
-      .filter((p) => p.direction === "out")
-      .reduce((sum, p) => sum + Math.max(0, Number(p.amount ?? 0)), 0);
-
-    // Sack payments are stored separately from the general payment ledger.
-    const sackPaid = scopedReceivables
-      .filter((r) => r.source === "sack")
-      .reduce((sum, r) => sum + Math.max(0, Number(r.paid ?? 0)), 0);
-
-    // Advance adjustments are already represented by the immutable historical
-    // opening credit. They are shown as Paid on collection rows, but are NOT
-    // subtracted a second time from Current Balance.
-    const advanceAdjusted = scopedReceivables
-      .filter((r) => r.source === "collection")
-      .reduce((sum, r) => sum + Math.max(0, Number(r.advanceAdjusted ?? 0)), 0);
-
-    const currentBalance = historicalOpeningNet +
-      scopedReceivables
-        .filter((r) => r.source !== "previous_balance")
-        .reduce((sum, r) => sum + Math.max(0, Number(r.total ?? 0)), 0) -
-      cashPaid -
-      sackPaid;
+    const pending = Number((total - paid).toFixed(2));
 
     return {
-      grossPayable,
-      creditAmount: Math.max(0, -historicalOpeningNet),
-      payable: Math.max(0, currentBalance),
-      paid: cashPaid + sackPaid + advanceAdjusted,
-      pending: Math.max(0, Math.max(0, currentBalance) - (cashPaid + sackPaid + advanceAdjusted)),
-      currentBalance,
+      grossPayable: total,
+      creditAmount: Math.max(0, -pending),
+      payable: total,
+      paid,
+      pending,
+      currentBalance: pending,
     };
-  }, [scopedReceivables, scopedPayments]);
+  }, [scopedReceivables]);
 
   const farmerSummary = useMemo(() => {
     if (farmerFilter === "all" || !selectedFarmer) return null;
@@ -1008,6 +1042,26 @@ function PaymentsPage() {
 
       if (payTarget.source==='previous_balance') {
         if (!payTarget.farmer_id) throw new Error('Previous balance is not linked to a farmer');
+
+        // Keep the original opening balance unchanged. Persist only the amount
+        // of the payment that is actually applied to that opening balance.
+        // The full cash amount is still recorded in the payments ledger below.
+        const { data: farmerRow, error: farmerError } = await (supabase.from('farmers') as any)
+          .select('previous_balance,previous_balance_paid')
+          .eq('id', payTarget.farmer_id)
+          .single();
+        if (farmerError) throw farmerError;
+
+        const openingTotal = Math.max(0, Number(payTarget.total ?? farmerRow?.previous_balance ?? 0));
+        const alreadyPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? payTarget.paid ?? 0));
+        const remainingOpening = Math.max(0, openingTotal - alreadyPaid);
+        const amountApplied = Math.min(enteredAmount, remainingOpening);
+        const nextOpeningPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
+
+        const { error: updateFarmerError } = await (supabase.from('farmers') as any)
+          .update({ previous_balance_paid: nextOpeningPaid })
+          .eq('id', payTarget.farmer_id);
+        if (updateFarmerError) throw updateFarmerError;
       } else if (payTarget.source==='sack') {
         if (cashApplied>0) {
           const ins=await db.from('sack_payments').insert({
@@ -1119,8 +1173,23 @@ function PaymentsPage() {
         const newPaid = Math.min(Number(r.total ?? 0), Math.max(0, Number(r.paid ?? 0)) + capped);
         if (r.source === "previous_balance") {
           if (!r.farmer_id) throw new Error("Previous balance is not linked to a farmer");
-          // Historical Previous Balance is immutable. The bulk payment is stored
-          // only in the outgoing payment ledger and therefore changes Current Balance.
+
+          const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
+            .select("previous_balance,previous_balance_paid")
+            .eq("id", r.farmer_id)
+            .single();
+          if (farmerError) throw farmerError;
+
+          const openingTotal = Math.max(0, Number(r.total ?? farmerRow?.previous_balance ?? 0));
+          const alreadyPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? r.paid ?? 0));
+          const remainingOpening = Math.max(0, openingTotal - alreadyPaid);
+          const amountApplied = Math.min(capped, remainingOpening);
+          const nextOpeningPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
+
+          const { error: updateFarmerError } = await (supabase.from("farmers") as any)
+            .update({ previous_balance_paid: nextOpeningPaid })
+            .eq("id", r.farmer_id);
+          if (updateFarmerError) throw updateFarmerError;
         } else if (r.source === "sack") {
           const insSack = await db.from("sack_payments").insert({
             farmer_id: r.farmer_id,
