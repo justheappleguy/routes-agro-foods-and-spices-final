@@ -1615,7 +1615,7 @@ const csv = [
             </Select>
           </div>
           <div className="space-y-1.5 md:col-span-2">
-            <Label>Search party / receipt</Label>
+            <Label>Search Farmer/Receipt#/Farm</Label>
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
           </div>
         </CardContent>
