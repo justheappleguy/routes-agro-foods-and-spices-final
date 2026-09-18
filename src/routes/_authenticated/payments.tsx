@@ -749,6 +749,7 @@ function PaymentsPage() {
         s &&
         !(
           r.party.toLowerCase().includes(s) ||
+          (r.farm ?? "").toLowerCase().includes(s) ||
           (r.reference ?? "").toLowerCase().includes(s)
         )
       ) {
