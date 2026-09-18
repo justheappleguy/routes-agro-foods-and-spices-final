@@ -98,6 +98,8 @@ function Dashboard() {
       };
     },
     retry: false,
+    refetchInterval: 1500,
+    refetchIntervalInBackground: true,
   });
 
 
