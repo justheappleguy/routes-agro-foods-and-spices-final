@@ -24,6 +24,7 @@ import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
 import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
+import { historicalOpeningBalance } from "@/lib/advance-accounting";
 import { cn } from "@/lib/utils";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 
@@ -128,7 +129,7 @@ const CollectionDisplayBadge = ({
   status: CollectionDisplayStatus;
 }) => (
   <span
-    className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap ${COLLECTION_DISPLAY_STATUS_CLASS[status]}`}
+    className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] leading-3 font-medium whitespace-nowrap ${COLLECTION_DISPLAY_STATUS_CLASS[status]}`}
   >
     {COLLECTION_DISPLAY_STATUS_LABEL[status]}
   </span>
@@ -146,6 +147,9 @@ function PurchaseEntryPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
   const [viewing, setViewing] = useState<any | null>(null);
+  const [recentPage, setRecentPage] = useState(0);
+
+  const RECENT_PAGE_SIZE = 50;
 
   // Transportation confirmation before saving
   const [transportDialogOpen, setTransportDialogOpen] = useState(false);
@@ -232,16 +236,31 @@ function PurchaseEntryPage() {
   }, [selectedFarm?.id, farms.length]);
 
 
-  const { data: recentEntries = [], isLoading: recentLoading } = useQuery({
-    queryKey: ["purchases", "recent"],
+  const { data: recentResult = { rows: [], total: 0 }, isLoading: recentLoading } = useQuery({
+    queryKey: ["purchases", "recent", recentPage],
     queryFn: async () => {
-      const { data, error } = await db.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)")
-        .order("created_at", { ascending: false }).limit(50);
+      const from = recentPage * RECENT_PAGE_SIZE;
+      const to = from + RECENT_PAGE_SIZE - 1;
+      const { data, error, count } = await db.from("purchases")
+        .select("id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)", { count: "exact" })
+        .order("created_at", { ascending: false })
+        .range(from, to);
       if (error) throw error;
-      return data as any[];
+      return { rows: (data ?? []) as any[], total: count ?? (data?.length ?? 0) };
     },
   });
+
+  const recentEntries = recentResult.rows;
+  const recentTotal = recentResult.total;
+  const recentPageCount = Math.max(1, Math.ceil(recentTotal / RECENT_PAGE_SIZE));
+  const recentStart = recentTotal === 0 ? 0 : recentPage * RECENT_PAGE_SIZE + 1;
+  const recentEnd = Math.min((recentPage + 1) * RECENT_PAGE_SIZE, recentTotal);
+
+  useEffect(() => {
+    if (recentPage > 0 && recentPage >= recentPageCount) {
+      setRecentPage(recentPageCount - 1);
+    }
+  }, [recentPage, recentPageCount]);
 
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
@@ -298,7 +317,7 @@ function PurchaseEntryPage() {
          * previous/opening balance + earlier purchases - earlier payments.
          */
         const [{ data: farmerRow, error: farmerError }, { data: farmRows, error: farmError }] = await Promise.all([
-          supabase.from("farmers").select("previous_balance").eq("id", farmer.id).single(),
+          supabase.from("farmers").select("previous_balance,previous_balance_original").eq("id", farmer.id).single(),
           (supabase.from("farms") as any)
             .select("opening_balance,opening_balance_original,opening_balance_paid")
             .eq("farmer_id", farmer.id),
@@ -316,20 +335,14 @@ function PurchaseEntryPage() {
           ),
         ]);
 
-        const rawPrevious = Number((farmerRow as any)?.previous_balance ?? 0);
-
-        // When explicit farms exist, farm opening balances replace the legacy
-        // farmer-level previous balance. Otherwise the farmer-level balance is used.
-        const hasExplicitFarms = (farmRows ?? []).length > 0;
-        const originalPrevious = hasExplicitFarms ? 0 : rawPrevious;
-
-        const farmOpeningTotal = (farmRows ?? []).reduce((sum: number, farm: any) => {
-          return sum + Number(
-            farm.opening_balance_original ??
-            farm.opening_balance ??
-            0,
-          );
-        }, 0);
+        const originalPrevious = historicalOpeningBalance({
+          farmerPreviousOriginal:
+            (farmerRow as any)?.previous_balance_original != null
+              ? Number((farmerRow as any).previous_balance_original)
+              : Number((farmerRow as any)?.previous_balance ?? 0),
+          farmerPreviousFallback: Number((farmerRow as any)?.previous_balance ?? 0),
+          farms: farmRows ?? [],
+        });
 
         const purchaseTotalBefore = priorPurchases.reduce(
           (sum: number, row: any) => sum + Math.max(0, Number(row.gross_amount ?? 0)),
@@ -343,7 +356,6 @@ function PurchaseEntryPage() {
 
         const balanceBeforePurchase =
           originalPrevious +
-          farmOpeningTotal +
           purchaseTotalBefore -
           paymentsOutBefore;
 
@@ -384,7 +396,7 @@ function PurchaseEntryPage() {
 
         if (advanceAdjusted > 0) {
           toast.info(
-            `₹${advanceAdjusted.toFixed(2)} of existing advance will be adjusted against this stock.`,
+            `₹${advanceAdjusted.toFixed(2)} adjusted from previous balance / advance. Previous Balance remains unchanged.`,
           );
         }
       }
@@ -413,6 +425,7 @@ function PurchaseEntryPage() {
         payment_status: statusForPurchase,
         amount_paid: paidForPurchase,
         pending_amount: pendingForPurchase,
+        advance_adjusted_amount: editingId ? undefined : advanceAdjusted,
         additional_charges: calc.extras,
         additional_comments: form.additional_comments || null,
         remarks: form.remarks || null,
@@ -420,6 +433,7 @@ function PurchaseEntryPage() {
       };
 
       if (editingId) {
+        delete payload.advance_adjusted_amount;
         const { data, error } = await db.from("purchases").update(payload).eq("id", editingId).select("id").single();
         if (error) throw error;
         return data.id as string;
@@ -718,9 +732,11 @@ function PurchaseEntryPage() {
         <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/20">
           <div>
             <CardTitle className="text-base">Recent Collections</CardTitle>
-            <p className="text-xs text-muted-foreground mt-0.5">Latest 50 entries — tap to edit</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Showing the latest collections, 50 entries per page</p>
           </div>
-          <span className="text-xs text-muted-foreground tabular-nums">{recentEntries.length} shown</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {recentTotal > 0 ? `${recentStart}–${recentEnd} of ${recentTotal}` : "0 entries"}
+          </span>
         </CardHeader>
         <CardContent className="p-0">
           <div className="max-h-[70vh] overflow-auto">
@@ -835,6 +851,50 @@ function PurchaseEntryPage() {
               })}
             </tbody>
             </table>
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-border/60 bg-muted/10 px-4 py-3">
+            <div className="text-xs text-muted-foreground tabular-nums">
+              {recentTotal > 0 ? `Showing ${recentStart}–${recentEnd} of ${recentTotal}` : "No entries"}
+            </div>
+            {recentPageCount > 1 && (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 rounded-lg px-3"
+                  disabled={recentPage === 0 || recentLoading}
+                  onClick={() => setRecentPage((p) => Math.max(0, p - 1))}
+                >
+                  Previous
+                </Button>
+                <div className="hidden sm:flex items-center gap-1">
+                  {Array.from({ length: recentPageCount }, (_, index) => (
+                    <Button
+                      key={index}
+                      size="sm"
+                      variant={index === recentPage ? "default" : "outline"}
+                      className="h-8 min-w-8 rounded-lg px-2"
+                      disabled={recentLoading}
+                      onClick={() => setRecentPage(index)}
+                    >
+                      {index + 1}
+                    </Button>
+                  ))}
+                </div>
+                <span className="sm:hidden text-xs tabular-nums px-1.5">
+                  {recentPage + 1} / {recentPageCount}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 rounded-lg px-3"
+                  disabled={recentPage >= recentPageCount - 1 || recentLoading}
+                  onClick={() => setRecentPage((p) => Math.min(recentPageCount - 1, p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
