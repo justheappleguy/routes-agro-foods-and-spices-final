@@ -281,7 +281,7 @@ function FarmersPage() {
         s.purchaseTotal += Number(r.gross_amount ?? 0);
         s.sackUsed += Math.max(
           0,
-          Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0),
+          Number(r.dry_sacks_count ?? 0),
         );
         s.advanceAdjusted += Math.max(
           0,
@@ -323,14 +323,19 @@ function FarmersPage() {
               ? Math.max(0, openingPaid - Math.abs(rawPrevious))
               : rawPrevious;
 
-        const farmOpeningTotal = farmBalances
-          .filter((farm) => farm.farmer_id === farmer.id)
-          .reduce((sum, farm) => {
-            if (farm.opening_balance_original != null) {
-              return sum + Number(farm.opening_balance_original);
-            }
-            return sum + parseSignedAmount(farm.opening_balance);
-          }, 0);
+      const farmOpeningTotal = farmBalances
+        .filter((farm) => farm.farmer_id === farmer.id)
+        .reduce((sum, farm) => {
+          const original = Number(farm.opening_balance_original ?? 0);
+          const current = parseSignedAmount(farm.opening_balance);
+
+          // Use the original balance when it contains a real value.
+          // Fall back to the currently saved opening balance when the
+          // original value is zero but a farm opening balance exists.
+          const opening = Math.abs(original) > 0.005 ? original : current;
+
+          return sum + opening;
+        }, 0);
 
         const returnedSacks = Number(
           returnedSacksByFarmer[farmer.id] ?? 0,
@@ -384,11 +389,13 @@ function FarmersPage() {
   const farmOpeningFor = (farmerId: string): number =>
     farmBalances
       .filter((farm) => farm.farmer_id === farmerId)
-      .reduce(
-        (sum, farm) => sum + Number(farm.opening_balance_original ?? parseSignedAmount(farm.opening_balance)),
-        0,
-      );
+      .reduce((sum, farm) => {
+        const original = Number(farm.opening_balance_original ?? 0);
+        const current = parseSignedAmount(farm.opening_balance);
+        const opening = Math.abs(original) > 0.005 ? original : current;
 
+        return sum + opening;
+      }, 0);
   const combinedPreviousBalanceFor = (farmer: Farmer): number =>
     originalPreviousBalance(farmer) + farmOpeningFor(farmer.id);
 
@@ -1033,8 +1040,20 @@ for (const farmer of farmers) {
                       return (
                         <div className="min-w-[170px] space-y-1">
                           {farms.map((farm) => {
-                            const amount = Number(farm.opening_balance_original ?? parseSignedAmount(farm.opening_balance));
-                            const amountClass = amount < 0 ? "text-emerald-600 dark:text-emerald-400" : amount > 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground";
+                            const originalAmount = Number(farm.opening_balance_original ?? 0);
+const currentAmount = parseSignedAmount(farm.opening_balance);
+
+const amount =
+  Math.abs(originalAmount) > 0.005
+    ? originalAmount
+    : currentAmount;
+
+const amountClass =
+  amount < 0
+    ? "text-emerald-600 dark:text-emerald-400"
+    : amount > 0
+      ? "text-rose-600 dark:text-rose-400"
+      : "text-muted-foreground";
                             return (
                               <div key={farm.id} className="flex items-center justify-between gap-3">
                                 <span className="truncate font-medium" title={farm.name}>{farm.name}</span>
@@ -1209,8 +1228,10 @@ function FarmerProfileDialog({
     for (const [name, v] of byProduct) {
       if (v.weight > favWeight) { favourite = name; favWeight = v.weight; }
     }
-    const sackUsed = rows.reduce((s, r) =>
-      s + Math.max(0, Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0)), 0);
+    const sackUsed = rows.reduce(
+  (s, r) => s + Math.max(0, Number(r.dry_sacks_count ?? 0)),
+  0,
+);
     const sackCharge = Math.max(0, sackUsed - Number(data?.sacksReturned ?? 0)) * SACK_RATE;
     return { count: rows.length, totalWeight, totalAmount, avgRate, favourite, latest: rows[0] ?? null, sackUsed, sacksReturned: Number(data?.sacksReturned ?? 0), sackCharge };
   }, [data]);
@@ -1238,7 +1259,13 @@ function FarmerProfileDialog({
           {farmer.farm_location && <div className="col-span-2"><span className="text-foreground font-medium">Farm Location:</span> {farmer.farm_location}</div>}
           <div><span className="text-foreground font-medium">Previous Balance:</span>{" "}{inr(Number(farmer.previous_balance ?? 0))}</div>
           {farmBalances.filter((farm) => farm.farmer_id === farmer.id).map((farm) => {
-            const amount = Number(farm.opening_balance_original ?? parseSignedAmount(farm.opening_balance));
+            const originalAmount = Number(farm.opening_balance_original ?? 0);
+const currentAmount = parseSignedAmount(farm.opening_balance);
+
+const amount =
+  Math.abs(originalAmount) > 0.005
+    ? originalAmount
+    : currentAmount;
             return (
               <div key={farm.id} className="col-span-2">
                 <span className="text-foreground font-medium">{farm.name} Opening Balance:</span>{" "}

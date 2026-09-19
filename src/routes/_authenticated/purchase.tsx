@@ -148,6 +148,10 @@ function PurchaseEntryPage() {
   const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
   const [viewing, setViewing] = useState<any | null>(null);
   const [recentPage, setRecentPage] = useState(0);
+  const [recentSearch, setRecentSearch] = useState("");
+  useEffect(() => {
+  setRecentPage(0);
+}, [recentSearch]);
 
   const RECENT_PAGE_SIZE = 50;
 
@@ -236,19 +240,57 @@ function PurchaseEntryPage() {
   }, [selectedFarm?.id, farms.length]);
 
 
-  const { data: recentResult = { rows: [], total: 0 }, isLoading: recentLoading } = useQuery({
-    queryKey: ["purchases", "recent", recentPage],
-    queryFn: async () => {
-      const from = recentPage * RECENT_PAGE_SIZE;
-      const to = from + RECENT_PAGE_SIZE - 1;
-      const { data, error, count } = await db.from("purchases")
-        .select("id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)", { count: "exact" })
-        .order("created_at", { ascending: false })
-        .range(from, to);
-      if (error) throw error;
-      return { rows: (data ?? []) as any[], total: count ?? (data?.length ?? 0) };
-    },
-  });
+ const { data: recentResult = { rows: [], total: 0 }, isLoading: recentLoading } = useQuery({
+  queryKey: ["purchases", "recent", recentPage, recentSearch],
+  queryFn: async () => {
+    const from = recentPage * RECENT_PAGE_SIZE;
+    const to = from + RECENT_PAGE_SIZE - 1;
+    const search = recentSearch.trim();
+
+    let farmerIds: string[] = [];
+
+    if (search) {
+      const { data: farmerMatches, error: farmerError } = await supabase
+        .from("farmers")
+        .select("id")
+        .ilike("name", `%${search}%`);
+
+      if (farmerError) throw farmerError;
+
+      farmerIds = (farmerMatches ?? []).map((f) => f.id);
+    }
+
+    let query = db.from("purchases")
+      .select(
+        "id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)",
+        { count: "exact" },
+      )
+      .order("created_at", { ascending: false });
+
+    if (search) {
+      const conditions = [
+        `order_no.ilike.%${search}%`,
+        `receipt_no.ilike.%${search}%`,
+        `farm_name_snapshot.ilike.%${search}%`,
+      ];
+
+      if (farmerIds.length > 0) {
+        conditions.push(`farmer_id.in.(${farmerIds.join(",")})`);
+      }
+
+      query = query.or(conditions.join(","));
+    }
+
+    const { data, error, count } = await query.range(from, to);
+
+    if (error) throw error;
+
+    return {
+      rows: (data ?? []) as any[],
+      total: count ?? (data?.length ?? 0),
+    };
+  },
+});
 
   const recentEntries = recentResult.rows;
   const recentTotal = recentResult.total;
@@ -729,15 +771,31 @@ function PurchaseEntryPage() {
 
       {/* Recent Entries */}
       <Card className="rounded-3xl border-border/60 shadow-sm overflow-hidden">
-        <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/20">
-          <div>
-            <CardTitle className="text-base">Recent Collections</CardTitle>
-            <p className="text-xs text-muted-foreground mt-0.5">Showing the latest collections, 50 entries per page</p>
-          </div>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {recentTotal > 0 ? `${recentStart}–${recentEnd} of ${recentTotal}` : "0 entries"}
-          </span>
-        </CardHeader>
+       <CardHeader className="border-b border-border/60 bg-muted/20">
+  <div className="flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <CardTitle className="text-base">Recent Collections</CardTitle>
+      <p className="text-xs text-muted-foreground mt-0.5">
+        Showing the latest collections, 50 entries per page
+      </p>
+    </div>
+
+    <span className="text-xs text-muted-foreground tabular-nums">
+      {recentTotal > 0 ? `${recentStart}–${recentEnd} of ${recentTotal}` : "0 entries"}
+    </span>
+  </div>
+
+  <div className="relative mt-4 max-w-md">
+    <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+
+    <Input
+      value={recentSearch}
+      onChange={(e) => setRecentSearch(e.target.value)}
+      placeholder="Search farmer, farm, order or receipt..."
+      className="h-10 rounded-xl pl-9"
+    />
+  </div>
+</CardHeader>
         <CardContent className="p-0">
           <div className="max-h-[70vh] overflow-auto">
             <table className="w-full text-sm">

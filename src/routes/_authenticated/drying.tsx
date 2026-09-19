@@ -270,7 +270,7 @@ function DryingPage() {
       polishing_date: defaultPolishingDate,
       polishing_time: r.polishing_time ?? "",
       dry_qty_kg: r.dry_qty_kg?.toString() ?? "",
-      dry_sacks_count: (r.total_sacks_used ?? r.dry_sacks_count)?.toString() ?? "",
+      dry_sacks_count: r.dry_sacks_count?.toString() ?? "",
       raw_bags: (r.bags ?? r.sacks_count)?.toString() ?? "",
     });
   };
@@ -515,7 +515,9 @@ function DryingPage() {
                     >
                       {r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
+                     <td className="px-3 py-3 text-right tabular-nums">
+  {r.bags ?? r.sacks_count ?? "—"}
+</td>
                     <td className="px-3 py-2 min-w-[150px]">
                       <Input
                         value={dryerDrafts[r.id] ?? r.dryer_no ?? ""}
@@ -557,7 +559,7 @@ function DryingPage() {
                     <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
                     <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks_used ?? r.dry_sacks_count ?? "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
 
                     <td className="px-3 py-3">

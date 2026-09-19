@@ -97,7 +97,8 @@ function SackSummaryPage() {
 
       const txns: Txn[] = [];
       // Sacks come only from the processed count captured in Drying & Polishing.
-      const usedSacks = (r: any) => Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0);
+     const usedSacks = (r: any) =>
+  Number(r.dry_sacks_count ?? 0);
       for (const r of (pur.data ?? []) as any[]) {
         const routes = usedSacks(r);
         const ref = r.order_no ?? r.receipt_no ?? null;
