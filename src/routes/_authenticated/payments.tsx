@@ -406,49 +406,17 @@ function PaymentsPage() {
           .filter((item) => Math.abs(item.opening) > 0.005);
 
         if (farmOpeningRows.length > 0) {
-          const ledgerPaid = Math.max(
-            0,
-            Number(openingPaidByFarmer.get(f.id) ?? 0),
-          );
-          const storedPaidTotal = farmOpeningRows.reduce(
-            (sum, item) =>
-              sum + Math.max(0, Number(item.farm.opening_balance_paid ?? 0)),
-            0,
-          );
-
-          // Prefer the persisted farm-level paid values when they already exist.
-          // Otherwise use the historical opening-payment ledger and allocate it
-          // from the first farm to the last farm.
-          const effectivePaidTotal = Math.max(storedPaidTotal, ledgerPaid);
-          let additionalPaid = Math.max(
-            0,
-            effectivePaidTotal - storedPaidTotal,
-          );
-
-          const positiveFarmIndexes = farmOpeningRows
-            .map((item, index) => (item.opening > 0 ? index : -1))
-            .filter((index) => index >= 0);
-          const lastPositiveIndex =
-            positiveFarmIndexes[positiveFarmIndexes.length - 1] ?? -1;
-
-          farmOpeningRows.forEach(({ farm, opening }, index) => {
+          // Farm-wise opening balances must use the paid amount stored on the
+          // matching farm record. Do not redistribute the farmer-level payment
+          // ledger across farms, because that can mark the wrong farm as paid.
+          farmOpeningRows.forEach(({ farm, opening }) => {
             const storedPaid = Math.max(
               0,
               Number(farm.opening_balance_paid ?? 0),
             );
 
-            let paid = opening > 0 ? Math.min(storedPaid, opening) : 0;
-
-            if (opening > 0 && additionalPaid > 0) {
-              const remainingCapacity = Math.max(0, opening - paid);
-              const add =
-                index === lastPositiveIndex
-                  ? additionalPaid
-                  : Math.min(additionalPaid, remainingCapacity);
-
-              paid += add;
-              additionalPaid = Math.max(0, additionalPaid - add);
-            }
+            const paid =
+              opening > 0 ? Math.min(storedPaid, opening) : 0;
 
             const pending =
               opening > 0
@@ -614,7 +582,7 @@ function PaymentsPage() {
       };
       for (const r of (sackUse.data ?? []) as any[]) {
         if (!r.farmer_id) continue;
-        const used = Number(r.dry_sacks_count ?? 0);
+        const used = Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0);
         if (used <= 0) continue;
         const row = ensureSack(r.farmer_id, r.farmer?.name ?? "—");
         row.used += used;
@@ -1651,10 +1619,19 @@ function PaymentsPage() {
         if (appliedAmount <= 0.005) continue;
 
         if (allocation.source === "previous_balance") {
-          if (allocation.farm_id) {
+          // Farm-wise rows created by older Farmer Summary versions may not
+          // have farm_id in the stored allocation marker, but their row id
+          // still contains the exact farm id as opening-farm-<farm_id>.
+          const encodedFarmId =
+            allocation.farm_id ??
+            (String(allocation.id).startsWith("opening-farm-")
+              ? String(allocation.id).slice("opening-farm-".length)
+              : null);
+
+          if (encodedFarmId) {
             const { data: farmRow, error: farmError } = await (supabase.from("farms") as any)
               .select("opening_balance_paid")
-              .eq("id", allocation.farm_id)
+              .eq("id", encodedFarmId)
               .single();
             if (farmError) throw farmError;
 
@@ -1663,7 +1640,7 @@ function PaymentsPage() {
 
             const { error: updateFarmError } = await (supabase.from("farms") as any)
               .update({ opening_balance_paid: restoredPaid })
-              .eq("id", allocation.farm_id);
+              .eq("id", encodedFarmId);
             if (updateFarmError) throw updateFarmError;
           } else {
             const farmerId = allocationData.farmer_id ?? payment.farmer_id;
