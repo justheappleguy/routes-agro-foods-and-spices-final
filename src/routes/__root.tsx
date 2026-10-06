@@ -62,7 +62,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         </h1>
 
         <p className="mt-2 text-sm text-muted-foreground">
-          {error.message || "An unexpected error occurred."}
+          {(error instanceof Error ? error.message : String(error)) || "An unexpected error occurred."}
         </p>
 
         <div className="mt-6 flex flex-wrap justify-center gap-2">
