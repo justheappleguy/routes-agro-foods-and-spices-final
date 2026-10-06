@@ -14,6 +14,7 @@ type Props = {
   cancelLabel?: string;
   trigger: ReactNode; // Rendered as-is; clicking opens confirm.
   variant?: "default" | "outline" | "ghost" | "destructive" | "secondary" | "link";
+  size?: "default" | "sm" | "lg" | "icon";
 };
 
 /**
@@ -25,7 +26,7 @@ export function ConfirmSave({
   description = "Please review the details before saving. This will write the entry to the database.",
   confirmLabel = "Yes, save",
   cancelLabel = "Cancel",
-  trigger, variant = "default",
+  trigger, variant = "default", size,
 }: Props) {
   const [open, setOpen] = useState(false);
   return (
@@ -33,6 +34,7 @@ export function ConfirmSave({
       <Button
         type="button"
         variant={variant}
+        size={size}
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
