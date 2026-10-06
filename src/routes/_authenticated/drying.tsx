@@ -556,11 +556,45 @@ function DryingPage() {
                         aria-label={`Dryer No. for ${r.farmer?.name ?? "collection"}`}
                       />
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
-                    <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
+                    {editing?.id === r.id ? (
+                      <>
+                        <td className="px-2 py-2 min-w-[170px]">
+                          <div className="space-y-1">
+                            <Input type="date" max={todayIso()} required value={form.drying_date} onChange={(e) => handleDryingDateChange(e.target.value)}
+                              aria-label="Date of Drying" aria-invalid={!form.drying_date}
+                              className={`h-9 rounded-lg ${!form.drying_date ? "border-destructive" : ""}`} />
+                            <Input type="time" value={form.drying_time} onChange={(e) => setF("drying_time", e.target.value)}
+                              aria-label="Time of Drying" className="h-9 rounded-lg" />
+                          </div>
+                        </td>
+                        <td className="px-2 py-2 min-w-[170px]">
+                          <div className="space-y-1">
+                            <Input type="date" required value={addOneDayIso(form.drying_date)} readOnly aria-label="Date of Polishing" className="h-9 rounded-lg bg-muted/40" />
+                            <Input type="time" value={form.polishing_time} onChange={(e) => setF("polishing_time", e.target.value)}
+                              aria-label="Time of Polishing" className="h-9 rounded-lg" />
+                          </div>
+                        </td>
+                        <td className="px-2 py-2 min-w-[110px]">
+                          <Input type="number" step="0.01" required value={form.dry_qty_kg} onChange={(e) => setF("dry_qty_kg", e.target.value)}
+                            aria-label="Dry Qty (kg)" aria-invalid={!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0}
+                            className={`h-9 rounded-lg text-right tabular-nums ${!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0 ? "border-destructive" : ""}`} />
+                        </td>
+                        <td className="px-2 py-2 min-w-[90px]">
+                          <Input type="number" min="0" required value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)}
+                            aria-label="Bags (Dry)" aria-invalid={form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0}
+                            className={`h-9 rounded-lg text-right tabular-nums ${form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0 ? "border-destructive" : ""}`} />
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{dryingRatio ? dryingRatio.toFixed(2) : "auto"}</td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
+                        <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
+                      </>
+                    )}
 
                     <td className="px-3 py-3">
                       <StatusBadge status={displayedStatus} kind="collection" />
@@ -573,83 +607,15 @@ function DryingPage() {
                         <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                           <Lock className="size-3" />Locked
                         </span>
-                      ) : (
-                        <Button size="sm" variant="outline" onClick={() => openEdit(r)}>
-                          {r.dry_qty_kg != null ? "Edit" : "Complete"}
-                        </Button>
-                      ))}
-                    </td>
-                  </tr>
-                  {editing?.id === r.id && (
-                    <tr key={`${r.id}-editor`} className="bg-muted/30">
-                      <td colSpan={13} className="px-4 py-4">
-                        <div className="rounded-2xl border border-border bg-card/80 backdrop-blur-sm p-4 space-y-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="text-sm font-semibold">
-                              Drying &amp; Polishing — {editing.farmer?.name}
-                              {(editing.farm_name_snapshot ?? editing.farm?.name) ? ` (${editing.farm_name_snapshot ?? editing.farm?.name})` : ""}
-                              {" "}· Order {editing.order_no ?? editing.receipt_no ?? "—"}
-                            </div>
-                            {draftRestored && (
-                              <span className="rounded-full border border-brand/20 bg-brand/5 px-2.5 py-1 text-[11px] text-muted-foreground">
-                                Draft restored automatically
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                            <div className="space-y-1.5"><Label>Raw Qty (kg) <span className="text-xs text-muted-foreground">(from Collection Entry)</span></Label>
-                              <Input readOnly type="number" step="0.01" value={form.raw_qty_kg} className="tabular-nums bg-muted/40 cursor-not-allowed" /></div>
-                            <div className="space-y-1.5"><Label>Bags (Raw) <span className="text-xs text-muted-foreground">(from Collection Entry)</span></Label>
-                              <Input readOnly value={form.raw_bags} className="tabular-nums bg-muted/40 cursor-not-allowed" /></div>
-                            <div className="space-y-1.5"><Label>Date of Drying <span className="text-destructive">*</span></Label>
-                              <Input type="date" max={todayIso()} required value={form.drying_date} onChange={(e) => handleDryingDateChange(e.target.value)}
-                                aria-invalid={!form.drying_date}
-                                className={!form.drying_date ? "border-destructive" : ""} /></div>
-                            <div className="space-y-1.5"><Label>Time of Drying</Label>
-                              <Input type="time" value={form.drying_time} onChange={(e) => setF("drying_time", e.target.value)} /></div>
-                            <div className="space-y-1.5"><Label>Date of Polishing <span className="text-destructive">*</span></Label>
-                              <Input type="date" required value={addOneDayIso(form.drying_date)} readOnly aria-label="Date of Polishing" /></div>
-                            <div className="space-y-1.5"><Label>Time of Polishing</Label>
-                              <Input type="time" value={form.polishing_time} onChange={(e) => setF("polishing_time", e.target.value)} /></div>
-                            <div className="space-y-1.5"><Label>Dry Qty (kg) <span className="text-destructive">*</span></Label>
-                              <Input type="number" step="0.01" required value={form.dry_qty_kg} onChange={(e) => setF("dry_qty_kg", e.target.value)} aria-invalid={!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0} className={`tabular-nums ${!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0 ? "border-destructive" : ""}`} /></div>
-                            <div className="space-y-1.5"><Label>Bags (Dry) — Total Sacks Used <span className="text-destructive">*</span></Label>
-                              <Input type="number" min="0" required value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)}
-                                aria-invalid={form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0}
-                                className={form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0 ? "border-destructive" : ""} /></div>
-                            <div className="space-y-1.5"><Label>Drying Ratio</Label>
-                              <Input readOnly value={dryingRatio ? dryingRatio.toFixed(2) : ""} placeholder="auto" className="tabular-nums bg-muted/40" /></div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {draftRestored && (
-                              <Button
-                                variant="ghost"
-                                type="button"
-                                onClick={() => {
-                                  clearDryingDraft();
-                                  setDraftRestored(false);
-                                  setForm({
-                                    raw_qty_kg: editing.raw_qty_kg?.toString() ?? "",
-                                    sacks_count: editing.sacks_count?.toString() ?? "",
-                                    dryer_no: editing.dryer_no ?? "",
-                                    drying_date: editing.drying_date ?? "",
-                                    drying_time: editing.drying_time ?? "",
-                                    polishing_date: editing.drying_date
-                                      ? addOneDayIso(editing.drying_date)
-                                      : addOneDayIso(editing.purchase_date ?? ""),
-                                    polishing_time: editing.polishing_time ?? "",
-                                    dry_qty_kg: editing.dry_qty_kg?.toString() ?? "",
-                                    dry_sacks_count: (editing.total_sacks_used ?? editing.dry_sacks_count)?.toString() ?? "",
-                                    raw_bags: (editing.bags ?? editing.sacks_count)?.toString() ?? "",
-                                  });
-                                }}
-                              >
-                                Discard Draft
-                              </Button>
-                            )}
-                            <Button variant="ghost" onClick={() => {
+                      ) : editing?.id === r.id ? (
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            type="button"
+                            aria-label="Preview WhatsApp message"
+                            title="Preview WhatsApp message"
+                            onClick={() => {
                               const msg = buildDryingWhatsAppMessage({
                                 farmerName: editing.farmer?.name ?? "",
                                 farmName: editing.farm_name_snapshot ?? editing.farm?.name ?? null,
@@ -659,53 +625,60 @@ function DryingPage() {
                                 ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
                               });
                               window.alert(msg);
-                            }}><Eye className="size-4 mr-1.5" />Preview</Button>
-                            <ConfirmSave
-                              variant="outline"
-                              disabled={save.isPending}
-                              title="Save drying & send WhatsApp?"
-                              description="Please confirm the drying & polishing details before saving. This will mark the collection as Process Completed and open WhatsApp."
-                              trigger={<><MessageCircle className="size-4 mr-1.5" />Save & Send WhatsApp</>}
-                              onConfirm={async () => {
-                                try {
-                                  await save.mutateAsync();
-                                  const phone = editing.farmer?.mobile ?? "";
-                                  const msg = buildDryingWhatsAppMessage({
-                                    farmerName: editing.farmer?.name ?? "",
-                                    farmName: editing.farm_name_snapshot ?? editing.farm?.name ?? null,
-                                    receivingDate: fmtDate(editing.purchase_date),
-                                    rawQty: Number(form.raw_qty_kg || 0).toFixed(2),
-                                    dryQty: Number(form.dry_qty_kg || 0).toFixed(2),
-                                    ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
-                                  });
-                                  openWhatsApp(phone, msg);
-                                } catch { /* handled */ }
-                              }}
-                            />
-                            <ConfirmSave
-                              disabled={save.isPending}
-                              onConfirm={() => save.mutate()}
-                              title="Save drying & polishing?"
-                              description="Please confirm the details before saving. This marks the collection as Process Completed, Waiting for Dispatch."
-                              trigger={<><Save className="size-4 mr-2" />{save.isPending ? "Saving…" : "Save"}</>}
-                            />
-                            <Button
-                              variant="outline"
-                              type="button"
-                              onClick={() => {
-                                clearDryingDraft();
-                                setEditing(null);
-                                setForm({ ...emptyForm });
-                                setDraftRestored(false);
-                              }}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
+                            }}
+                          ><Eye className="size-4" /></Button>
+                          <ConfirmSave
+                            variant="outline"
+                            size="sm"
+                            disabled={save.isPending}
+                            title="Save drying & send WhatsApp?"
+                            description="Please confirm the drying & polishing details before saving. This will mark the collection as Process Completed and open WhatsApp."
+                            trigger={<><MessageCircle className="size-4 mr-1" />WhatsApp</>}
+                            onConfirm={async () => {
+                              try {
+                                await save.mutateAsync();
+                                const phone = editing.farmer?.mobile ?? "";
+                                const msg = buildDryingWhatsAppMessage({
+                                  farmerName: editing.farmer?.name ?? "",
+                                  farmName: editing.farm_name_snapshot ?? editing.farm?.name ?? null,
+                                  receivingDate: fmtDate(editing.purchase_date),
+                                  rawQty: Number(form.raw_qty_kg || 0).toFixed(2),
+                                  dryQty: Number(form.dry_qty_kg || 0).toFixed(2),
+                                  ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
+                                });
+                                openWhatsApp(phone, msg);
+                              } catch { /* handled */ }
+                            }}
+                          />
+                          <ConfirmSave
+                            size="sm"
+                            disabled={save.isPending}
+                            onConfirm={() => save.mutate()}
+                            title="Save drying & polishing?"
+                            description="Please confirm the details before saving. This marks the collection as Process Completed, Waiting for Dispatch."
+                            trigger={<><Save className="size-4 mr-1" />{save.isPending ? "Saving…" : "Save"}</>}
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={() => {
+                              clearDryingDraft();
+                              setEditing(null);
+                              setForm({ ...emptyForm });
+                              setDraftRestored(false);
+                            }}
+                          >
+                            Cancel
+                          </Button>
                         </div>
-                      </td>
-                    </tr>
-                  )}
+                      ) : (
+                        <Button size="sm" variant="outline" onClick={() => openEdit(r)}>
+                          {r.dry_qty_kg != null ? "Edit" : "Complete"}
+                        </Button>
+                      ))}
+                    </td>
+                  </tr>
                 </>
               );
             })}
