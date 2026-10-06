@@ -607,6 +607,71 @@ function DryingPage() {
                         <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                           <Lock className="size-3" />Locked
                         </span>
+                      ) : editing?.id === r.id ? (
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            type="button"
+                            aria-label="Preview WhatsApp message"
+                            title="Preview WhatsApp message"
+                            onClick={() => {
+                              const msg = buildDryingWhatsAppMessage({
+                                farmerName: editing.farmer?.name ?? "",
+                                farmName: editing.farm_name_snapshot ?? editing.farm?.name ?? null,
+                                receivingDate: fmtDate(editing.purchase_date),
+                                rawQty: Number(form.raw_qty_kg || 0).toFixed(2),
+                                dryQty: Number(form.dry_qty_kg || 0).toFixed(2),
+                                ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
+                              });
+                              window.alert(msg);
+                            }}
+                          ><Eye className="size-4" /></Button>
+                          <ConfirmSave
+                            variant="outline"
+                            size="sm"
+                            disabled={save.isPending}
+                            title="Save drying & send WhatsApp?"
+                            description="Please confirm the drying & polishing details before saving. This will mark the collection as Process Completed and open WhatsApp."
+                            trigger={<><MessageCircle className="size-4 mr-1" />WhatsApp</>}
+                            onConfirm={async () => {
+                              try {
+                                await save.mutateAsync();
+                                const phone = editing.farmer?.mobile ?? "";
+                                const msg = buildDryingWhatsAppMessage({
+                                  farmerName: editing.farmer?.name ?? "",
+                                  farmName: editing.farm_name_snapshot ?? editing.farm?.name ?? null,
+                                  receivingDate: fmtDate(editing.purchase_date),
+                                  rawQty: Number(form.raw_qty_kg || 0).toFixed(2),
+                                  dryQty: Number(form.dry_qty_kg || 0).toFixed(2),
+                                  ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
+                                });
+                                openWhatsApp(phone, msg);
+                              } catch { /* handled */ }
+                            }}
+                          />
+                          <ConfirmSave
+                            size="sm"
+                            disabled={save.isPending}
+                            onConfirm={() => save.mutate()}
+                            title="Save drying & polishing?"
+                            description="Please confirm the details before saving. This marks the collection as Process Completed, Waiting for Dispatch."
+                            trigger={<><Save className="size-4 mr-1" />{save.isPending ? "Saving…" : "Save"}</>}
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={() => {
+                              clearDryingDraft();
+                              setEditing(null);
+                              setForm({ ...emptyForm });
+                              setDraftRestored(false);
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
                       ) : (
                         <Button size="sm" variant="outline" onClick={() => openEdit(r)}>
                           {r.dry_qty_kg != null ? "Edit" : "Complete"}
