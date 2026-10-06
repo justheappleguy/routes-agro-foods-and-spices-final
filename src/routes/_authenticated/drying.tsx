@@ -556,11 +556,45 @@ function DryingPage() {
                         aria-label={`Dryer No. for ${r.farmer?.name ?? "collection"}`}
                       />
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
-                    <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
+                    {editing?.id === r.id ? (
+                      <>
+                        <td className="px-2 py-2 min-w-[170px]">
+                          <div className="space-y-1">
+                            <Input type="date" max={todayIso()} required value={form.drying_date} onChange={(e) => handleDryingDateChange(e.target.value)}
+                              aria-label="Date of Drying" aria-invalid={!form.drying_date}
+                              className={`h-9 rounded-lg ${!form.drying_date ? "border-destructive" : ""}`} />
+                            <Input type="time" value={form.drying_time} onChange={(e) => setF("drying_time", e.target.value)}
+                              aria-label="Time of Drying" className="h-9 rounded-lg" />
+                          </div>
+                        </td>
+                        <td className="px-2 py-2 min-w-[170px]">
+                          <div className="space-y-1">
+                            <Input type="date" required value={addOneDayIso(form.drying_date)} readOnly aria-label="Date of Polishing" className="h-9 rounded-lg bg-muted/40" />
+                            <Input type="time" value={form.polishing_time} onChange={(e) => setF("polishing_time", e.target.value)}
+                              aria-label="Time of Polishing" className="h-9 rounded-lg" />
+                          </div>
+                        </td>
+                        <td className="px-2 py-2 min-w-[110px]">
+                          <Input type="number" step="0.01" required value={form.dry_qty_kg} onChange={(e) => setF("dry_qty_kg", e.target.value)}
+                            aria-label="Dry Qty (kg)" aria-invalid={!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0}
+                            className={`h-9 rounded-lg text-right tabular-nums ${!form.dry_qty_kg || Number(form.dry_qty_kg) <= 0 ? "border-destructive" : ""}`} />
+                        </td>
+                        <td className="px-2 py-2 min-w-[90px]">
+                          <Input type="number" min="0" required value={form.dry_sacks_count} onChange={(e) => setF("dry_sacks_count", e.target.value)}
+                            aria-label="Bags (Dry)" aria-invalid={form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0}
+                            className={`h-9 rounded-lg text-right tabular-nums ${form.dry_sacks_count === "" || Number(form.dry_sacks_count) < 0 ? "border-destructive" : ""}`} />
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{dryingRatio ? dryingRatio.toFixed(2) : "auto"}</td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="px-3 py-3 whitespace-nowrap">{r.drying_date ? `${fmtDate(r.drying_date)}${r.drying_time ? ` · ${fmtTime(r.drying_time)}` : ""}` : "—"}</td>
+                        <td className="px-3 py-3 whitespace-nowrap">{r.polishing_date ? `${fmtDate(r.polishing_date)}${r.polishing_time ? ` · ${fmtTime(r.polishing_time)}` : ""}` : "—"}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
+                      </>
+                    )}
 
                     <td className="px-3 py-3">
                       <StatusBadge status={displayedStatus} kind="collection" />
