@@ -489,6 +489,7 @@ function DryingPage() {
                       ? "process_completed"
                       : collectionStatus;
                 return (
+                <>
                   <tr key={r.id} className="group hover:bg-muted/30">
                     <td className="px-3 py-3 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
                     <td
