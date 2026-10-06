@@ -13,8 +13,6 @@ import {
 import { Users, ShoppingCart, IndianRupee, Sprout, CheckCircle2, CircleDashed, TrendingUp, Package, CalendarDays, Warehouse, Boxes, Droplets, Scissors, Wallet, ArrowRight } from "lucide-react";
 import { paymentStatusTone, paymentStatusLabel } from "@/lib/payment-status";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
-
-
 /** Horizontal chart scroller that lands on the most recent (current) month by default. */
 function ChartScroller({ children, ready }: { children: React.ReactNode; ready?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -30,15 +28,11 @@ function ChartScroller({ children, ready }: { children: React.ReactNode; ready?:
     </div>
   );
 }
-
 export const Route = createFileRoute("/_authenticated/")({
   component: Dashboard,
 });
-
 const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
 type Preset = "today" | "yesterday" | "7d" | "30d" | "this_month" | "prev_month" | "custom";
-
 function computeRange(preset: Preset, customFrom: string, customTo: string): { from: string; to: string; label: string } {
   const today = new Date();
   const iso = isoDate;
@@ -67,19 +61,16 @@ function computeRange(preset: Preset, customFrom: string, customTo: string): { f
       return { from: customFrom || iso(today), to: customTo || iso(today), label: "Custom Range" };
   }
 }
-
 function Dashboard() {
   const [preset, setPreset] = useState<Preset>("7d");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const range = useMemo(() => computeRange(preset, customFrom, customTo), [preset, customFrom, customTo]);
-
   useRealtimeInvalidate(
     ["purchases", "sorting", "warehousing", "payments", "farmers", "warehouse_lots", "warehouse_lot_dispatches", "sack_returns", "sack_payments"],
     [["dashboard"], ["purchases"], ["sorting"], ["warehousing"], ["payments"], ["farmers"], ["warehouse_lots"], ["godown-approvals"]],
-    { pollMs: 1_500 },
+    { pollMs: 60 * 60 * 1000 },
   );
-
   // Small live counter for godown entries waiting for approval.
   const { data: godown } = useQuery({
     queryKey: ["godown-approvals"],
@@ -98,11 +89,11 @@ function Dashboard() {
       };
     },
     retry: false,
-    refetchInterval: 1500,
+    refetchInterval: 60 * 60 * 1000,
     refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   });
-
-
   const { data: analytics, isLoading: aLoading } = useQuery({
     queryKey: ["dashboard", "period", range.from, range.to],
     queryFn: async () => {
@@ -120,7 +111,6 @@ function Dashboard() {
       const p = purchases.data ?? [];
       const s = sortRes.data ?? [];
       const w = whRes.data ?? [];
-
       const totalCollection = p.reduce((sum, r) => sum + Number(r.gross_amount ?? 0), 0);
       const totalSorting = s
         .filter((r: any) => !/^\[GRADING\]/i.test(r.notes ?? ""))
@@ -129,7 +119,6 @@ function Dashboard() {
         .filter((r: any) => /^\[GRADING\]/i.test(r.notes ?? ""))
         .reduce((sum, r: any) => sum + Number(r.amount ?? 0), 0);
       const totalWarehouse = w.reduce((sum, r: any) => sum + Number(r.total_amount ?? r.warehouse_charge ?? 0), 0);
-
       const totalQty = p.reduce((sum, r) => sum + Number(r.raw_qty_kg ?? 0), 0);
       const totalDry = p.reduce((sum, r) => sum + Number(r.dry_qty_kg ?? 0), 0);
       const avgWeight = p.length ? totalQty / p.length : 0;
@@ -141,7 +130,6 @@ function Dashboard() {
       const totalFarmersPeriod = new Set(p.map((r) => r.farmer_id).filter(Boolean)).size;
       const daysInRange = Math.max(1, Math.round((new Date(range.to).getTime() - new Date(range.from).getTime()) / 86400000) + 1);
       const avgFarmers = totalFarmersPeriod / daysInRange;
-
       const collectedAmount =
         p.reduce((sum, r) => sum + Number(r.amount_paid ?? 0), 0)
         + s.reduce((sum, r: any) => sum + Number(r.amount_paid ?? 0), 0)
@@ -151,7 +139,6 @@ function Dashboard() {
         + s.reduce((sum, r: any) => sum + Number(r.pending_amount ?? 0), 0)
         + w.reduce((sum, r: any) => sum + Number(r.pending_amount ?? 0), 0);
       const overallAmount = totalCollection + totalSorting + totalGrading + totalWarehouse;
-
       return {
         totalCollection, totalSorting, totalGrading, totalWarehouse,
         totalQty, totalDry, avgWeight, avgRatio,
@@ -160,7 +147,6 @@ function Dashboard() {
       };
     },
   });
-
   const { data, isLoading } = useQuery({
     queryKey: ["dashboard", range.from, range.to],
     queryFn: async () => {
@@ -168,7 +154,6 @@ function Dashboard() {
       const todayStr = todayIso();
       const monthStart = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
       const twelveMonthsAgo = isoDate(new Date(today.getFullYear(), today.getMonth() - 11, 1));
-
       const [todays, monthly, farmers, all, recentP, recentS, recentW, warehouse, lifetime, stockRows, allSort, allWh] = await Promise.all([
         supabase.from("purchases").select("id, farmer_id, gross_amount, net_weight, payment_status").eq("purchase_date", todayStr),
         supabase.from("purchases").select("gross_amount, net_weight, purchase_date, payment_status").gte("purchase_date", monthStart),
@@ -184,11 +169,9 @@ function Dashboard() {
         supabase.from("sorting").select("sort_date, amount, amount_paid"),
         supabase.from("warehousing").select("entry_date, total_amount, warehouse_charge, amount_received"),
       ]);
-
       const todaysList = todays.data ?? [];
       const monthlyList = monthly.data ?? [];
       const allList = all.data ?? [];
-
       // Build 12-month buckets (value + payment received)
       const monthsRev = new Map<string, number>();
       const monthsPaid = new Map<string, number>();
@@ -237,13 +220,11 @@ function Dashboard() {
         received: monthsPaid.get(k) ?? 0,
       }));
       const monthlyChartKg = orderedKeys.map((k) => ({ month: keyToLabel[k], value: monthsKg.get(k) ?? 0 }));
-
       const whList = (warehouse.data ?? []) as Array<{ net_weight: number; warehouse_charge: number; storage_days: number; status: string }>;
       const whActive = whList.filter((r) => r.status === "in_storage");
       const whStock = whActive.reduce((s, r) => s + Number(r.net_weight ?? 0), 0);
       const whCharges = whList.reduce((s, r) => s + Number(r.warehouse_charge ?? 0), 0);
       const whAvgDays = whList.length ? Math.round(whList.reduce((s, r) => s + Number(r.storage_days ?? 0), 0) / whList.length) : 0;
-
       const lifeList = (lifetime.data ?? []) as Array<{ raw_qty_kg: number | null; gross_amount: number | null; farmer_id: string | null }>;
       const lifetimeKg = lifeList.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0);
       const lifetimeCollection = lifeList.reduce((s, r) => s + Number(r.gross_amount ?? 0), 0);
@@ -251,7 +232,6 @@ function Dashboard() {
       const lifetimeWarehouse = (allWh.data ?? []).reduce((s: number, r: any) => s + Number(r.total_amount ?? r.warehouse_charge ?? 0), 0);
       const lifetimeAmount = lifetimeCollection + lifetimeSortGrade + lifetimeWarehouse;
       const lifetimeFarmers = new Set(lifeList.map((r) => r.farmer_id).filter(Boolean)).size;
-
       // Godown Stock Summary — completed processes (dry qty set) not yet dispatched.
       const stockList = (stockRows.data ?? []) as unknown as Array<{ dry_qty_kg: number | null; dispatched_qty_kg: number | null; dispatch_status: string | null; farmer_id: string | null }>;
       // Remaining stock only — partially dispatched collections count what is left.
@@ -261,7 +241,6 @@ function Dashboard() {
       );
       const stockKg = stockAvailable.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0);
       const stockFarmers = new Set(stockAvailable.map((r) => r.farmer_id).filter(Boolean)).size;
-
       // Unified recent activity with source + link
       type ActivityItem = {
         id: string; source: "collection" | "sorting" | "grading" | "warehouse";
@@ -293,7 +272,6 @@ function Dashboard() {
         date: r.entry_date, to: "/warehouse-history",
       }));
       recent.sort((a, b) => b.date.localeCompare(a.date));
-
       return {
         todayCount: todaysList.length,
         todayFarmers: new Set(todaysList.map((r) => r.farmer_id)).size,
@@ -309,10 +287,8 @@ function Dashboard() {
       };
     },
   });
-
   const TINTS = ["stat-tint-brand", "stat-tint-sky", "stat-tint-violet", "stat-tint-amber", "stat-tint-rose"];
   const ICON_TONES = ["text-brand", "text-accent-sky", "text-accent-violet", "text-accent-amber", "text-accent-rose"];
-
   const KPI = ({ label, value, sub, icon: Icon, accent, to }: any) => {
     const i = String(label).length % TINTS.length;
     const inner = (
@@ -333,7 +309,6 @@ function Dashboard() {
     );
     return to ? <Link to={to} className="block">{inner}</Link> : inner;
   };
-
   const sourceBadge = (source: string) => {
     const map: Record<string, string> = {
       collection: "bg-brand/10 text-brand ring-brand/20",
@@ -345,14 +320,12 @@ function Dashboard() {
     const label = source.charAt(0).toUpperCase() + source.slice(1);
     return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ${cls}`}>{label}</span>;
   };
-
   const greeting = (() => {
     const h = new Date().getHours();
     if (h < 12) return "Good morning";
     if (h < 17) return "Good afternoon";
     return "Good evening";
   })();
-
   const QUICK_ACTIONS = [
     { to: "/purchase", label: "New Collection", icon: ShoppingCart },
     { to: "/farmers", label: "Add Farmer", icon: Users },
@@ -361,7 +334,6 @@ function Dashboard() {
     { to: "/warehousing", label: "Warehouse", icon: Warehouse },
     { to: "/payments", label: "Payments", icon: Wallet },
   ];
-
   const MODULES = [
     { to: "/farmers", label: "Farmer Management", desc: "Profiles, defaults and balances", icon: Users },
     { to: "/purchase", label: "Collection Entry", desc: "Record raw cardamom collections", icon: ShoppingCart },
@@ -370,8 +342,6 @@ function Dashboard() {
     { to: "/warehousing", label: "Warehouse Management", desc: "Storage, stock and dispatch", icon: Warehouse },
     { to: "/payments", label: "Payments", desc: "Receivables and settlements", icon: Wallet },
   ];
-
-
   return (
     <div className="max-w-7xl mx-auto space-y-6 md:space-y-8">
       <section className="relative overflow-hidden rounded-3xl border border-border bg-card p-6 md:p-8">
@@ -395,7 +365,6 @@ function Dashboard() {
             <Sprout className="size-12" />
           </div>
         </div>
-
         <div className="relative mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
           {QUICK_ACTIONS.map((a) => (
             <Link
@@ -409,8 +378,6 @@ function Dashboard() {
           ))}
         </div>
       </section>
-
-
       {!!godown?.waiting && (
         <Link to="/warehousing" className="block">
           <Card className="border-amber-500/50 bg-amber-500/10 hover:shadow-md hover:-translate-y-0.5 transition-all">
@@ -431,7 +398,6 @@ function Dashboard() {
           </Card>
         </Link>
       )}
-
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         <KPI label="Today's Proc Completed" value={isLoading ? "—" : data?.todayCount ?? 0} icon={ShoppingCart} to="/history" />
         <KPI label="Today's Farmers" value={isLoading ? "—" : data?.todayFarmers ?? 0} icon={Users} to="/farmers" />
@@ -439,7 +405,6 @@ function Dashboard() {
         <KPI label="Monthly Value" value={isLoading ? "—" : inrShort(data?.monthlyValue ?? 0)} icon={Sprout} to="/history" />
         <KPI label="Total Farmers" value={isLoading ? "—" : data?.totalFarmers ?? 0} icon={Users} to="/farmers" />
       </div>
-
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2"><Boxes className="size-4" />Godown Stock Summary</CardTitle>
@@ -453,7 +418,6 @@ function Dashboard() {
           <KPI label="Active Records" value={isLoading ? "—" : data?.stockCount ?? 0} icon={Warehouse} to="/warehouse-stock" />
         </CardContent>
       </Card>
-
       <Card>
         <CardHeader className="flex flex-row items-end justify-between flex-wrap gap-3">
           <div>
@@ -505,7 +469,6 @@ function Dashboard() {
             sub="Collection + Sorting + Grading + Warehousing" icon={IndianRupee} to="/payments" />
         </CardContent>
       </Card>
-
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2"><CalendarDays className="size-4" />Lifetime Totals</CardTitle>
@@ -518,7 +481,6 @@ function Dashboard() {
           <KPI label="Lifetime Value" value={isLoading ? "—" : inrShort(data?.lifetimeAmount ?? 0)} icon={IndianRupee} />
         </CardContent>
       </Card>
-
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -541,7 +503,6 @@ function Dashboard() {
             </ChartScroller>
           </CardContent>
         </Card>
-
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Collections by Month (KG) — Last 12 Months</CardTitle>
@@ -562,8 +523,6 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
-
-
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Operations Modules</CardTitle>
@@ -588,9 +547,6 @@ function Dashboard() {
           ))}
         </CardContent>
       </Card>
-
-
-
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2"><Warehouse className="size-4" />Recent Activity</CardTitle>

@@ -24,7 +24,6 @@ import { DISPATCH_TYPE_LABELS, StatusBadge, computeCollectionStatus } from "@/li
 import {
   BellRing, CheckCircle2, Clock, IndianRupee, MessageCircle, PackageCheck, XCircle, Timer, Eye, Truck,
 } from "lucide-react";
-
 export function AutoGodown() {
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -36,28 +35,23 @@ export function AutoGodown() {
   const [releaseQty, setReleaseQty] = useState("");
   const [releaseType, setReleaseType] = useState("collected_by_farmer");
   const [detailsLot, setDetailsLot] = useState<WarehouseLot | null>(null);
-
   const { play, animation } = useActionAnimation();
-
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
     [["warehouse_lots"], ["purchases"], ["warehouse-stock"], ["dashboard"]],
     { pollMs: 1_500 },
   );
-
   const { data: lots = [], isLoading, error } = useQuery({
     queryKey: ["warehouse_lots"],
     queryFn: fetchWarehouseLots,
     retry: false,
   });
-
   const groups = useMemo(() => ({
     hold: lots.filter((l) => l.status === "hold"),
     waiting: lots.filter((l) => l.status === "waiting_approval"),
     stored: lots.filter((l) => l.status === "approved"),
     released: lots.filter((l) => l.status === "released"),
   }), [lots]);
-
   const liveCharges = useMemo(
     () => groups.stored.reduce((s, l) => s + lotCharge(l), 0),
     [groups.stored],
@@ -70,8 +64,51 @@ export function AutoGodown() {
     () => groups.stored.reduce((s, l) => s + Number(l.total_weight ?? 0), 0),
     [groups.stored],
   );
-
-
+  const releasedWeight = useMemo(
+    () => groups.released.reduce((s, l) => s + Number(l.dispatched_weight ?? l.total_weight ?? 0), 0),
+    [groups.released],
+  );
+  const { data: releaseSources = new Map<string, string>() } = useQuery({
+    queryKey: ["warehouse-release-sources", groups.released.map((l) => l.id).join(",")],
+    enabled: groups.released.length > 0,
+    queryFn: async () => {
+      const lotIds = groups.released.map((l) => l.id);
+      const purchaseIds = Array.from(new Set(groups.released.flatMap((l) => l.purchase_ids ?? []).filter(Boolean)));
+      const map = new Map<string, string>();
+      const [warehouseDispatches, collectionDispatches] = await Promise.all([
+        db.from("warehouse_lot_dispatches" as any).select("lot_id").in("lot_id", lotIds),
+        purchaseIds.length
+          ? db.from("purchase_dispatches" as any).select("purchase_id").in("purchase_id", purchaseIds)
+          : Promise.resolve({ data: [], error: null } as any),
+      ]);
+      const warehouseLotIds = new Set<string>();
+      if (!warehouseDispatches.error) {
+        for (const row of (warehouseDispatches.data ?? []) as any[]) {
+          if (row.lot_id) warehouseLotIds.add(row.lot_id);
+        }
+      }
+      const collectionPurchaseIds = new Set<string>();
+      if (!collectionDispatches.error) {
+        for (const row of (collectionDispatches.data ?? []) as any[]) {
+          if (row.purchase_id) collectionPurchaseIds.add(row.purchase_id);
+        }
+      }
+      for (const lot of groups.released) {
+        const fromWarehouse = warehouseLotIds.has(lot.id);
+        const fromCollectionDispatch = (lot.purchase_ids ?? []).some((id) => collectionPurchaseIds.has(id));
+        if (fromWarehouse && fromCollectionDispatch) {
+          map.set(lot.id, "Warehouse + Collection & Dispatch");
+        } else if (fromWarehouse) {
+          map.set(lot.id, "Warehouse");
+        } else if (fromCollectionDispatch) {
+          map.set(lot.id, "Collection & Dispatch");
+        } else {
+          map.set(lot.id, "—");
+        }
+      }
+      return map;
+    },
+  });
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["warehouse_lots"] });
     qc.invalidateQueries({ queryKey: ["purchases"] });
@@ -81,7 +118,6 @@ export function AutoGodown() {
     qc.invalidateQueries({ queryKey: ["farmers"] });
     qc.invalidateQueries({ queryKey: ["payments"] });
   };
-
   const approve = useMutation({
     mutationFn: async () => {
       if (!approveLot) return;
@@ -104,7 +140,6 @@ export function AutoGodown() {
     },
     onError: (e: any) => toast.error(e.message),
   });
-
   const reject = useMutation({
     mutationFn: async (lot: WarehouseLot) => {
       const { error } = await db.from("warehouse_lots")
@@ -115,7 +150,6 @@ export function AutoGodown() {
     onSuccess: () => { toast.success("Godown entry rejected"); invalidate(); },
     onError: (e: any) => toast.error(e.message),
   });
-
   const release = useMutation({
     mutationFn: async () => {
       if (!releaseLot) return null;
@@ -144,7 +178,6 @@ export function AutoGodown() {
     },
     onError: (e: any) => toast.error(e.message),
   });
-
   const sendReminder = async (lot: WarehouseLot) => {
     const { data } = await db.from("farmers")
       .select("mobile,whatsapp")
@@ -165,7 +198,6 @@ export function AutoGodown() {
     }));
     if (!ok) toast.error("Could not open WhatsApp");
   };
-
   if (error) {
     return (
       <Card className="border-amber-500/40">
@@ -177,7 +209,6 @@ export function AutoGodown() {
       </Card>
     );
   }
-
   return (
     <div className="space-y-4">
       {animation}
@@ -189,7 +220,6 @@ export function AutoGodown() {
           </span>
         </div>
       )}
-
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <MiniCard icon={Timer} label="In Hold Period" value={String(groups.hold.length)} tone="text-muted-foreground" />
         <MiniCard icon={Clock} label="Waiting Approval" value={String(groups.waiting.length)} tone="text-amber-600" />
@@ -197,16 +227,13 @@ export function AutoGodown() {
         <MiniCard icon={PackageCheck} label="Total Collected" value={kg(collectedWeight)} tone="text-emerald-600" />
         <MiniCard icon={IndianRupee} label="Live Charges" value={inr(liveCharges)} tone="text-sky-600" />
       </div>
-
-
       <Tabs defaultValue="waiting">
         <TabsList>
           <TabsTrigger value="waiting">Waiting Approval ({groups.waiting.length})</TabsTrigger>
           <TabsTrigger value="stored">In Godown ({groups.stored.length})</TabsTrigger>
           <TabsTrigger value="hold">Hold Period ({groups.hold.length})</TabsTrigger>
-          <TabsTrigger value="released">Released ({groups.released.length})</TabsTrigger>
+          <TabsTrigger value="released">Released ({groups.released.length}) · {kg(releasedWeight)}</TabsTrigger>
         </TabsList>
-
         <TabsContent value="waiting" className="mt-4">
           <LotTable
             rows={groups.waiting} isLoading={isLoading} empty="No entries are waiting for approval."
@@ -233,7 +260,6 @@ export function AutoGodown() {
             )}
           />
         </TabsContent>
-
         <TabsContent value="stored" className="mt-4">
           <LotTable
             rows={groups.stored} isLoading={isLoading} empty="No stock currently in the godown."
@@ -264,7 +290,6 @@ export function AutoGodown() {
             )}
           />
         </TabsContent>
-
         <TabsContent value="hold" className="mt-4">
           <LotTable
             rows={groups.hold} isLoading={isLoading} empty="No stock in the hold period."
@@ -285,17 +310,17 @@ export function AutoGodown() {
             )}
           />
         </TabsContent>
-
         <TabsContent value="released" className="mt-4">
           <LotTable
             rows={groups.released} isLoading={isLoading} empty="Nothing released yet."
-            columns={["Farmer", "Approved On", "Released On", "Dispatched (kg)", "Days", "Final Charge", ""]}
+            columns={["Farmer", "Approved On", "Released On", "Released (kg)", "Released From", "Days", "Final Charge", ""]}
             render={(l) => (
               <>
                 <td className="p-3 font-medium">{l.farmer_name}</td>
                 <td className="p-3">{l.approval_date ? fmtDate(l.approval_date) : "—"}</td>
                 <td className="p-3">{l.release_date ? fmtDate(l.release_date) : "—"}</td>
-                <td className="p-3 text-right tabular-nums">{kg(l.dispatched_weight ?? l.total_weight)}</td>
+                <td className="p-3 text-right tabular-nums font-semibold">{kg(l.dispatched_weight ?? l.total_weight)}</td>
+                <td className="p-3">{releaseSources.get(l.id) ?? "—"}</td>
                 <td className="p-3 text-right tabular-nums">{l.storage_days_final ?? 0}</td>
                 <td className="p-3 text-right tabular-nums font-semibold">{inr(l.final_charge ?? 0)}</td>
                 <td className="p-3 text-right">
@@ -308,7 +333,6 @@ export function AutoGodown() {
           />
         </TabsContent>
       </Tabs>
-
       <Dialog open={!!approveLot} onOpenChange={(o) => !o && setApproveLot(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle>Approve Godown Entry</DialogTitle></DialogHeader>
@@ -333,7 +357,6 @@ export function AutoGodown() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
       <Dialog open={!!releaseLot} onOpenChange={(o) => !o && setReleaseLot(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle>Dispatch from Godown</DialogTitle></DialogHeader>
@@ -389,12 +412,10 @@ export function AutoGodown() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
       <LotDetailsDialog lot={detailsLot} onClose={() => setDetailsLot(null)} />
     </div>
   );
 }
-
 function StatusPill({ lot }: { lot: WarehouseLot }) {
   return (
     <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${lotStatusTone[lot.status]}`}>
@@ -402,7 +423,6 @@ function StatusPill({ lot }: { lot: WarehouseLot }) {
     </span>
   );
 }
-
 function MiniCard({ icon: Icon, label, value, tone }: { icon: any; label: string; value: string; tone?: string }) {
   return (
     <Card>
@@ -416,7 +436,6 @@ function MiniCard({ icon: Icon, label, value, tone }: { icon: any; label: string
     </Card>
   );
 }
-
 function LotTable({
   rows, columns, render, isLoading, empty,
 }: {
@@ -452,8 +471,6 @@ function LotTable({
     </Card>
   );
 }
-
-
 function LotDetailsDialog({ lot, onClose }: { lot: WarehouseLot | null; onClose: () => void }) {
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["warehouse_lot_collections", lot?.id, lot?.purchase_ids],
@@ -463,7 +480,6 @@ function LotDetailsDialog({ lot, onClose }: { lot: WarehouseLot | null; onClose:
     queryFn: async () => {
       const purchaseIds = Array.from(new Set((lot?.purchase_ids ?? []).filter(Boolean)));
       if (!purchaseIds.length) return [];
-
       // Fast path: one focused query against the purchase IDs already stored on the lot.
       // The previous helper could perform extra work per collection; the modal only needs
       // these fields, so keep the request small and single-round-trip.
@@ -473,14 +489,11 @@ function LotDetailsDialog({ lot, onClose }: { lot: WarehouseLot | null; onClose:
           "id,order_no,receipt_no,purchase_date,raw_qty_kg,dry_qty_kg,dispatched_qty_kg,dispatch_status,collection_status,drying_date,polishing_date",
         )
         .in("id", purchaseIds);
-
       if (error) throw error;
-
       const byId = new Map((data ?? []).map((row: any) => [row.id, row]));
       return purchaseIds.map((id) => byId.get(id)).filter(Boolean) as any[];
     },
   });
-
   return (
     <Dialog open={!!lot} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-3xl">
@@ -497,7 +510,6 @@ function LotDetailsDialog({ lot, onClose }: { lot: WarehouseLot | null; onClose:
               <Detail label="Storage Days" value={String(lotStorageDays(lot))} />
               <Detail label="Charges" value={inr(lotCharge(lot))} />
             </div>
-
             <div className="rounded-lg border overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 uppercase tracking-wider text-muted-foreground">
@@ -541,7 +553,6 @@ function LotDetailsDialog({ lot, onClose }: { lot: WarehouseLot | null; onClose:
     </Dialog>
   );
 }
-
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border bg-muted/30 p-2">

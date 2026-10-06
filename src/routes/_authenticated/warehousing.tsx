@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
@@ -656,7 +656,7 @@ function WarehousingPage() {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="space-y-1.5">
       <Label className="text-xs">{label}</Label>
@@ -665,7 +665,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function Stat({ label, value, accent }: { label: string; value: React.ReactNode; accent?: string }) {
+function Stat({ label, value, accent }: { label: string; value: ReactNode; accent?: string }) {
   return (
     <div>
       <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
@@ -674,7 +674,7 @@ function Stat({ label, value, accent }: { label: string; value: React.ReactNode;
   );
 }
 
-function SummaryCard({ icon: Icon, label, value }: { icon: any; label: string; value: React.ReactNode }) {
+function SummaryCard({ icon: Icon, label, value }: { icon: any; label: string; value: ReactNode }) {
   return (
     <Card>
       <CardContent className="p-5 flex items-start justify-between">
