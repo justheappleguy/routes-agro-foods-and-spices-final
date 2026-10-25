@@ -95,6 +95,29 @@ const parseSignedAmount = (value: number | string | null | undefined): number =>
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+/**
+ * Fetch every row in stable, 1,000-row pages so Supabase's configured
+ * maximum response size cannot silently omit older farmers' transactions.
+ */
+async function fetchAllChunked<T = any>(
+  buildQuery: (from: number, to: number) => any,
+): Promise<T[]> {
+  const chunkSize = 1000;
+  const rows: T[] = [];
+
+  for (let from = 0; ; from += chunkSize) {
+    const to = from + chunkSize - 1;
+    const { data, error } = await buildQuery(from, to);
+    if (error) throw error;
+
+    const batch = (data ?? []) as T[];
+    rows.push(...batch);
+    if (batch.length < chunkSize) break;
+  }
+
+  return rows;
+}
+
 const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
   farm_location: "", address: "", bank_name: "", account_number: "", ifsc_code: "", notes: "",
@@ -181,17 +204,18 @@ function FarmersPage() {
   const { data: openingPaymentsByFarmer = {} } = useQuery({
     queryKey: ["farmers", "opening-balance-payments"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("payments")
-        .select("farmer_id, farm_id, amount, notes, reference_no")
-        .eq("direction", "out")
-        .not("farmer_id", "is", null)
-        .limit(10000);
-
-      if (error) throw error;
+      const rows = await fetchAllChunked<any>((from, to) =>
+        supabase
+          .from("payments")
+          .select("id,farmer_id,farm_id,amount,notes,reference_no")
+          .eq("direction", "out")
+          .not("farmer_id", "is", null)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
 
       const totals: Record<string, number> = {};
-      for (const row of (data ?? []) as any[]) {
+      for (const row of rows) {
         const textValue = `${row.notes ?? ""} ${row.reference_no ?? ""}`.toLowerCase();
         if (!textValue.includes("opening balance")) continue;
 
@@ -209,34 +233,42 @@ function FarmersPage() {
   const { data: stats = {} } = useQuery({
     queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer],
     queryFn: async () => {
-      const [purchaseRes, paymentRes, sackReturnRes, warehouseRes] = await Promise.all([
-        supabase
-          .from("purchases")
-          .select("farmer_id,raw_qty_kg,net_weight,gross_amount,total_sacks_used,dry_sacks_count,advance_adjusted_amount")
-          .limit(5000),
-        supabase
-          .from("payments")
-          .select("farmer_id,amount,direction")
-          .eq("direction", "out")
-          .not("farmer_id", "is", null)
-          .limit(10000),
-        (supabase as any).from("sack_returns")
-          .select("farmer_id,sacks_returned")
-          .limit(10000),
-        (supabase as any).from("warehouse_lots")
-          .select(
-            "id,farmer_id,status,total_weight,rate_per_kg_per_day,approval_date,release_date,final_charge,storage_days_final"
-          )
-          .in("status", ["approved", "released"]),
+      const [purchaseRows, paymentRows, sackReturnRows, warehouseRows] = await Promise.all([
+        fetchAllChunked<any>((from, to) =>
+          supabase
+            .from("purchases")
+            .select("id,farmer_id,raw_qty_kg,net_weight,gross_weight,gross_amount,final_amount,total_sacks_used,dry_sacks_count,advance_adjusted_amount")
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllChunked<any>((from, to) =>
+          supabase
+            .from("payments")
+            .select("id,farmer_id,amount,direction")
+            .eq("direction", "out")
+            .not("farmer_id", "is", null)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllChunked<any>((from, to) =>
+          (supabase as any).from("sack_returns")
+            .select("id,farmer_id,sacks_returned")
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+        fetchAllChunked<any>((from, to) =>
+          (supabase as any).from("warehouse_lots")
+            .select(
+              "id,farmer_id,status,total_weight,rate_per_kg_per_day,approval_date,release_date,final_charge,storage_days_final"
+            )
+            .in("status", ["approved", "released"])
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       ]);
 
-      if (purchaseRes.error) throw purchaseRes.error;
-      if (paymentRes.error) throw paymentRes.error;
-      if (sackReturnRes.error) throw sackReturnRes.error;
-      if (warehouseRes.error) throw warehouseRes.error;
-
       const returnedSacksByFarmer: Record<string, number> = {};
-      for (const r of (sackReturnRes.data ?? []) as any[]) {
+      for (const r of sackReturnRows as any[]) {
         if (!r.farmer_id) continue;
         returnedSacksByFarmer[r.farmer_id] =
           (returnedSacksByFarmer[r.farmer_id] ?? 0) +
@@ -273,12 +305,19 @@ function FarmersPage() {
           warehouseCharge: 0,
         });
 
-      for (const r of (purchaseRes.data ?? []) as any[]) {
+      for (const r of purchaseRows as any[]) {
         if (!r.farmer_id) continue;
         const s = ensureFarmer(r.farmer_id);
-        s.weight += Number(r.raw_qty_kg ?? r.net_weight ?? 0);
-        s.earned += Number(r.gross_amount ?? 0);
-        s.purchaseTotal += Number(r.gross_amount ?? 0);
+        // Imported/legacy purchases may populate gross_weight while raw_qty_kg
+        // or net_weight is empty (or zero). Use the first positive stored weight.
+        s.weight +=
+          Number(r.raw_qty_kg ?? 0) ||
+          Number(r.net_weight ?? 0) ||
+          Number(r.gross_weight ?? 0);
+
+        const purchaseAmount = Number(r.gross_amount ?? r.final_amount ?? 0);
+        s.earned += purchaseAmount;
+        s.purchaseTotal += purchaseAmount;
         s.sackUsed += Math.max(
           0,
           Number(r.dry_sacks_count ?? 0),
@@ -289,7 +328,7 @@ function FarmersPage() {
         );
       }
 
-      for (const r of (paymentRes.data ?? []) as any[]) {
+      for (const r of paymentRows as any[]) {
         if (!r.farmer_id) continue;
         const s = ensureFarmer(r.farmer_id);
         s.paymentsOut += Math.max(0, Number(r.amount ?? 0));
@@ -297,7 +336,7 @@ function FarmersPage() {
 
       // Approved lots accrue live warehouse charges every day.
       // Released lots use their finalized stored charge.
-      for (const r of (warehouseRes.data ?? []) as any[]) {
+      for (const r of warehouseRows as any[]) {
         if (!r.farmer_id) continue;
 
         const s = ensureFarmer(r.farmer_id);
