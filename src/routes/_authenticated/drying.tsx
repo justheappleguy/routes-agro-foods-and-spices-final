@@ -126,6 +126,7 @@ function DryingPage() {
   const [editing, setEditing] = useState<Row | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(0);
   const [draftRestored, setDraftRestored] = useState(false);
   const readDryingDraft = (): { editingId: string; form: FormState } | null => {
     if (typeof window === "undefined") return null;
@@ -168,13 +169,27 @@ function DryingPage() {
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["purchases", "drying"],
     queryFn: async () => {
-      const { data, error } = await db.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, bags, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, dispatch_date, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
-        .order("purchase_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return (data ?? []) as unknown as Row[];
+      // Supabase/PostgREST responses are capped. Fetch all records in batches
+      // so older collections remain available, not just the newest 200.
+      const batchSize = 1000;
+      const allRows: Row[] = [];
+
+      for (let from = 0; ; from += batchSize) {
+        const to = from + batchSize - 1;
+        const { data, error } = await db.from("purchases")
+          .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, bags, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, dispatch_date, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
+          .order("purchase_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to);
+
+        if (error) throw error;
+        const batch = (data ?? []) as unknown as Row[];
+        allRows.push(...batch);
+        if (batch.length < batchSize) break;
+      }
+
+      return allRows;
     },
   });
   useRealtimeInvalidate(
@@ -204,6 +219,24 @@ function DryingPage() {
       (r.dryer_no ?? "").toLowerCase().includes(s),
     );
   }, [rows, q]);
+
+  // Display records in manageable pages while searching the full loaded dataset.
+  const pageSize = 100;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visibleRows = useMemo(
+    () => filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize),
+    [filtered, currentPage, pageSize],
+  );
+
+  useEffect(() => {
+    setPage(0);
+  }, [q]);
+
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage);
+  }, [page, currentPage]);
+
   const dryingRatio = useMemo(() => {
     const raw = Number(form.raw_qty_kg || 0);
     const dry = Number(form.dry_qty_kg || 0);
@@ -384,7 +417,8 @@ function DryingPage() {
         </div>
       )}
       <Card>
-        <CardContent className="p-0 overflow-auto max-h-[75vh]">
+        <CardContent className="p-0">
+          <div className="overflow-auto max-h-[70vh]">
           <table className="w-full min-w-[1500px] text-sm relative border-collapse">
             <thead className="text-left sticky top-0 z-40 shadow-sm">
               <tr className="bg-muted">
@@ -405,7 +439,7 @@ function DryingPage() {
                   No collections yet. Add one from Collection Entry.
                 </td></tr>
               )}
-              {filtered.map((r) => {
+              {visibleRows.map((r) => {
                 const dispatched = dispatchStateOf(r) === "dispatched";
                 const remaining = Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
                 const collectionStatus = computeCollectionStatus(r);
@@ -637,6 +671,55 @@ function DryingPage() {
               })}
             </tbody>
           </table>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+            <div className="text-xs text-muted-foreground tabular-nums">
+              {filtered.length === 0
+                ? "No records"
+                : `Showing ${currentPage * pageSize + 1}–${Math.min((currentPage + 1) * pageSize, filtered.length)} of ${filtered.length} records`}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={currentPage === 0 || isLoading}
+                onClick={() => setPage(0)}
+              >
+                First
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={currentPage === 0 || isLoading}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+              >
+                Previous
+              </Button>
+              <span className="px-1 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                Page {currentPage + 1} of {pageCount}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={currentPage >= pageCount - 1 || isLoading}
+                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+              >
+                Next
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={currentPage >= pageCount - 1 || isLoading}
+                onClick={() => setPage(pageCount - 1)}
+              >
+                Last
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
     </div>
