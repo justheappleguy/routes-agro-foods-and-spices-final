@@ -120,6 +120,19 @@ const addOneDayIso = (dateValue: string | null | undefined): string => {
     date.getUTCDate().toString().padStart(2, "0"),
   ].join("-");
 };
+
+/**
+ * Format ratios consistently for live edits, saved rows and WhatsApp messages.
+ * Adding Number.EPSILON before rounding avoids values such as 6.255 being
+ * displayed as 6.25 because of JavaScript floating-point representation.
+ */
+const formatRatio = (value: number | string | null | undefined): string => {
+  if (value === null || value === undefined || value === "") return "—";
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) return "—";
+  return (Math.round((numericValue + Number.EPSILON) * 100) / 100).toFixed(2);
+};
+
 function DryingPage() {
   const qc = useQueryClient();
   const { isAdmin, canWrite } = useAuth();
@@ -576,8 +589,8 @@ function DryingPage() {
                     </td>
                     <td className="px-3 py-2 min-w-[100px] text-right tabular-nums">
                       {isEditing
-                        ? (dryingRatio ? dryingRatio.toFixed(2) : "—")
-                        : (r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—")}
+                        ? formatRatio(dryingRatio)
+                        : formatRatio(r.drying_ratio)}
                     </td>
                     <td className="px-3 py-3">
                       <StatusBadge status={displayedStatus} kind="collection" />
@@ -617,7 +630,7 @@ function DryingPage() {
                                   receivingDate: fmtDate(r.purchase_date),
                                   rawQty: Number(form.raw_qty_kg || 0).toFixed(2),
                                   dryQty: Number(form.dry_qty_kg || 0).toFixed(2),
-                                  ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
+                                  ratio: formatRatio(dryingRatio),
                                 });
                                 window.alert(msg);
                               }}
@@ -640,7 +653,7 @@ function DryingPage() {
                                     receivingDate: fmtDate(r.purchase_date),
                                     rawQty: Number(form.raw_qty_kg || 0).toFixed(2),
                                     dryQty: Number(form.dry_qty_kg || 0).toFixed(2),
-                                    ratio: dryingRatio ? dryingRatio.toFixed(2) : "—",
+                                    ratio: formatRatio(dryingRatio),
                                   });
                                   openWhatsApp(phone, msg);
                                 } catch { /* handled */ }
