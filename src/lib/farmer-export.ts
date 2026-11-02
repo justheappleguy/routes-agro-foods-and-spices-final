@@ -44,8 +44,8 @@ const fileBase = (name: string) =>
     .slice(0, 10)}`;
 
 const HEAD = [
-  "Date", "Farm", "Raw Qty (kg)", "Dry Qty (kg)", "In Warehousing (kg)",
-  "Dispatch", "Drying Ratio", "Payment", "Amount (₹)",
+  "Date", "Farm", "Raw Qty\n(kg)", "Dry Qty\n(kg)",
+  "Dispatch", "Drying\nRatio", "Payment", "Amount\n(₹)",
 ];
 
 /* ---------------------------------- Excel --------------------------------- */
@@ -59,17 +59,29 @@ export function exportFarmerExcel(data: FarmerExportData) {
     HEAD,
     ...data.rows.map((r) => [
       r.date, r.farm,
-      Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)), Number(n2(r.remaining_kg ?? r.dry_qty_kg)),
+      Number(n2(r.raw_qty_kg)), Number(n2(r.dry_qty_kg)),
       r.dispatch_status ?? "—",
       Number(n2(r.drying_ratio)), r.payment_status, Number(n2(r.amount)),
     ]),
-    ["Total", "", Number(n2(t.raw)), Number(n2(t.dry)), Number(n2(t.remaining)), "", Number(n2(t.avgRatio)), "", Number(n2(t.amount))],
+    ["Total", "", Number(n2(t.raw)), Number(n2(t.dry)), "", Number(n2(t.avgRatio)), "", Number(n2(t.amount))],
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 20 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
+  // Center every populated Excel cell, including the report title, headers,
+  // body values and totals. The cast keeps compatibility with SheetJS typings.
+  Object.keys(ws).forEach((address) => {
+    if (address.startsWith("!")) return;
+    const cell = ws[address] as any;
+    if (cell) {
+      cell.s = {
+        ...(cell.s ?? {}),
+        alignment: { ...(cell.s?.alignment ?? {}), horizontal: "center", vertical: "center" },
+      };
+    }
+  });
+  ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Collections");
-  XLSX.writeFile(wb, `${fileBase(data.farmer_name)}.xlsx`);
+  XLSX.writeFile(wb, `${fileBase(data.farmer_name)}.xlsx`, { cellStyles: true });
 }
 
 /* ----------------------------------- PDF ---------------------------------- */
@@ -84,14 +96,14 @@ export function exportFarmerPdf(data: FarmerExportData) {
   doc.text(COMPANY_NAME, width / 2, 34, { align: "center" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(11);
-  doc.text(`Farmer: ${data.farmer_name}`, 40, 51);
-  doc.text(`Generated: ${new Date().toLocaleDateString("en-IN")}`, width - 40, 51, { align: "right" });
+  doc.text(`Farmer: ${data.farmer_name}`, width / 2, 51, { align: "center" });
+  doc.text(`Generated: ${new Date().toLocaleDateString("en-IN")}`, width / 2, 64, { align: "center" });
 
-  let startY = 66;
+  let startY = 80;
   if (data.filters?.length) {
     doc.setFontSize(8);
-    data.filters.forEach((f, i) => doc.text(f, 40, 63 + i * 9));
-    startY = 69 + data.filters.length * 9;
+    data.filters.forEach((f, i) => doc.text(f, width / 2, 75 + i * 9, { align: "center" }));
+    startY = 81 + data.filters.length * 9;
     doc.setFontSize(10);
   }
 
@@ -99,29 +111,39 @@ export function exportFarmerPdf(data: FarmerExportData) {
     startY,
     head: [HEAD],
     body: data.rows.map((r) => [
-      r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg),
+      r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg),
       r.dispatch_status ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
     ]),
-    foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", n2(t.avgRatio), "", n2(t.amount)]],
-    // Tighter row spacing; keep all typography, values, columns and styling otherwise intact.
-    styles: { fontSize: 7.5, cellPadding: 1.5, overflow: "linebreak" },
-    headStyles: { fillColor: [31, 41, 55], textColor: 255 },
-    footStyles: { fillColor: [243, 244, 246], textColor: 20, fontStyle: "bold" },
+    foot: [["Total", "", n2(t.raw), n2(t.dry), "", n2(t.avgRatio), "", n2(t.amount)]],
+    // Compact, high-contrast table: bold black data and clear borders on every cell.
+    styles: {
+      font: "helvetica",
+      fontStyle: "bold",
+      fontSize: 7.5,
+      textColor: [0, 0, 0],
+      cellPadding: 2,
+      overflow: "linebreak",
+      lineColor: [35, 42, 52],
+      lineWidth: 0.45,
+      valign: "middle",
+      halign: "center",
+    },
+    headStyles: { fillColor: [31, 41, 55], textColor: [255, 255, 255], fontStyle: "bold", halign: "center" },
+    footStyles: { fillColor: [243, 244, 246], textColor: [0, 0, 0], fontStyle: "bold", halign: "center", lineColor: [35, 42, 52], lineWidth: 0.45 },
     // Use content-sized columns and center the compact table instead of
     // stretching short text columns across the full landscape page.
     tableWidth: "wrap",
     columnStyles: {
-      0: { cellWidth: 58 },
-      1: { cellWidth: 52 },
-      2: { cellWidth: 62, halign: "right" },
-      3: { cellWidth: 60, halign: "right" },
-      4: { cellWidth: 78, halign: "right" },
-      5: { cellWidth: 76 },
-      6: { cellWidth: 58, halign: "right" },
-      7: { cellWidth: 56 },
-      8: { cellWidth: 68, halign: "right" },
+      0: { cellWidth: 65 },
+      1: { cellWidth: 55 },
+      2: { cellWidth: 67, halign: "center" },
+      3: { cellWidth: 65, halign: "center" },
+      4: { cellWidth: 78, halign: "center" },
+      5: { cellWidth: 62, halign: "center" },
+      6: { cellWidth: 60, halign: "center" },
+      7: { cellWidth: 70, halign: "center" },
     },
-    margin: { left: (width - 568) / 2, right: (width - 568) / 2 },
+    margin: { left: (width - 522) / 2, right: (width - 522) / 2 },
   });
 
   doc.save(`${fileBase(data.farmer_name)}.pdf`);
@@ -134,12 +156,13 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
   // Crop the JPEG canvas to the compact table width plus small side margins.
   const W = 812;
   const pad = 32;
-  // Compact row height reduces the vertical space used by every record.
+  // Compact body rows with a slightly taller two-line heading row.
   const rowH = 21;
+  const headRowH = 30;
   // Compact header: only a small gap separates the title, details, filters and table.
-  const headerH = 62 + (data.filters?.length ?? 0) * 11;
+  const headerH = 75 + (data.filters?.length ?? 0) * 11;
   // Keep a small bottom margin instead of adding large padding on both sides.
-  const H = headerH + rowH * (data.rows.length + 2) + 14;
+  const H = headerH + headRowH + rowH * (data.rows.length + 1) + 14;
 
   const canvas = document.createElement("canvas");
   canvas.width = W * scale;
@@ -157,67 +180,105 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
   ctx.textAlign = "center";
   ctx.fillText(COMPANY_NAME, W / 2, 28);
 
-  ctx.textAlign = "left";
+  ctx.textAlign = "center";
   ctx.font = "13px Helvetica, Arial, sans-serif";
-  ctx.fillText(`Farmer: ${data.farmer_name}`, pad, 46);
-  ctx.textAlign = "right";
-  ctx.fillText(new Date().toLocaleDateString("en-IN"), W - pad, 46);
+  ctx.fillText(`Farmer: ${data.farmer_name}`, W / 2, 46);
+  ctx.fillText(`Generated: ${new Date().toLocaleDateString("en-IN")}`, W / 2, 59);
 
-  ctx.textAlign = "left";
+  ctx.textAlign = "center";
   ctx.font = "11px Helvetica, Arial, sans-serif";
   ctx.fillStyle = "#4b5563";
-  (data.filters ?? []).forEach((f, i) => ctx.fillText(f, pad, 59 + i * 11));
+  (data.filters ?? []).forEach((f, i) => ctx.fillText(f, W / 2, 72 + i * 11));
 
   // Column layout
   const cols = [
-    { label: HEAD[0], w: 78, align: "left" as const },
-    { label: HEAD[1], w: 62, align: "left" as const },
-    { label: HEAD[2], w: 88, align: "right" as const },
-    { label: HEAD[3], w: 82, align: "right" as const },
-    { label: HEAD[4], w: 108, align: "right" as const },
-    { label: HEAD[5], w: 94, align: "left" as const },
-    { label: HEAD[6], w: 76, align: "right" as const },
-    { label: HEAD[7], w: 72, align: "left" as const },
-    { label: HEAD[8], w: 88, align: "right" as const },
+    { label: HEAD[0], w: 84, align: "center" as const },
+    { label: HEAD[1], w: 70, align: "center" as const },
+    { label: "Raw Qty\n(kg)", w: 95, align: "center" as const },
+    { label: "Dry Qty\n(kg)", w: 90, align: "center" as const },
+    { label: HEAD[4], w: 105, align: "center" as const },
+    { label: "Drying\nRatio", w: 82, align: "center" as const },
+    { label: HEAD[6], w: 90, align: "center" as const },
+    { label: "Amount\n(₹)", w: 100, align: "center" as const },
   ];
   const tableW = cols.reduce((s, c) => s + c.w, 0);
   const x0 = (W - tableW) / 2;
   let y = headerH;
 
-  const drawRow = (values: string[], opts: { bg?: string; bold?: boolean; color?: string }) => {
-    if (opts.bg) { ctx.fillStyle = opts.bg; ctx.fillRect(x0, y, tableW, rowH); }
-    ctx.fillStyle = opts.color ?? "#111827";
-    ctx.font = `${opts.bold ? "bold " : ""}10px Helvetica, Arial, sans-serif`;
+  const drawRow = (
+    values: string[],
+    opts: { bg?: string; bold?: boolean; color?: string; height?: number },
+  ) => {
+    const currentRowH = opts.height ?? rowH;
+    if (opts.bg) {
+      ctx.fillStyle = opts.bg;
+      ctx.fillRect(x0, y, tableW, currentRowH);
+    }
+    ctx.fillStyle = opts.color ?? "#000000";
+    // Keep every data value bold and black for clear readability.
+    ctx.font = `${opts.bold === false ? "" : "bold "}10px Helvetica, Arial, sans-serif`;
     let x = x0;
     cols.forEach((c, i) => {
-      // Clip each cell so a long value (farm name, dispatch dates) can never
-      // bleed into the neighbouring column — that was hiding the Amount total.
+      // Clip each cell so long text never overlaps an adjacent column.
       ctx.save();
       ctx.beginPath();
-      ctx.rect(x, y, c.w, rowH);
+      ctx.rect(x, y, c.w, currentRowH);
       ctx.clip();
       ctx.textAlign = c.align;
-      const tx = c.align === "right" ? x + c.w - 6 : x + 6;
-      ctx.fillText(values[i] ?? "", tx, y + rowH / 2, c.w - 12);
+      ctx.textBaseline = "middle";
+      const tx = x + c.w / 2;
+      const lines = String(values[i] ?? "").split("\n");
+      if (lines.length > 1) {
+        ctx.font = "bold 9px Helvetica, Arial, sans-serif";
+        lines.forEach((line, lineIndex) => {
+          const lineY = y + currentRowH / 2 + (lineIndex - (lines.length - 1) / 2) * 10;
+          ctx.fillText(line, tx, lineY, c.w - 12);
+        });
+      } else {
+        ctx.fillText(lines[0], tx, y + currentRowH / 2, c.w - 12);
+      }
       ctx.restore();
       x += c.w;
     });
-    y += rowH;
+
+    // Draw each horizontal row boundary and every vertical column boundary.
+    ctx.save();
+    ctx.strokeStyle = "#26313f";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x0, y + currentRowH);
+    ctx.lineTo(x0 + tableW, y + currentRowH);
+    let borderX = x0;
+    ctx.moveTo(borderX, y);
+    ctx.lineTo(borderX, y + currentRowH);
+    cols.forEach((c) => {
+      borderX += c.w;
+      ctx.moveTo(borderX, y);
+      ctx.lineTo(borderX, y + currentRowH);
+    });
+    ctx.stroke();
+    ctx.restore();
+    y += currentRowH;
   };
 
-  drawRow(cols.map((c) => c.label), { bg: "#1f2937", bold: true, color: "#ffffff" });
+  drawRow(cols.map((c) => c.label), {
+    bg: "#1f2937",
+    bold: true,
+    color: "#ffffff",
+    height: headRowH,
+  });
   data.rows.forEach((r, i) => {
     drawRow(
       [
-        r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg), n2(r.remaining_kg ?? r.dry_qty_kg),
+        r.date, r.farm, n2(r.raw_qty_kg), n2(r.dry_qty_kg),
         r.dispatch_status ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
       ],
-      { bg: i % 2 ? "#f9fafb" : "#ffffff" },
+      { bg: i % 2 ? "#f9fafb" : "#ffffff", bold: true, color: "#000000" },
     );
   });
-  drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
+  drawRow(["Total", "", n2(t.raw), n2(t.dry), "", n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
 
-  ctx.strokeStyle = "#e5e7eb";
+  ctx.strokeStyle = "#26313f";
   ctx.lineWidth = 1;
   ctx.strokeRect(x0, headerH, tableW, y - headerH);
 

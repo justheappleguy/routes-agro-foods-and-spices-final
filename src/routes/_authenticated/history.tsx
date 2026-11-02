@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { Card, CardContent } from "@/components/ui/card";
@@ -89,6 +89,36 @@ const simpleCollectionStatus = (r: any): "in_process" | "process_completed" | "d
   return completed ? "process_completed" : "in_process";
 };
 
+/** Keeps keystrokes local to the search control and updates the search query
+ * after a short pause. The table is paginated so filtering does not mount
+ * thousands of DOM rows at once. */
+function DebouncedHistorySearch({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [inputValue, setInputValue] = useState(value);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => onChange(inputValue), 300);
+    return () => window.clearTimeout(timer);
+  }, [inputValue, onChange]);
+
+  useEffect(() => {
+    setInputValue(value);
+  }, [value]);
+
+  return (
+    <Input
+      value={inputValue}
+      onChange={(event) => setInputValue(event.target.value)}
+      placeholder="Search…"
+    />
+  );
+}
+
 function HistoryPage() {
   const qc = useQueryClient();
   const { play, animation } = useActionAnimation();
@@ -100,6 +130,7 @@ function HistoryPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [transportFilter, setTransportFilter] = useState<string>("all");
   const [farmSearch, setFarmSearch] = useState("");
+
 
   // Dispatch dialog
   const [dispatchTarget, setDispatchTarget] = useState<Row | null>(null);
@@ -125,15 +156,15 @@ function HistoryPage() {
 
 
   const { data, isLoading } = useQuery({
-    queryKey: ["purchases", "history", { from, to, q, farmSearch, dispatchFilter, statusFilter, transportFilter }],
+    queryKey: ["purchases", "history", { from, to, dispatchFilter, transportFilter }],
     queryFn: async () => {
       const BASE =
         "id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
       const WITH_DATES = `${BASE}, first_dispatch_date, last_dispatch_date`;
 
-      const build = (columns: string) => {
+      const build = (columns: string, includeCount = false) => {
         let query = supabase.from("purchases")
-          .select(columns, { count: "exact" })
+          .select(columns, includeCount ? { count: "exact" } : undefined)
           .order("purchase_date", { ascending: false })
           .order("created_at", { ascending: false });
         if (from) query = query.gte("purchase_date", from);
@@ -144,18 +175,34 @@ function HistoryPage() {
         return query;
       };
 
-      // Load every matching record (chunked) so the table and all exports
-      // always work on the full dataset instead of a single page.
+      // Fetch the first chunk to learn the exact row count, then fetch the
+      // remaining chunks concurrently. The previous sequential loop added one
+      // network round-trip per 1,000 purchases and made initial loading slow.
       const loadAll = async (columns: string) => {
-        const all: Row[] = [];
-        let total = 0;
-        for (let offset = 0; ; offset += CHUNK) {
-          const { data, error, count } = await build(columns).range(offset, offset + CHUNK - 1);
-          if (error) throw error;
-          const batch = (data ?? []) as unknown as Row[];
-          all.push(...batch);
-          total = count ?? all.length;
-          if (batch.length < CHUNK || all.length >= total) break;
+        const first = await build(columns, true).range(0, CHUNK - 1);
+        if (first.error) throw first.error;
+
+        const firstBatch = (first.data ?? []) as unknown as Row[];
+        const total = first.count ?? firstBatch.length;
+        if (firstBatch.length < CHUNK || firstBatch.length >= total) {
+          return { all: firstBatch, total };
+        }
+
+        const offsets: number[] = [];
+        for (let offset = CHUNK; offset < total; offset += CHUNK) offsets.push(offset);
+
+        const all = [...firstBatch];
+        const CONCURRENT_CHUNKS = 4;
+        for (let i = 0; i < offsets.length; i += CONCURRENT_CHUNKS) {
+          const pageResults = await Promise.all(
+            offsets.slice(i, i + CONCURRENT_CHUNKS).map((offset) =>
+              build(columns).range(offset, offset + CHUNK - 1),
+            ),
+          );
+          for (const result of pageResults) {
+            if (result.error) throw result.error;
+            all.push(...((result.data ?? []) as unknown as Row[]));
+          }
         }
         return { all, total };
       };
@@ -163,8 +210,13 @@ function HistoryPage() {
       let loaded: { all: Row[]; total: number };
       try {
         loaded = await loadAll(WITH_DATES);
-      } catch {
-        // Dispatch-date columns not migrated yet — fall back gracefully.
+      } catch (error: any) {
+        // Only retry with the legacy columns when the optional dispatch-date
+        // fields are missing. Do not double-load on ordinary network errors.
+        const message = String(error?.message ?? error).toLowerCase();
+        const missingDispatchDateColumns =
+          message.includes("first_dispatch_date") || message.includes("last_dispatch_date");
+        if (!missingDispatchDateColumns) throw error;
         loaded = await loadAll(BASE);
       }
       // Apply every active filter again to the fetched rows before rendering.
@@ -184,26 +236,8 @@ function HistoryPage() {
         });
       }
 
-      if (q.trim()) {
-        const s = normalize(q);
-        rows = rows.filter((r) =>
-          normalize(r.farmer?.name).includes(s) ||
-          normalize(r.farmer?.mobile).includes(s) ||
-          normalize(r.order_no).includes(s) ||
-          normalize(r.receipt_no).includes(s),
-        );
-      }
-
       // Check both names independently: a legacy snapshot may differ from
       // the current linked farm name on the purchase record.
-      if (farmSearch.trim()) {
-        const s = normalize(farmSearch);
-        rows = rows.filter((r) =>
-          [r.farm_name_snapshot, r.farm?.name]
-            .some((name) => normalize(name).includes(s)),
-        );
-      }
-
       if (dispatchFilter !== "all") {
         rows = rows.filter((r) => String(r.dispatch_status ?? "") === dispatchFilter);
       }
@@ -212,44 +246,13 @@ function HistoryPage() {
       } else if (transportFilter === "no") {
         rows = rows.filter((r) => r.used_transportation === false);
       }
-      if (statusFilter !== "all") {
-        rows = rows.filter((r) => simpleCollectionStatus(r) === statusFilter);
-      }
-
       return { rows, total };
     },
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: 1,
   });
-
-  /** Every dispatch event (2nd, 3rd… partial dispatch included). */
-  const { data: dispatchEvents } = useQuery({
-    queryKey: ["purchase_dispatches", "history"],
-    queryFn: async () => {
-      const map = new Map<string, Array<{ date: string; weight: number }>>();
-      const { data, error } = await supabase
-        .from("purchase_dispatches" as any)
-        .select("purchase_id, dispatch_date, weight")
-        .order("dispatch_date", { ascending: true });
-      if (error) return map; // ledger not migrated yet
-      for (const d of (data ?? []) as any[]) {
-        const list = map.get(d.purchase_id) ?? [];
-        list.push({ date: d.dispatch_date, weight: Number(d.weight ?? 0) });
-        map.set(d.purchase_id, list);
-      }
-      return map;
-    },
-  });
-
-  const eventsOf = (id: string) => dispatchEvents?.get(id) ?? [];
-
-  const { data: farmOptions = [] } = useQuery({
-    queryKey: ["farms", "filter-options"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("farms").select("id,name").order("name");
-      if (error) throw error;
-      return data as Array<{ id: string; name: string }>;
-    },
-  });
-
 
   const { data: farmerOptions = [] } = useQuery({
     queryKey: ["farmers", "export-options"],
@@ -333,7 +336,7 @@ function HistoryPage() {
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches", "payments", "sack_returns", "sack_payments"],
     [["purchases"], ["warehouse_lots"], ["receivables"], ["dashboard"], ["payments"]],
-    { pollMs: 1_500 },
+    { pollMs: 15_000 },
   );
 
   const { data: godownPurchaseIds } = useQuery({
@@ -399,7 +402,46 @@ function HistoryPage() {
     onError: (e: any) => toast.error(e.message ?? "Failed to dispatch"),
   });
 
-  const rows = data?.rows ?? [];
+  // Precompute searchable text once per dataset. Each keystroke then performs
+  // simple string matching instead of repeatedly normalizing every field.
+  const searchableRows = useMemo(() =>
+    (data?.rows ?? []).map((row) => ({
+      row,
+      searchText: [row.farmer?.name, row.farmer?.mobile, row.order_no, row.receipt_no]
+        .filter(Boolean).join(" ").toLowerCase(),
+      farmText: [row.farm_name_snapshot, row.farm?.name]
+        .filter(Boolean).join(" ").toLowerCase(),
+    })),
+  [data?.rows]);
+
+  // Search and collection-status filters run locally; typing never triggers a
+  // Supabase request. Only 50 rows are rendered at a time to keep the DOM light.
+  const rows = useMemo(() => {
+    let filtered = searchableRows;
+    const term = q.trim().toLowerCase();
+    const farmTerm = farmSearch.trim().toLowerCase();
+
+    if (term) filtered = filtered.filter((item) => item.searchText.includes(term));
+    if (farmTerm) filtered = filtered.filter((item) => item.farmText.includes(farmTerm));
+    if (statusFilter !== "all") {
+      filtered = filtered.filter((item) => simpleCollectionStatus(item.row) === statusFilter);
+    }
+    return filtered.map((item) => item.row);
+  }, [searchableRows, q, farmSearch, statusFilter]);
+
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    setPage(0);
+  }, [q, farmSearch, statusFilter, from, to, dispatchFilter, transportFilter]);
+
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visibleRows = useMemo(
+    () => rows.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE),
+    [rows, currentPage],
+  );
+
   const selectedRows = rows.filter((r) => selected.has(r.id));
   const dispatchableSelected = selectedRows.filter(
     (r) =>
@@ -490,7 +532,7 @@ function HistoryPage() {
 
 
   const exportCsv = () => {
-    if (!data?.rows.length) { toast.error("Nothing to export"); return; }
+    if (!rows.length) { toast.error("Nothing to export"); return; }
     const header = [
       "Order #", "Date", "Farmer", "Farm", "Mobile",
       "Raw Qty (kg)", "Bags (Raw)", "Rate", "Base Amount", "Transportation Charge (₹)", "Additional Charges", "Final Amount",
@@ -500,7 +542,7 @@ function HistoryPage() {
       "Final Collection Date",
       "Remarks",
     ];
-    const lines = data.rows.map((r) => {
+    const lines = rows.map((r) => {
       const status = simpleCollectionStatus(r);
       const rawQty = Number(r.raw_qty_kg ?? 0);
       const rate = Number(r.rate ?? 0);
@@ -693,7 +735,7 @@ const csv = [
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <Label>Search farmer / mobile / order</Label>
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
+            <DebouncedHistorySearch value={q} onChange={setQ} />
           </div>
           <div className="space-y-1.5">
             <Label>Dispatch</Label>
@@ -742,35 +784,8 @@ const csv = [
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-hidden">
-          <div className="max-h-[75vh] min-h-0 overflow-auto overscroll-x-contain touch-pan-x">
-            <table className="w-[1937px] min-w-[1937px] max-w-none table-fixed text-xs relative border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-1.5 [&_td]:px-1.5 [&_th]:py-2 [&_td]:py-2 [&_th]:align-middle [&_td]:align-middle">
-            <colgroup>
-              <col style={{ width: "34px" }} />
-              <col style={{ width: "80px" }} />
-              <col style={{ width: "95px" }} />
-              <col style={{ width: "140px" }} />
-              <col style={{ width: "84px" }} />
-              <col style={{ width: "95px" }} />
-              <col style={{ width: "90px" }} />
-              <col style={{ width: "60px" }} />
-              <col style={{ width: "70px" }} />
-              <col style={{ width: "60px" }} />
-              <col style={{ width: "65px" }} />
-              <col style={{ width: "82px" }} />
-              <col style={{ width: "85px" }} />
-              <col style={{ width: "105px" }} />
-              <col style={{ width: "65px" }} />
-              <col style={{ width: "80px" }} />
-              <col style={{ width: "80px" }} />
-              <col style={{ width: "108px" }} />
-              <col style={{ width: "85px" }} />
-              <col style={{ width: "90px" }} />
-              <col style={{ width: "95px" }} />
-              <col style={{ width: "105px" }} />
-              <col style={{ width: "84px" }} />
-            </colgroup>
-
+        <CardContent className="p-0 overflow-auto overscroll-x-contain touch-pan-x max-h-[75vh]">
+          <table className="w-full min-w-[1450px] text-xs relative border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-1.5 [&_td]:px-1.5 [&_th]:py-2 [&_td]:py-2 [&_th]:align-middle [&_td]:align-middle">
             <thead className="text-left">
               <tr className="bg-muted">
                 <th className="px-3 py-3 w-10 bg-muted sticky top-0 z-30">
@@ -803,10 +818,10 @@ const csv = [
             </thead>
             <tbody className="divide-y divide-border">
               {isLoading && <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">Loading...</td></tr>}
-              {!isLoading && (data?.rows ?? []).length === 0 && (
+              {!isLoading && rows.length === 0 && (
                 <tr><td colSpan={23} className="p-8 text-center text-muted-foreground">No collections match these filters.</td></tr>
               )}
-              {data?.rows.map((r) => {
+              {visibleRows.map((r) => {
                 const status = simpleCollectionStatus(r);
                 const dispatchState = dispatchStateOf(r);
                 const dispatched = dispatchState === "dispatched";
@@ -962,22 +977,53 @@ const csv = [
                 );
               })}
             </tbody>
-            <tfoot className="sticky bottom-0 z-50">
-              <tr className="h-11 font-semibold shadow-[0_-2px_8px_rgba(0,0,0,0.18)]">
-                <td className="sticky bottom-0 z-50 bg-muted border-r border-border" colSpan={6}>Total</td>
-                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{kg(totals.rawQty)}</td>
-                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{totals.rawBags}</td>
-                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{kg(totals.dryQty)}</td>
-                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{totals.dryBags}</td>
-                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{totals.avgRatio.toFixed(2)}</td>
-                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{kg(totals.remainingQty)}</td>
-                <td className="sticky bottom-0 z-50 text-right tabular-nums text-brand bg-muted border-r border-border">{inr(totals.amount)}</td>
-                <td colSpan={10} className="sticky bottom-0 z-50 bg-muted"></td>
-              </tr>
-            </tfoot>
-            </table>
-          </div>
+            {rows.length ? (
+              <tfoot className="sticky bottom-0 z-20 shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
+                <tr className="font-semibold">
+                  <td className="px-3 py-3 bg-muted border-t border-border" colSpan={6}>Total</td>
+                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border z-30 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[90px] min-w-[90px]" style={{ position: "sticky", left: "140px" }}>{kg(totals.rawQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.rawBags}</td>
+                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{kg(totals.dryQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.dryBags}</td>
+                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.avgRatio.toFixed(2)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{kg(totals.remainingQty)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-brand bg-muted border-t border-border">{inr(totals.amount)}</td>
+                  <td colSpan={10} className="bg-muted border-t border-border"></td>
+                </tr>
+              </tfoot>
+            ) : null}
+          </table>
         </CardContent>
+        {!isLoading && rows.length > 0 && (
+          <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs text-muted-foreground">
+              Showing {currentPage * PAGE_SIZE + 1}–{Math.min((currentPage + 1) * PAGE_SIZE, rows.length)} of {rows.length} matching records
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                disabled={currentPage === 0}
+              >
+                Previous
+              </Button>
+              <span className="min-w-[90px] text-center text-xs text-muted-foreground">
+                Page {currentPage + 1} of {pageCount}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                disabled={currentPage >= pageCount - 1}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Dispatch dialog */}
@@ -1114,35 +1160,11 @@ const csv = [
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>From</Label>
-                <Input
-                  type="date"
-                  value={exportFrom}
-                  onChange={(e) => setExportFrom(e.target.value)}
-                  onClick={(e) => {
-                    const input = e.currentTarget as HTMLInputElement & { showPicker?: () => void };
-                    try {
-                      input.showPicker?.();
-                    } catch {
-                      input.focus();
-                    }
-                  }}
-                />
+                <Input type="date" value={exportFrom} onChange={(e) => setExportFrom(e.target.value)} />
               </div>
               <div className="space-y-1.5">
                 <Label>To</Label>
-                <Input
-                  type="date"
-                  value={exportTo}
-                  onChange={(e) => setExportTo(e.target.value)}
-                  onClick={(e) => {
-                    const input = e.currentTarget as HTMLInputElement & { showPicker?: () => void };
-                    try {
-                      input.showPicker?.();
-                    } catch {
-                      input.focus();
-                    }
-                  }}
-                />
+                <Input type="date" value={exportTo} onChange={(e) => setExportTo(e.target.value)} />
               </div>
               <div className="space-y-1.5">
                 <Label>Farm</Label>
