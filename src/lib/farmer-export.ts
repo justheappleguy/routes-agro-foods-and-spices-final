@@ -1,5 +1,5 @@
 // Farmer Export — printable single-farmer collection statement.
-// Formats: Excel (.xlsx), PDF (A4 portrait) and JPEG (rendered on a raw canvas so it
+// Formats: Excel (.xlsx), PDF (A4 landscape) and JPEG (rendered on a raw canvas so it
 // never depends on page stylesheets — html2canvas cannot parse Tailwind v4 oklch colors).
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
@@ -48,7 +48,6 @@ const HEAD = [
   "Dispatch", "Drying Ratio", "Payment", "Amount (₹)",
 ];
 
-
 /* ---------------------------------- Excel --------------------------------- */
 export function exportFarmerExcel(data: FarmerExportData) {
   const t = farmerExportTotals(data.rows);
@@ -68,7 +67,6 @@ export function exportFarmerExcel(data: FarmerExportData) {
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 20 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
-
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Collections");
   XLSX.writeFile(wb, `${fileBase(data.farmer_name)}.xlsx`);
@@ -80,20 +78,21 @@ export function exportFarmerPdf(data: FarmerExportData) {
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const width = doc.internal.pageSize.getWidth();
 
+  // Compact report header: reduce vertical gaps without changing report content.
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
-  doc.text(COMPANY_NAME, width / 2, 48, { align: "center" });
+  doc.text(COMPANY_NAME, width / 2, 34, { align: "center" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(11);
-  doc.text(`Farmer: ${data.farmer_name}`, 40, 78);
-  doc.text(`Generated: ${new Date().toLocaleDateString("en-IN")}`, width - 40, 78, { align: "right" });
+  doc.text(`Farmer: ${data.farmer_name}`, 40, 51);
+  doc.text(`Generated: ${new Date().toLocaleDateString("en-IN")}`, width - 40, 51, { align: "right" });
 
-  let startY = 96;
+  let startY = 66;
   if (data.filters?.length) {
-    doc.setFontSize(9);
-    data.filters.forEach((f, i) => doc.text(f, 40, 94 + i * 12));
-    startY = 96 + data.filters.length * 12;
-    doc.setFontSize(11);
+    doc.setFontSize(8);
+    data.filters.forEach((f, i) => doc.text(f, 40, 63 + i * 9));
+    startY = 69 + data.filters.length * 9;
+    doc.setFontSize(10);
   }
 
   autoTable(doc, {
@@ -104,16 +103,26 @@ export function exportFarmerPdf(data: FarmerExportData) {
       r.dispatch_status ?? "—", n2(r.drying_ratio), r.payment_status, n2(r.amount),
     ]),
     foot: [["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", n2(t.avgRatio), "", n2(t.amount)]],
-    styles: { fontSize: 9, cellPadding: 5 },
+    // Tighter row spacing; keep all typography, values, columns and styling otherwise intact.
+    styles: { fontSize: 7.5, cellPadding: 1.5, overflow: "linebreak" },
     headStyles: { fillColor: [31, 41, 55], textColor: 255 },
     footStyles: { fillColor: [243, 244, 246], textColor: 20, fontStyle: "bold" },
+    // Use content-sized columns and center the compact table instead of
+    // stretching short text columns across the full landscape page.
+    tableWidth: "wrap",
     columnStyles: {
-      2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" },
-      6: { halign: "right" }, 8: { halign: "right" },
+      0: { cellWidth: 58 },
+      1: { cellWidth: 52 },
+      2: { cellWidth: 62, halign: "right" },
+      3: { cellWidth: 60, halign: "right" },
+      4: { cellWidth: 78, halign: "right" },
+      5: { cellWidth: 76 },
+      6: { cellWidth: 58, halign: "right" },
+      7: { cellWidth: 56 },
+      8: { cellWidth: 68, halign: "right" },
     },
-    margin: { left: 40, right: 40 },
+    margin: { left: (width - 568) / 2, right: (width - 568) / 2 },
   });
-
 
   doc.save(`${fileBase(data.farmer_name)}.pdf`);
 }
@@ -122,11 +131,15 @@ export function exportFarmerPdf(data: FarmerExportData) {
 export async function exportFarmerJpeg(data: FarmerExportData) {
   const t = farmerExportTotals(data.rows);
   const scale = 2;
-  const W = 1340;
-  const pad = 40;
-  const rowH = 30;
-  const headerH = 120 + (data.filters?.length ?? 0) * 20;
-  const H = headerH + rowH * (data.rows.length + 2) + pad * 2;
+  // Crop the JPEG canvas to the compact table width plus small side margins.
+  const W = 812;
+  const pad = 32;
+  // Compact row height reduces the vertical space used by every record.
+  const rowH = 21;
+  // Compact header: only a small gap separates the title, details, filters and table.
+  const headerH = 62 + (data.filters?.length ?? 0) * 11;
+  // Keep a small bottom margin instead of adding large padding on both sides.
+  const H = headerH + rowH * (data.rows.length + 2) + 14;
 
   const canvas = document.createElement("canvas");
   canvas.width = W * scale;
@@ -140,34 +153,33 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
 
   ctx.fillStyle = "#111827";
   ctx.textBaseline = "middle";
-  ctx.font = "bold 26px Helvetica, Arial, sans-serif";
+  ctx.font = "bold 24px Helvetica, Arial, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(COMPANY_NAME, W / 2, 46);
+  ctx.fillText(COMPANY_NAME, W / 2, 28);
 
   ctx.textAlign = "left";
-  ctx.font = "14px Helvetica, Arial, sans-serif";
-  ctx.fillText(`Farmer: ${data.farmer_name}`, pad, 82);
+  ctx.font = "13px Helvetica, Arial, sans-serif";
+  ctx.fillText(`Farmer: ${data.farmer_name}`, pad, 46);
   ctx.textAlign = "right";
-  ctx.fillText(new Date().toLocaleDateString("en-IN"), W - pad, 82);
+  ctx.fillText(new Date().toLocaleDateString("en-IN"), W - pad, 46);
 
   ctx.textAlign = "left";
-  ctx.font = "12px Helvetica, Arial, sans-serif";
+  ctx.font = "11px Helvetica, Arial, sans-serif";
   ctx.fillStyle = "#4b5563";
-  (data.filters ?? []).forEach((f, i) => ctx.fillText(f, pad, 104 + i * 20));
+  (data.filters ?? []).forEach((f, i) => ctx.fillText(f, pad, 59 + i * 11));
 
   // Column layout
   const cols = [
-    { label: HEAD[0], w: 110, align: "left" as const },
-    { label: HEAD[1], w: 150, align: "left" as const },
-    { label: HEAD[2], w: 120, align: "right" as const },
-    { label: HEAD[3], w: 120, align: "right" as const },
-    { label: HEAD[4], w: 150, align: "right" as const },
-    { label: HEAD[5], w: 170, align: "left" as const },
-    { label: HEAD[6], w: 120, align: "right" as const },
-    { label: HEAD[7], w: 150, align: "left" as const },
-    { label: HEAD[8], w: 130, align: "right" as const },
+    { label: HEAD[0], w: 78, align: "left" as const },
+    { label: HEAD[1], w: 62, align: "left" as const },
+    { label: HEAD[2], w: 88, align: "right" as const },
+    { label: HEAD[3], w: 82, align: "right" as const },
+    { label: HEAD[4], w: 108, align: "right" as const },
+    { label: HEAD[5], w: 94, align: "left" as const },
+    { label: HEAD[6], w: 76, align: "right" as const },
+    { label: HEAD[7], w: 72, align: "left" as const },
+    { label: HEAD[8], w: 88, align: "right" as const },
   ];
-
   const tableW = cols.reduce((s, c) => s + c.w, 0);
   const x0 = (W - tableW) / 2;
   let y = headerH;
@@ -175,7 +187,7 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
   const drawRow = (values: string[], opts: { bg?: string; bold?: boolean; color?: string }) => {
     if (opts.bg) { ctx.fillStyle = opts.bg; ctx.fillRect(x0, y, tableW, rowH); }
     ctx.fillStyle = opts.color ?? "#111827";
-    ctx.font = `${opts.bold ? "bold " : ""}13px Helvetica, Arial, sans-serif`;
+    ctx.font = `${opts.bold ? "bold " : ""}10px Helvetica, Arial, sans-serif`;
     let x = x0;
     cols.forEach((c, i) => {
       // Clip each cell so a long value (farm name, dispatch dates) can never
@@ -185,14 +197,13 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
       ctx.rect(x, y, c.w, rowH);
       ctx.clip();
       ctx.textAlign = c.align;
-      const tx = c.align === "right" ? x + c.w - 10 : x + 10;
-      ctx.fillText(values[i] ?? "", tx, y + rowH / 2, c.w - 20);
+      const tx = c.align === "right" ? x + c.w - 6 : x + 6;
+      ctx.fillText(values[i] ?? "", tx, y + rowH / 2, c.w - 12);
       ctx.restore();
       x += c.w;
     });
     y += rowH;
   };
-
 
   drawRow(cols.map((c) => c.label), { bg: "#1f2937", bold: true, color: "#ffffff" });
   data.rows.forEach((r, i) => {
@@ -205,7 +216,6 @@ export async function exportFarmerJpeg(data: FarmerExportData) {
     );
   });
   drawRow(["Total", "", n2(t.raw), n2(t.dry), n2(t.remaining), "", n2(t.avgRatio), "", n2(t.amount)], { bg: "#f3f4f6", bold: true });
-
 
   ctx.strokeStyle = "#e5e7eb";
   ctx.lineWidth = 1;

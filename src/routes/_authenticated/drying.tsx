@@ -225,12 +225,20 @@ function DryingPage() {
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return rows;
-    return rows.filter((r) =>
-      r.farmer?.name?.toLowerCase().includes(s) ||
-      (r.farm_name_snapshot ?? r.farm?.name ?? "").toLowerCase().includes(s) ||
-      (r.order_no ?? "").toLowerCase().includes(s) ||
-      (r.dryer_no ?? "").toLowerCase().includes(s),
-    );
+    return rows.filter((r) => {
+      const searchableValues = [
+        r.farmer?.name,
+        r.farmer?.mobile,
+        r.farm_name_snapshot,
+        r.farm?.name,
+        r.order_no,
+        r.receipt_no,
+        r.dryer_no,
+      ];
+      return searchableValues.some((value) =>
+        String(value ?? "").trim().toLowerCase().includes(s),
+      );
+    });
   }, [rows, q]);
 
   // Display records in manageable pages while searching the full loaded dataset.
@@ -431,14 +439,14 @@ function DryingPage() {
       )}
       <Card>
         <CardContent className="p-0">
-          <div className="overflow-auto max-h-[70vh]">
-          <table className="w-full min-w-[1500px] text-sm relative border-collapse">
+          <div className="overflow-auto overscroll-x-contain touch-pan-x max-h-[70vh]">
+          <table className="w-full min-w-[1250px] text-xs relative border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-1.5 [&_td]:px-1.5 [&_th]:py-2 [&_td]:py-2 [&_th]:align-middle [&_td]:align-middle">
             <thead className="text-left sticky top-0 z-40 shadow-sm">
               <tr className="bg-muted">
                 <H>Order #</H>
-                <H sticky stickyLeft="0px" stickyWidth="110px">Date</H>
+                <H sticky stickyLeft="0px" stickyWidth="96px">Date</H>
                 <H>Farmer</H>
-                <H right sticky stickyLeft="110px" stickyWidth="110px">Raw Qty</H>
+                <H right sticky stickyLeft="96px" stickyWidth="90px">Raw Qty</H>
                 <H right>Bags (Raw)</H><H>Dryer No.</H>
                 <H>Drying</H><H>Polishing</H>
                 <H right>Dry Qty</H><H right>Bags (Dry)</H><H right>Ratio</H>
@@ -468,7 +476,7 @@ function DryingPage() {
                   <tr key={r.id} className="group hover:bg-muted/30">
                     <td className="px-3 py-3 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
                     <td
-                      className="sticky z-20 w-[110px] min-w-[110px] max-w-[110px] px-3 py-3 whitespace-nowrap bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
+                      className="sticky z-20 w-[96px] min-w-[96px] max-w-[96px] px-3 py-3 whitespace-nowrap bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
                       style={{ left: "0px" }}
                     >
                       <div>{fmtDate(r.purchase_date)}</div>
@@ -477,7 +485,7 @@ function DryingPage() {
                       )}
                       {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>}
                     </td>
-                    <td className="px-3 py-3 font-medium">
+                    <td className="px-1.5 py-2 font-medium break-words">
                       <div>{r.farmer?.name ?? "—"}</div>
                       {(r.farm_name_snapshot ?? r.farm?.name) && (
                         <div className="text-[11px] font-normal text-muted-foreground">
@@ -486,15 +494,15 @@ function DryingPage() {
                       )}
                     </td>
                     <td
-                      className="sticky z-20 w-[110px] min-w-[110px] max-w-[110px] px-3 py-3 text-right tabular-nums bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
-                      style={{ left: "110px" }}
+                      className="sticky z-20 w-[90px] min-w-[90px] max-w-[90px] px-3 py-3 text-right tabular-nums bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"
+                      style={{ left: "96px" }}
                     >
                       {r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}
                     </td>
                      <td className="px-3 py-3 text-right tabular-nums">
   {r.bags ?? r.sacks_count ?? "—"}
 </td>
-                    <td className="px-3 py-2 min-w-[150px]">
+                    <td className="px-3 py-2 min-w-[120px]">
                       {isEditing ? (
                         <Input
                           value={form.dryer_no}
@@ -507,7 +515,7 @@ function DryingPage() {
                         <span className="tabular-nums">{r.dryer_no ?? "—"}</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 min-w-[150px]">
+                    <td className="px-3 py-2 min-w-[120px]">
                       {isEditing ? (
                         <div className="flex flex-col gap-1.5">
                           <Input
@@ -532,7 +540,7 @@ function DryingPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 min-w-[150px]">
+                    <td className="px-3 py-2 min-w-[120px]">
                       {isEditing ? (
                         <div className="flex flex-col gap-1.5">
                           <Input
@@ -556,7 +564,7 @@ function DryingPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 min-w-[140px]">
+                    <td className="px-3 py-2 min-w-[105px]">
                       {isEditing ? (
                         <Input
                           type="number"
@@ -572,7 +580,7 @@ function DryingPage() {
                         <span className="text-right tabular-nums block">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 min-w-[130px]">
+                    <td className="px-3 py-2 min-w-[90px]">
                       {isEditing ? (
                         <Input
                           type="number"
@@ -587,7 +595,7 @@ function DryingPage() {
                         <span className="text-right tabular-nums block">{r.dry_sacks_count ?? "—"}</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 min-w-[100px] text-right tabular-nums">
+                    <td className="px-3 py-2 min-w-[78px] text-right tabular-nums">
                       {isEditing
                         ? formatRatio(dryingRatio)
                         : formatRatio(r.drying_ratio)}

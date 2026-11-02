@@ -101,7 +101,6 @@ function HistoryPage() {
   const [transportFilter, setTransportFilter] = useState<string>("all");
   const [farmSearch, setFarmSearch] = useState("");
 
-
   // Dispatch dialog
   const [dispatchTarget, setDispatchTarget] = useState<Row | null>(null);
   const [dispatchType, setDispatchType] = useState<DispatchType>("collected_by_farmer");
@@ -126,7 +125,7 @@ function HistoryPage() {
 
 
   const { data, isLoading } = useQuery({
-    queryKey: ["purchases", "history", { from, to, q, dispatchFilter, statusFilter, transportFilter }],
+    queryKey: ["purchases", "history", { from, to, q, farmSearch, dispatchFilter, statusFilter, transportFilter }],
     queryFn: async () => {
       const BASE =
         "id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
@@ -168,30 +167,55 @@ function HistoryPage() {
         // Dispatch-date columns not migrated yet — fall back gracefully.
         loaded = await loadAll(BASE);
       }
-      let rows = loaded.all;
+      // Apply every active filter again to the fetched rows before rendering.
+      // This keeps the visible result set correct even when cached/server data
+      // contains records outside the current filter selection.
+      let rows = [...loaded.all];
       const total = loaded.total;
+      const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase();
+
+      // Date inputs and Supabase date columns use YYYY-MM-DD. Comparing the
+      // date-only strings avoids timezone shifts and excludes older records.
+      if (from || to) {
+        rows = rows.filter((r) => {
+          const date = String(r.purchase_date ?? "").slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+          return (!from || date >= from) && (!to || date <= to);
+        });
+      }
+
       if (q.trim()) {
-        const s = q.toLowerCase();
+        const s = normalize(q);
         rows = rows.filter((r) =>
-          r.farmer?.name?.toLowerCase().includes(s) ||
-          (r.farmer?.mobile ?? "").toLowerCase().includes(s) ||
-          (r.order_no ?? "").toLowerCase().includes(s) ||
-          (r.receipt_no ?? "").toLowerCase().includes(s),
+          normalize(r.farmer?.name).includes(s) ||
+          normalize(r.farmer?.mobile).includes(s) ||
+          normalize(r.order_no).includes(s) ||
+          normalize(r.receipt_no).includes(s),
         );
       }
 
-      // Farm name search. This works with both the current farm relation
-      // and the saved farm_name_snapshot on older records.
+      // Check both names independently: a legacy snapshot may differ from
+      // the current linked farm name on the purchase record.
       if (farmSearch.trim()) {
-        const s = farmSearch.trim().toLowerCase();
+        const s = normalize(farmSearch);
         rows = rows.filter((r) =>
-          (r.farm_name_snapshot ?? r.farm?.name ?? "").toLowerCase().includes(s),
+          [r.farm_name_snapshot, r.farm?.name]
+            .some((name) => normalize(name).includes(s)),
         );
       }
 
+      if (dispatchFilter !== "all") {
+        rows = rows.filter((r) => String(r.dispatch_status ?? "") === dispatchFilter);
+      }
+      if (transportFilter === "yes") {
+        rows = rows.filter((r) => r.used_transportation === true);
+      } else if (transportFilter === "no") {
+        rows = rows.filter((r) => r.used_transportation === false);
+      }
       if (statusFilter !== "all") {
         rows = rows.filter((r) => simpleCollectionStatus(r) === statusFilter);
       }
+
       return { rows, total };
     },
   });
@@ -718,8 +742,35 @@ const csv = [
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-auto max-h-[75vh]">
-          <table className="w-full min-w-[1800px] text-sm relative border-collapse">
+        <CardContent className="p-0 overflow-hidden">
+          <div className="max-h-[75vh] min-h-0 overflow-auto overscroll-x-contain touch-pan-x">
+            <table className="w-[1937px] min-w-[1937px] max-w-none table-fixed text-xs relative border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-1.5 [&_td]:px-1.5 [&_th]:py-2 [&_td]:py-2 [&_th]:align-middle [&_td]:align-middle">
+            <colgroup>
+              <col style={{ width: "34px" }} />
+              <col style={{ width: "80px" }} />
+              <col style={{ width: "95px" }} />
+              <col style={{ width: "140px" }} />
+              <col style={{ width: "84px" }} />
+              <col style={{ width: "95px" }} />
+              <col style={{ width: "90px" }} />
+              <col style={{ width: "60px" }} />
+              <col style={{ width: "70px" }} />
+              <col style={{ width: "60px" }} />
+              <col style={{ width: "65px" }} />
+              <col style={{ width: "82px" }} />
+              <col style={{ width: "85px" }} />
+              <col style={{ width: "105px" }} />
+              <col style={{ width: "65px" }} />
+              <col style={{ width: "80px" }} />
+              <col style={{ width: "80px" }} />
+              <col style={{ width: "108px" }} />
+              <col style={{ width: "85px" }} />
+              <col style={{ width: "90px" }} />
+              <col style={{ width: "95px" }} />
+              <col style={{ width: "105px" }} />
+              <col style={{ width: "84px" }} />
+            </colgroup>
+
             <thead className="text-left">
               <tr className="bg-muted">
                 <th className="px-3 py-3 w-10 bg-muted sticky top-0 z-30">
@@ -727,10 +778,10 @@ const csv = [
                 </th>
                 <H>Order #</H>
                 <H>Date</H>
-                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap bg-muted sticky top-0 left-0 z-40 w-[180px] min-w-[180px] shadow-[2px_0_0_rgba(0,0,0,0.04)]">Farmer</th>
+                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-normal leading-tight bg-muted sticky top-0 left-0 z-40 w-[140px] min-w-[140px] shadow-[2px_0_0_rgba(0,0,0,0.04)]">Farmer</th>
                 <H>Farm</H>
                 <H>Mobile</H>
-                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap bg-muted sticky top-0 left-[180px] z-40 w-[120px] min-w-[120px] text-right shadow-[2px_0_0_rgba(0,0,0,0.04)]">Raw Qty</th>
+                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-normal leading-tight bg-muted sticky top-0 left-[140px] z-40 w-[90px] min-w-[90px] text-right shadow-[2px_0_0_rgba(0,0,0,0.04)]">Raw Qty</th>
                 <H right>Bags (Raw)</H>
                 <H right>Dry Qty</H>
                 <H right>Bags (Dry)</H>
@@ -798,12 +849,12 @@ const csv = [
                         <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>
                       )}
                     </td>
-                    <td className="px-3 py-3 font-medium sticky left-0 z-30 bg-background shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[180px] min-w-[180px]" style={{ position: "sticky", left: "0px" }}>
+                    <td className="px-1.5 py-2 font-medium break-words sticky left-0 z-30 bg-background shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[140px] min-w-[140px]" style={{ position: "sticky", left: "0px" }}>
                       {r.farmer?.name ?? "—"}
                     </td>
                     <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
                     <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums sticky left-[180px] z-20 bg-background/95 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[120px] min-w-[120px]">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td className="px-3 py-3 text-right tabular-nums sticky left-[140px] z-20 bg-background/95 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[90px] min-w-[90px]">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
@@ -911,22 +962,21 @@ const csv = [
                 );
               })}
             </tbody>
-            {data?.rows.length ? (
-              <tfoot className="sticky bottom-0 z-20 shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
-                <tr className="font-semibold">
-                  <td className="px-3 py-3 bg-muted border-t border-border" colSpan={6}>Total</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border z-30 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[120px] min-w-[120px]" style={{ position: "sticky", left: "180px" }}>{kg(totals.rawQty)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.rawBags}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{kg(totals.dryQty)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.dryBags}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.avgRatio.toFixed(2)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{kg(totals.remainingQty)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums text-brand bg-muted border-t border-border">{inr(totals.amount)}</td>
-                  <td colSpan={10} className="bg-muted border-t border-border"></td>
-                </tr>
-              </tfoot>
-            ) : null}
-          </table>
+            <tfoot className="sticky bottom-0 z-50">
+              <tr className="h-11 font-semibold shadow-[0_-2px_8px_rgba(0,0,0,0.18)]">
+                <td className="sticky bottom-0 z-50 bg-muted border-r border-border" colSpan={6}>Total</td>
+                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{kg(totals.rawQty)}</td>
+                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{totals.rawBags}</td>
+                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{kg(totals.dryQty)}</td>
+                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{totals.dryBags}</td>
+                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{totals.avgRatio.toFixed(2)}</td>
+                <td className="sticky bottom-0 z-50 text-right tabular-nums bg-muted border-r border-border">{kg(totals.remainingQty)}</td>
+                <td className="sticky bottom-0 z-50 text-right tabular-nums text-brand bg-muted border-r border-border">{inr(totals.amount)}</td>
+                <td colSpan={10} className="sticky bottom-0 z-50 bg-muted"></td>
+              </tr>
+            </tfoot>
+            </table>
+          </div>
         </CardContent>
       </Card>
 
@@ -994,9 +1044,24 @@ const csv = [
           <div className="space-y-4">
             <div className="max-h-40 overflow-y-auto rounded-lg border border-border divide-y divide-border text-xs">
               {dispatchableSelected.map((r) => (
-                <div key={r.id} className="px-3 py-2 flex items-center justify-between gap-2">
-                  <span className="font-mono">{r.order_no ?? r.receipt_no ?? "—"}</span>
-                  <span className="text-muted-foreground truncate">{r.farmer?.name ?? "—"}</span>
+                <div key={r.id} className="px-3 py-2.5">
+                  <div className="font-semibold text-sm truncate">
+                    {r.farmer?.name ?? "—"}
+                  </div>
+                  <div className="mt-1 grid grid-cols-3 gap-2 text-[11px] text-muted-foreground">
+                    <div className="min-w-0">
+                      <div className="text-[9px] uppercase tracking-wide">Collection date</div>
+                      <div className="font-medium text-foreground whitespace-nowrap">{fmtDate(r.purchase_date)}</div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[9px] uppercase tracking-wide">Raw qty</div>
+                      <div className="font-medium text-foreground whitespace-nowrap">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[9px] uppercase tracking-wide">Dry qty</div>
+                      <div className="font-medium text-foreground whitespace-nowrap">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</div>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1049,11 +1114,35 @@ const csv = [
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>From</Label>
-                <Input type="date" value={exportFrom} onChange={(e) => setExportFrom(e.target.value)} />
+                <Input
+                  type="date"
+                  value={exportFrom}
+                  onChange={(e) => setExportFrom(e.target.value)}
+                  onClick={(e) => {
+                    const input = e.currentTarget as HTMLInputElement & { showPicker?: () => void };
+                    try {
+                      input.showPicker?.();
+                    } catch {
+                      input.focus();
+                    }
+                  }}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>To</Label>
-                <Input type="date" value={exportTo} onChange={(e) => setExportTo(e.target.value)} />
+                <Input
+                  type="date"
+                  value={exportTo}
+                  onChange={(e) => setExportTo(e.target.value)}
+                  onClick={(e) => {
+                    const input = e.currentTarget as HTMLInputElement & { showPicker?: () => void };
+                    try {
+                      input.showPicker?.();
+                    } catch {
+                      input.focus();
+                    }
+                  }}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>Farm</Label>

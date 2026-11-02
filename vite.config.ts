@@ -1,15 +1,40 @@
-// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
-// or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
-//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
-//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
-// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { nitro } from "nitro/vite";
+import tsconfigPaths from "vite-tsconfig-paths";
 
-export default defineConfig({
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
+const srcPath = fileURLToPath(new URL("./src", import.meta.url));
+
+export default defineConfig(({ command }) => ({
+  plugins: [
+    // Keep TanStack Start first; its plugin configures routing and SSR.
+    // It automatically detects src/server.ts, so no custom entry override is needed.
+    tanstackStart(),
+    // React's Vite plugin must run after the TanStack Start plugin.
+    react(),
+    tailwindcss(),
+    tsconfigPaths(),
+    // Nitro is used for production builds, not required for the Vite dev server.
+    ...(command === "build"
+      ? [
+          nitro({
+            preset: process.env.NITRO_PRESET || "cloudflare_module",
+          }),
+        ]
+      : []),
+  ],
+  resolve: {
+    alias: {
+      "@": srcPath,
+    },
+    dedupe: ["react", "react-dom", "@tanstack/react-router", "@tanstack/router-core"],
   },
-});
+  server: {
+    host: "0.0.0.0",
+    port: 8080,
+    strictPort: true,
+  },
+}));
