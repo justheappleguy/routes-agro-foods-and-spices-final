@@ -35,6 +35,7 @@ export const Route = createFileRoute("/_authenticated/history")({
 
 type Row = {
   id: string;
+  farmer_id: string | null;
   order_no: string | null;
   receipt_no: string | null;
   purchase_date: string;
@@ -130,6 +131,7 @@ function HistoryPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [transportFilter, setTransportFilter] = useState<string>("all");
   const [farmSearch, setFarmSearch] = useState("");
+  const [farmerFilter, setFarmerFilter] = useState("all");
 
 
   // Dispatch dialog
@@ -159,7 +161,7 @@ function HistoryPage() {
     queryKey: ["purchases", "history", { from, to, dispatchFilter, transportFilter }],
     queryFn: async () => {
       const BASE =
-        "id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
+        "id, farmer_id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
       const WITH_DATES = `${BASE}, first_dispatch_date, last_dispatch_date`;
 
       const build = (columns: string, includeCount = false) => {
@@ -422,18 +424,21 @@ function HistoryPage() {
     const farmTerm = farmSearch.trim().toLowerCase();
 
     if (term) filtered = filtered.filter((item) => item.searchText.includes(term));
+    if (farmerFilter !== "all") {
+      filtered = filtered.filter((item) => item.row.farmer_id === farmerFilter);
+    }
     if (farmTerm) filtered = filtered.filter((item) => item.farmText.includes(farmTerm));
     if (statusFilter !== "all") {
       filtered = filtered.filter((item) => simpleCollectionStatus(item.row) === statusFilter);
     }
     return filtered.map((item) => item.row);
-  }, [searchableRows, q, farmSearch, statusFilter]);
+  }, [searchableRows, q, farmerFilter, farmSearch, statusFilter]);
 
   const PAGE_SIZE = 50;
   const [page, setPage] = useState(0);
   useEffect(() => {
     setPage(0);
-  }, [q, farmSearch, statusFilter, from, to, dispatchFilter, transportFilter]);
+  }, [q, farmerFilter, farmSearch, statusFilter, from, to, dispatchFilter, transportFilter]);
 
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
@@ -627,48 +632,60 @@ const csv = [
   };
 
   const totals = useMemo(() => {
-    const rows = data?.rows ?? [];
-    const ratios = rows.map((r) => Number(r.drying_ratio ?? 0)).filter((v) => v > 0);
-    return {
-      amount: rows.reduce((sum, r) => {
-  const rawQty = Number(r.raw_qty_kg ?? 0);
-  const rate = Number(r.rate ?? 0);
-  const baseAmount = rawQty * rate;
+    // IMPORTANT: `rows` already contains every active search and filter result.
+    // Calculate from this complete filtered set, not the unfiltered query data
+    // and not `visibleRows` (which contains only the current page).
+    const filteredRows = rows;
 
-  const extras = Number(r.additional_charges ?? 0);
+    const transportationFeeOf = (r: Row) => {
+      const rawQty = Number(r.raw_qty_kg ?? 0);
+      const storedTransportationFee = Number(r.transportation_amount ?? 0);
+      const legacyTransportationFee = r.used_transportation
+        ? Number(r.collection_charge ?? 0)
+        : 0;
+      const transportationRate = r.used_transportation
+        ? Number(r.transportation_rate_used ?? r.transport_fee_per_kg ?? 0)
+        : 0;
+      const calculatedTransportationFee = r.used_transportation
+        ? rawQty * transportationRate
+        : 0;
 
-  const storedTransportationFee = Number(r.transportation_amount ?? 0);
-
-  const legacyTransportationFee = r.used_transportation
-    ? Number(r.collection_charge ?? 0)
-    : 0;
-
-  const transportationRate = r.used_transportation
-    ? Number(r.transportation_rate_used ?? r.transport_fee_per_kg ?? 0)
-    : 0;
-
-  const calculatedTransportationFee = r.used_transportation
-    ? rawQty * transportationRate
-    : 0;
-
-  const transportationFee =
-    storedTransportationFee > 0
-      ? storedTransportationFee
-      : legacyTransportationFee > 0
-        ? legacyTransportationFee
-        : calculatedTransportationFee;
-
-  return sum + baseAmount + transportationFee + extras;
-}, 0),
-      rawQty: rows.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0),
-      dryQty: rows.reduce((s, r) => s + Number(r.dry_qty_kg ?? 0), 0),
-      remainingQty: rows.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0),
-      bags: rows.reduce((s, r) => s + Number(r.total_sacks_used ?? 0), 0),
-      rawBags: rows.reduce((s, r) => s + Number(r.bags ?? r.sacks_count ?? 0), 0),
-      dryBags: rows.reduce((s, r) => s + Number(r.dry_sacks_count ?? 0), 0),
-      avgRatio: ratios.length ? ratios.reduce((s, v) => s + v, 0) / ratios.length : 0,
+      return storedTransportationFee > 0
+        ? storedTransportationFee
+        : legacyTransportationFee > 0
+          ? legacyTransportationFee
+          : calculatedTransportationFee;
     };
-  }, [data?.rows]);
+
+    const ratios = filteredRows
+      .map((r) => Number(r.drying_ratio ?? 0))
+      .filter((value) => value > 0);
+
+    return {
+      // Keeps the existing all-in amount used by the CSV Final Amount total.
+      amount: filteredRows.reduce((sum, r) => {
+        const rawQty = Number(r.raw_qty_kg ?? 0);
+        const baseAmount = rawQty * Number(r.rate ?? 0);
+        const extras = Number(r.additional_charges ?? 0);
+        return sum + baseAmount + transportationFeeOf(r) + extras;
+      }, 0),
+      // These two values match the visible Total and Transportation Fee columns.
+      grossAmount: filteredRows.reduce((sum, r) => sum + Number(r.gross_amount ?? 0), 0),
+      transportationFee: filteredRows.reduce((sum, r) => sum + transportationFeeOf(r), 0),
+      rawQty: filteredRows.reduce((sum, r) => sum + Number(r.raw_qty_kg ?? 0), 0),
+      dryQty: filteredRows.reduce((sum, r) => sum + Number(r.dry_qty_kg ?? 0), 0),
+      remainingQty: filteredRows.reduce(
+        (sum, r) => sum + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
+        0,
+      ),
+      bags: filteredRows.reduce((sum, r) => sum + Number(r.total_sacks_used ?? 0), 0),
+      rawBags: filteredRows.reduce((sum, r) => sum + Number(r.bags ?? r.sacks_count ?? 0), 0),
+      dryBags: filteredRows.reduce((sum, r) => sum + Number(r.dry_sacks_count ?? 0), 0),
+      avgRatio: ratios.length
+        ? ratios.reduce((sum, value) => sum + value, 0) / ratios.length
+        : 0,
+    };
+  }, [rows]);
 
 
   const H = ({ children, right, stickyLeft }: { children: ReactNode; right?: boolean; stickyLeft?: string }) => (
@@ -688,7 +705,9 @@ const csv = [
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Collection and Dispatch</h1>
-          <p className="text-sm text-muted-foreground mt-1">{data?.total ?? 0} total records</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            {isLoading ? "Loading records…" : `${rows.length.toLocaleString("en-IN")} matching records`}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {selectedRows.length > 0 && (
@@ -732,6 +751,18 @@ const csv = [
           <div className="space-y-1.5">
             <Label>To</Label>
             <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); }} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Farmer</Label>
+            <Select value={farmerFilter} onValueChange={setFarmerFilter}>
+              <SelectTrigger><SelectValue placeholder="Select farmer" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All farmers</SelectItem>
+                {farmerOptions.map((farmer) => (
+                  <SelectItem key={farmer.id} value={farmer.id}>{farmer.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <Label>Search farmer / mobile / order</Label>
@@ -978,17 +1009,37 @@ const csv = [
               })}
             </tbody>
             {rows.length ? (
-              <tfoot className="sticky bottom-0 z-20 shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
-                <tr className="font-semibold">
-                  <td className="px-3 py-3 bg-muted border-t border-border" colSpan={6}>Total</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border z-30 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[90px] min-w-[90px]" style={{ position: "sticky", left: "140px" }}>{kg(totals.rawQty)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.rawBags}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{kg(totals.dryQty)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.dryBags}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{totals.avgRatio.toFixed(2)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums bg-muted border-t border-border">{kg(totals.remainingQty)}</td>
-                  <td className="px-3 py-3 text-right tabular-nums text-brand bg-muted border-t border-border">{inr(totals.amount)}</td>
-                  <td colSpan={10} className="bg-muted border-t border-border"></td>
+              <tfoot className="sticky bottom-0 z-50">
+                <tr className="relative z-50 bg-muted/95 font-semibold text-foreground shadow-[0_-4px_12px_rgba(0,0,0,0.10)]">
+                  <td
+                    className="px-3 py-2.5 bg-muted/95 border-t-2 border-primary/30"
+                    colSpan={6}
+                  >
+                    <div className="flex flex-col gap-0.5 leading-tight">
+                      <span className="text-[11px] font-bold uppercase tracking-wide">Filtered Total</span>
+                      <span className="text-[10px] font-medium text-muted-foreground">
+                        {rows.length.toLocaleString("en-IN")} matching records
+                      </span>
+                    </div>
+                  </td>
+                  <td
+                    className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30 z-[60] shadow-[2px_0_0_rgba(0,0,0,0.06)] w-[90px] min-w-[90px]"
+                    style={{ position: "sticky", left: "140px" }}
+                  >
+                    {kg(totals.rawQty)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{totals.rawBags}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{kg(totals.dryQty)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{totals.dryBags}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{totals.avgRatio.toFixed(2)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{kg(totals.remainingQty)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums font-bold text-primary bg-muted/95 border-t-2 border-primary/30">
+                    {inr(totals.grossAmount)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right tabular-nums font-semibold bg-muted/95 border-t-2 border-primary/30">
+                    {totals.transportationFee > 0 ? inr(totals.transportationFee) : "—"}
+                  </td>
+                  <td colSpan={9} className="bg-muted/95 border-t-2 border-primary/30"></td>
                 </tr>
               </tfoot>
             ) : null}

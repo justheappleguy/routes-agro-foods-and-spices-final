@@ -56,6 +56,8 @@ function SackSummaryPage() {
   const qc = useQueryClient();
   const { user, canWrite } = useAuth();
   const [search, setSearch] = useState("");
+  // Separate farmer dropdown filter; the existing text search remains available.
+  const [farmerFilter, setFarmerFilter] = useState("all");
 
   const [returnOpen, setReturnOpen] = useState(false);
   const [returnForm, setReturnForm] = useState({ farmer_id: "", return_date: "", sacks: "", notes: "" });
@@ -173,13 +175,21 @@ function SackSummaryPage() {
 
   const filteredSummary = useMemo(() => {
     const s = search.trim().toLowerCase();
-    return s ? summary.filter((r) => r.farmer_name.toLowerCase().includes(s)) : summary;
-  }, [summary, search]);
+    return summary.filter((r) => {
+      const matchesSelectedFarmer = farmerFilter === "all" || r.farmer_id === farmerFilter;
+      const matchesTextSearch = !s || r.farmer_name.toLowerCase().includes(s);
+      return matchesSelectedFarmer && matchesTextSearch;
+    });
+  }, [summary, search, farmerFilter]);
 
   const filteredTxns = useMemo(() => {
     const s = search.trim().toLowerCase();
-    return s ? txns.filter((t) => t.farmer.toLowerCase().includes(s)) : txns;
-  }, [txns, search]);
+    return txns.filter((t) => {
+      const matchesSelectedFarmer = farmerFilter === "all" || t.farmer_id === farmerFilter;
+      const matchesTextSearch = !s || t.farmer.toLowerCase().includes(s);
+      return matchesSelectedFarmer && matchesTextSearch;
+    });
+  }, [txns, search, farmerFilter]);
 
   const totals = useMemo(() => ({
     total: filteredSummary.reduce((s, r) => s + r.total_sacks, 0),
@@ -311,6 +321,20 @@ function SackSummaryPage() {
           <div className="space-y-1.5 flex-1 min-w-[220px]">
             <Label>Search farmer</Label>
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Farmer name…" />
+          </div>
+          <div className="space-y-1.5 flex-1 min-w-[220px]">
+            <Label>Farmer filter</Label>
+            <Select value={farmerFilter} onValueChange={setFarmerFilter}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select farmer" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All farmers</SelectItem>
+                {farmers.map((f) => (
+                  <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => runExport("xlsx")}><FileSpreadsheet className="size-4 mr-1.5" />Excel</Button>

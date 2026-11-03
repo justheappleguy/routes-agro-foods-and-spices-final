@@ -36,9 +36,15 @@ type StockRow = {
   raw_qty_kg: number | null;
   dispatch_status: string | null;
   collection_status: string | null;
+  farmer_id: string | null;
   farm_name_snapshot: string | null;
   farm: { name: string } | null;
   farmer: { name: string } | null;
+};
+
+type FarmerOption = {
+  id: string;
+  name: string;
 };
 
 function WarehouseStockPage() {
@@ -46,7 +52,7 @@ function WarehouseStockPage() {
     queryKey: ["warehouse-stock"],
     queryFn: async () => {
       const { data, error } = await supabase.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, polishing_date, drying_date, dry_qty_kg, dispatched_qty_kg, raw_qty_kg, dispatch_status, collection_status, farm_name_snapshot, farm:farms(name), farmer:farmers(name)")
+        .select("id, order_no, receipt_no, purchase_date, polishing_date, drying_date, dry_qty_kg, dispatched_qty_kg, raw_qty_kg, dispatch_status, collection_status, farmer_id, farm_name_snapshot, farm:farms(name), farmer:farmers(name)")
         .not("dry_qty_kg", "is", null)
         .neq("dispatch_status", "dispatched")
         .order("polishing_date", { ascending: false, nullsFirst: false });
@@ -58,6 +64,19 @@ function WarehouseStockPage() {
     },
   });
 
+  // Populate the farmer filter from the master farmer list.
+  const { data: farmerOptions = [] } = useQuery({
+    queryKey: ["farmers", "warehouse-stock-filter"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("farmers")
+        .select("id, name")
+        .order("name", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as FarmerOption[];
+    },
+  });
+
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
     [["warehouse-stock"], ["purchases"], ["warehouse_lots"]],
@@ -66,7 +85,7 @@ function WarehouseStockPage() {
 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [farmer, setFarmer] = useState("");
+  const [farmer, setFarmer] = useState("all");
   const [orderNo, setOrderNo] = useState("");
   const [process, setProcess] = useState("all");
 
@@ -78,7 +97,7 @@ function WarehouseStockPage() {
     const d = r.polishing_date ?? r.drying_date ?? r.purchase_date;
     if (from && d < from) return false;
     if (to && d > to) return false;
-    if (farmer && !(r.farmer?.name ?? "").toLowerCase().includes(farmer.toLowerCase())) return false;
+    if (farmer !== "all" && r.farmer_id !== farmer) return false;
     if (orderNo && !`${r.order_no ?? ""} ${r.receipt_no ?? ""}`.toLowerCase().includes(orderNo.toLowerCase())) return false;
     if (process !== "all" && processOf(r) !== process) return false;
     return true;
@@ -129,14 +148,27 @@ function WarehouseStockPage() {
         <CardContent className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 p-4">
           <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
-          <div className="space-y-1"><Label className="text-xs">Farmer</Label><Input value={farmer} onChange={(e) => setFarmer(e.target.value)} placeholder="Search farmer" /></div>
+          <div className="space-y-1">
+            <Label className="text-xs">Farmer</Label>
+            <Select value={farmer} onValueChange={setFarmer}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select farmer" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All farmers</SelectItem>
+                {farmerOptions.map((f) => (
+                  <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="space-y-1"><Label className="text-xs">Order # / Receipt</Label><Input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} placeholder="Search" /></div>
           <div className="space-y-1"><Label className="text-xs">Process</Label>
             <Select value={process} onValueChange={setProcess}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
-                <SelectItem value="both">Drying & Polishing</SelectItem>
+                <SelectItem value="both">Drying &amp; Polishing</SelectItem>
                 <SelectItem value="drying">Drying</SelectItem>
                 <SelectItem value="polishing">Polishing</SelectItem>
               </SelectContent>
@@ -144,7 +176,6 @@ function WarehouseStockPage() {
           </div>
         </CardContent>
       </Card>
-
 
       <Card>
         <CardContent className="p-0 overflow-x-auto">

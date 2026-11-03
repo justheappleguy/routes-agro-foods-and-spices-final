@@ -106,6 +106,52 @@ const PAYMENTS_LEDGER_DRAFT_KEY = "routes-payments-ledger-draft-v1";
 const PAYMENTS_PAY_DRAFT_KEY = "routes-payments-pay-draft-v1";
 const PAYMENTS_BULK_DRAFT_KEY = "routes-payments-bulk-draft-v1";
 
+// Supabase/PostgREST can cap each response at the project's configured Max Rows
+// value even when a larger .limit() is requested. Fetch every page explicitly so
+// receivables and their supporting calculations never silently omit older rows.
+const FETCH_PAGE_SIZE = 1000;
+const FETCH_PAGE_CONCURRENCY = 4;
+
+async function fetchAllRows<T = any>(
+  buildQuery: (includeCount: boolean) => any,
+): Promise<T[]> {
+  const first = await buildQuery(true).range(0, FETCH_PAGE_SIZE - 1);
+  if (first.error) throw first.error;
+
+  const firstRows = (first.data ?? []) as T[];
+  const total = Number(first.count ?? firstRows.length);
+  if (firstRows.length >= total) return firstRows;
+  if (firstRows.length === 0 && total > 0) {
+    throw new Error("Supabase reported records but returned an empty first page.");
+  }
+
+  // If the project has a Max Rows setting below 1,000, use the actual first-page
+  // size as the offset step. This prevents gaps between pages in that setup too.
+  const pageSize = Math.min(FETCH_PAGE_SIZE, firstRows.length);
+  const offsets: number[] = [];
+  for (let offset = pageSize; offset < total; offset += pageSize) {
+    offsets.push(offset);
+  }
+
+  const all = [...firstRows];
+  for (let i = 0; i < offsets.length; i += FETCH_PAGE_CONCURRENCY) {
+    const pageResults = await Promise.all(
+      offsets.slice(i, i + FETCH_PAGE_CONCURRENCY).map((offset) =>
+        buildQuery(false).range(offset, offset + pageSize - 1),
+      ),
+    );
+    for (const result of pageResults) {
+      if (result.error) throw result.error;
+      all.push(...((result.data ?? []) as T[]));
+    }
+  }
+
+  if (all.length < total) {
+    throw new Error(`Could not load all records (${all.length} of ${total}). Please refresh and try again.`);
+  }
+  return all;
+}
+
 const emptyLedger = {
   id: "" as string,
   payment_date: "",
@@ -229,13 +275,15 @@ function PaymentsPage() {
 
   const { data: farmers = [] } = useQuery({
     queryKey: ["farmers", "min"],
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("farmers") as any)
-        .select("id,name,mobile,whatsapp,previous_balance,previous_balance_paid,previous_balance_date,previous_balance_note,previous_balance_original")
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as Farmer[];
-    },
+    queryFn: () => fetchAllRows<Farmer>((includeCount) =>
+      (supabase.from("farmers") as any)
+        .select(
+          "id,name,mobile,whatsapp,previous_balance,previous_balance_paid,previous_balance_date,previous_balance_note,previous_balance_original",
+          includeCount ? { count: "exact" } : undefined,
+        )
+        .order("name", { ascending: true })
+        .order("id", { ascending: true }),
+    ),
   });
 
   type FarmBalanceRow = {
@@ -252,13 +300,15 @@ function PaymentsPage() {
 
   const { data: farmBalances = [] } = useQuery({
     queryKey: ["farms", "opening-balances"],
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("farms") as any)
-        .select("id,farmer_id,name,location,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note")
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as FarmBalanceRow[];
-    },
+    queryFn: () => fetchAllRows<FarmBalanceRow>((includeCount) =>
+      (supabase.from("farms") as any)
+        .select(
+          "id,farmer_id,name,location,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note",
+          includeCount ? { count: "exact" } : undefined,
+        )
+        .order("name", { ascending: true })
+        .order("id", { ascending: true }),
+    ),
   });
 
   const farmsByFarmer = useMemo(() => {
@@ -298,26 +348,45 @@ function PaymentsPage() {
   const { data: receivables = [], isLoading: recLoading } = useQuery({
     queryKey: ["receivables", farmers, farmBalances],
     queryFn: async () => {
-      const [pur, sor, wh, openingPay] = await Promise.all([
-        (supabase.from("purchases") as any)
-          .select("id,purchase_date,order_no,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,advance_adjusted_amount,farm:farms(name),farmer:farmers(name)")
-          .order("purchase_date", { ascending: false }).limit(2000),
-        supabase.from("sorting")
-          .select("id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes")
-          .order("sort_date", { ascending: false }).limit(2000),
-        supabase.from("warehousing")
-          .select("id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status")
-          .order("entry_date", { ascending: false }).limit(2000),
-        supabase.from("payments")
-          .select("farmer_id,amount,reference_no,notes,direction")
-          .eq("direction", "out")
-          .limit(5000),
+      const [purchaseRows, sortingRows, warehouseRows, openingPaymentRows] = await Promise.all([
+        fetchAllRows<any>((includeCount) =>
+          (supabase.from("purchases") as any)
+            .select(
+              "id,purchase_date,order_no,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,farm_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,advance_adjusted_amount,farm:farms(name),farmer:farmers(name)",
+              includeCount ? { count: "exact" } : undefined,
+            )
+            .order("purchase_date", { ascending: false })
+            .order("id", { ascending: true }),
+        ),
+        fetchAllRows<any>((includeCount) =>
+          (supabase.from("sorting") as any)
+            .select(
+              "id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes",
+              includeCount ? { count: "exact" } : undefined,
+            )
+            .order("sort_date", { ascending: false })
+            .order("id", { ascending: true }),
+        ),
+        fetchAllRows<any>((includeCount) =>
+          (supabase.from("warehousing") as any)
+            .select(
+              "id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status",
+              includeCount ? { count: "exact" } : undefined,
+            )
+            .order("entry_date", { ascending: false })
+            .order("id", { ascending: true }),
+        ),
+        fetchAllRows<any>((includeCount) =>
+          supabase.from("payments")
+            .select(
+              "farmer_id,amount,reference_no,notes,direction",
+              includeCount ? { count: "exact" } : undefined,
+            )
+            .eq("direction", "out")
+            .order("id", { ascending: true }),
+        ),
       ]);
-      if (pur.error) throw pur.error;
-      if (sor.error) throw sor.error;
-      if (wh.error) throw wh.error;
-      if (openingPay.error) throw openingPay.error;
-      const purchases: Receivable[] = (pur.data ?? []).map((r: any) => ({
+      const purchases: Receivable[] = purchaseRows.map((r: any) => ({
         source: "collection" as const,
         id: r.id,
         date: r.purchase_date,
@@ -374,7 +443,7 @@ function PaymentsPage() {
       // Payments recorded against the opening balance are read from the ledger
       // so an already-recorded payment immediately moves from Pending to Paid.
       const openingPaidByFarmer = new Map<string, number>();
-      for (const row of (openingPay.data ?? []) as any[]) {
+      for (const row of openingPaymentRows as any[]) {
         if (!row?.farmer_id) continue;
         const reference = String(row.reference_no ?? "").trim().toLowerCase();
         const notes = String(row.notes ?? "").trim().toLowerCase();
@@ -502,7 +571,7 @@ function PaymentsPage() {
         }
       }
 
-      const sortings: Receivable[] = (sor.data ?? []).map((r: any) => ({
+      const sortings: Receivable[] = sortingRows.map((r: any) => ({
         source: /^\[GRADING\]/i.test(r.notes ?? "") ? "grading" as const : "sorting" as const,
         id: r.id,
         date: r.sort_date,
@@ -515,7 +584,7 @@ function PaymentsPage() {
         reference: r.receipt_no ?? null,
         weight: 0,
       }));
-      const warehouses: Receivable[] = (wh.data ?? []).map((r: any) => {
+      const warehouses: Receivable[] = warehouseRows.map((r: any) => {
         const total = Number(r.total_amount ?? r.warehouse_charge ?? 0);
         const paid = Number(r.amount_received ?? 0);
         return {
@@ -535,10 +604,16 @@ function PaymentsPage() {
       // Automatic warehouse records. Stock still in storage accrues a live
       // daily charge, so it appears here from the approval date onward and the
       // amount grows every day until the lot is released.
-      const lotRes = await db.from("warehouse_lots")
-        .select("id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,status")
-        .in("status", ["approved", "released"]);
-      const godown: Receivable[] = (lotRes.data ?? []).map((r: any) => {
+      const lotRows = await fetchAllRows<any>((includeCount) =>
+        (db.from("warehouse_lots") as any)
+          .select(
+            "id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,status",
+            includeCount ? { count: "exact" } : undefined,
+          )
+          .in("status", ["approved", "released"])
+          .order("id", { ascending: true }),
+      );
+      const godown: Receivable[] = lotRows.map((r: any) => {
         const lot = r as WarehouseLot;
         const live = lot.status !== "released";
         const total = live
@@ -565,12 +640,34 @@ function PaymentsPage() {
 
       // Sack charges (₹40 per Routes sack used in Drying & Polishing).
       // Sacks the farmer returns are deducted before billing.
-      const [sackUse, sackRet, sackPay] = await Promise.all([
-        db.from("purchases")
-          .select("farmer_id,purchase_date,drying_date,total_sacks_used,dry_sacks_count,farm_name_snapshot,farmer:farmers(name)")
-          .limit(2000),
-        db.from("sack_returns").select("farmer_id,return_date,sacks_returned").limit(2000),
-        db.from("sack_payments").select("farmer_id,payment_date,sacks_paid,amount").limit(2000),
+      const [sackUseRows, sackReturnRows, sackPaymentRows] = await Promise.all([
+        fetchAllRows<any>((includeCount) =>
+          (db.from("purchases") as any)
+            .select(
+              "id,farmer_id,purchase_date,drying_date,total_sacks_used,dry_sacks_count,farm_name_snapshot,farmer:farmers(name)",
+              includeCount ? { count: "exact" } : undefined,
+            )
+            .order("purchase_date", { ascending: false })
+            .order("id", { ascending: true }),
+        ),
+        fetchAllRows<any>((includeCount) =>
+          (db.from("sack_returns") as any)
+            .select(
+              "id,farmer_id,return_date,sacks_returned",
+              includeCount ? { count: "exact" } : undefined,
+            )
+            .order("return_date", { ascending: false })
+            .order("id", { ascending: true }),
+        ),
+        fetchAllRows<any>((includeCount) =>
+          (db.from("sack_payments") as any)
+            .select(
+              "id,farmer_id,payment_date,sacks_paid,amount",
+              includeCount ? { count: "exact" } : undefined,
+            )
+            .order("payment_date", { ascending: false })
+            .order("id", { ascending: true }),
+        ),
       ]);
       const sackMap = new Map<string, {
         name: string; farm: string | null; used: number; returned: number; paid: number; date: string;
@@ -580,7 +677,7 @@ function PaymentsPage() {
         if (!row) { row = { name, farm: null, used: 0, returned: 0, paid: 0, date: "" }; sackMap.set(id, row); }
         return row;
       };
-      for (const r of (sackUse.data ?? []) as any[]) {
+      for (const r of sackUseRows as any[]) {
         if (!r.farmer_id) continue;
         const used = Number(r.dry_sacks_count ?? 0);
         if (used <= 0) continue;
@@ -590,11 +687,11 @@ function PaymentsPage() {
         const d = r.drying_date ?? r.purchase_date ?? "";
         if (d > row.date) row.date = d;
       }
-      for (const r of (sackRet.data ?? []) as any[]) {
+      for (const r of sackReturnRows as any[]) {
         if (!r.farmer_id) continue;
         ensureSack(r.farmer_id, "—").returned += Number(r.sacks_returned ?? 0);
       }
-      for (const r of (sackPay.data ?? []) as any[]) {
+      for (const r of sackPaymentRows as any[]) {
         if (!r.farmer_id) continue;
         ensureSack(r.farmer_id, "—").paid += Number(r.amount ?? Number(r.sacks_paid ?? 0) * SACK_RATE);
       }
@@ -759,16 +856,18 @@ function PaymentsPage() {
   // Lightweight aggregate feed for month / farmer maths (no joins, no extra columns).
   const { data: paymentFacts = [] } = useQuery({
     queryKey: ["payments", "facts"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("payments")
-        .select("id,payment_date,amount,direction,farmer_id,party_name")
-        .order("payment_date", { ascending: false }).limit(5000);
-      if (error) throw error;
-      return (data ?? []) as unknown as {
-        id: string; payment_date: string; amount: number;
-        direction: "in" | "out"; farmer_id: string | null; party_name: string | null;
-      }[];
-    },
+    queryFn: () => fetchAllRows<{
+      id: string; payment_date: string; amount: number;
+      direction: "in" | "out"; farmer_id: string | null; party_name: string | null;
+    }>((includeCount) =>
+      supabase.from("payments")
+        .select(
+          "id,payment_date,amount,direction,farmer_id,party_name",
+          includeCount ? { count: "exact" } : undefined,
+        )
+        .order("payment_date", { ascending: false })
+        .order("id", { ascending: true }),
+    ),
   });
 
   const selectedFarmer = useMemo(
