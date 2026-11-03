@@ -476,6 +476,21 @@ function PurchaseEntryPage() {
 
       if (editingId) {
         delete payload.advance_adjusted_amount;
+
+        // Keep the saved drying ratio consistent when the collection's raw kg
+        // changes after drying/polishing has already been completed. Dry kg is
+        // the actual processed weight, so it is preserved rather than guessed.
+        const { data: existingPurchase, error: existingPurchaseError } =
+          await (db.from("purchases") as any)
+            .select("dry_qty_kg")
+            .eq("id", editingId)
+            .single();
+        if (existingPurchaseError) throw existingPurchaseError;
+        const existingDryQty = Number(existingPurchase?.dry_qty_kg ?? 0);
+        if (existingDryQty > 0) {
+          payload.drying_ratio = qty / existingDryQty;
+        }
+
         const { data, error } = await db.from("purchases").update(payload).eq("id", editingId).select("id").single();
         if (error) throw error;
         return data.id as string;
@@ -487,13 +502,49 @@ function PurchaseEntryPage() {
       if (error) throw error;
       return data.id as string;
     },
-    onSuccess: (id: string) => {
-      toast.success(editingId ? "Collection updated" : "Collection saved");
+    onSuccess: async (id: string) => {
+      const wasEditing = Boolean(editingId);
+      let warehouseSyncFailed = false;
+
+      // Rebuild eligible, not-yet-finalized automatic warehouse lots from the
+      // updated purchase rows. The database function intentionally preserves
+      // approved/released lots and their finalized warehouse accounting.
+      if (wasEditing) {
+        try {
+          const { error: syncError } = await (supabase as any).rpc("sync_warehouse_lots");
+          if (syncError) {
+            warehouseSyncFailed = true;
+            console.error("[Collection Entry] Warehouse lot recalculation failed:", syncError);
+          }
+        } catch (syncError) {
+          warehouseSyncFailed = true;
+          console.error("[Collection Entry] Warehouse lot recalculation failed:", syncError);
+        }
+      }
+
+      if (wasEditing && warehouseSyncFailed) {
+        toast.info("Collection updated. Automatic warehouse lots could not be recalculated; please verify the warehouse totals.");
+      } else {
+        toast.success(wasEditing ? "Collection updated" : "Collection saved");
+      }
+
       // Keep the record id so a follow-up action updates instead of inserting again.
       setEditingId(id);
-      qc.invalidateQueries({ queryKey: ["purchases"] });
-      qc.invalidateQueries({ queryKey: ["receivables"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+
+      if (wasEditing) {
+        // A purchase is the source record for History, Drying & Polishing,
+        // Payments, Farmers, Sacks, Warehouse Stock and report views. Invalidate
+        // the entire cache after edits so active pages refetch now and inactive
+        // pages refetch the next time they are opened.
+        await qc.invalidateQueries();
+      } else {
+        // Preserve the original refresh behaviour for new collection entries.
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["purchases"] }),
+          qc.invalidateQueries({ queryKey: ["receivables"] }),
+          qc.invalidateQueries({ queryKey: ["dashboard"] }),
+        ]);
+      }
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -832,7 +883,10 @@ function PurchaseEntryPage() {
                 );
                 const isInGodown = Boolean(godownPurchaseIds?.has(r.id) && remaining > 0);
                 const locked = dispatched || processDone;
-                const editable = canWrite && !locked;
+                // Completed drying/polishing and dispatched records remain
+                // editable for authorized users; keep the existing View action
+                // as an additional option for records that were previously locked.
+                const editable = canWrite;
                 const displayStatus = getCollectionDisplayStatus(r, isInGodown);
                 return (
                 <tr key={r.id} className="hover:bg-muted/30 transition-colors">
