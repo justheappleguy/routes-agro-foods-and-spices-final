@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
@@ -141,6 +141,40 @@ function DryingPage() {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
   const [draftRestored, setDraftRestored] = useState(false);
+
+  // Keep the selected row at the same viewport position when its inline editor
+  // expands. This only affects scrolling; it does not change row order or data.
+  const tableViewportRef = useRef<HTMLDivElement | null>(null);
+  const rowElementsRef = useRef(new Map<string, HTMLTableRowElement>());
+  const pendingRowPositionRef = useRef<{ id: string; top: number } | null>(null);
+
+  const preserveRowPosition = (rowId: string) => {
+    const rowElement = rowElementsRef.current.get(rowId);
+    if (!rowElement) return;
+
+    pendingRowPositionRef.current = {
+      id: rowId,
+      top: rowElement.getBoundingClientRect().top,
+    };
+  };
+
+  useLayoutEffect(() => {
+    const pending = pendingRowPositionRef.current;
+    if (!pending || pending.id !== editing?.id) return;
+
+    const viewport = tableViewportRef.current;
+    const rowElement = rowElementsRef.current.get(pending.id);
+    if (viewport && rowElement) {
+      const currentTop = rowElement.getBoundingClientRect().top;
+      const difference = currentTop - pending.top;
+      if (Math.abs(difference) > 0.5) {
+        viewport.scrollTop += difference;
+      }
+    }
+
+    pendingRowPositionRef.current = null;
+  }, [editing?.id]);
+
   const readDryingDraft = (): { editingId: string; form: FormState } | null => {
     if (typeof window === "undefined") return null;
     try {
@@ -269,6 +303,7 @@ function DryingPage() {
       toast.error("This record has already been dispatched and can no longer be modified.");
       return;
     }
+    preserveRowPosition(r.id);
     setEditing(r);
     resetFormFromEditing(r);
   };
@@ -439,7 +474,11 @@ function DryingPage() {
       )}
       <Card>
         <CardContent className="p-0">
-          <div className="overflow-auto overscroll-x-contain touch-pan-x max-h-[70vh]">
+          <div
+            ref={tableViewportRef}
+            className="w-full max-w-full overflow-auto overscroll-x-contain touch-auto max-h-[70vh]"
+            style={{ overflowAnchor: "none", WebkitOverflowScrolling: "touch" }}
+          >
           <table className="w-full min-w-[1250px] text-xs relative border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-1.5 [&_td]:px-1.5 [&_th]:py-2 [&_td]:py-2 [&_th]:align-middle [&_td]:align-middle">
             <thead className="text-left sticky top-0 z-40 shadow-sm">
               <tr className="bg-muted">
@@ -473,7 +512,14 @@ function DryingPage() {
                       ? "process_completed"
                       : collectionStatus;
                 return (
-                  <tr key={r.id} className="group hover:bg-muted/30">
+                  <tr
+                    key={r.id}
+                    ref={(element) => {
+                      if (element) rowElementsRef.current.set(r.id, element);
+                      else rowElementsRef.current.delete(r.id);
+                    }}
+                    className="group hover:bg-muted/30"
+                  >
                     <td className="px-3 py-3 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
                     <td
                       className="sticky z-20 w-[96px] min-w-[96px] max-w-[96px] px-3 py-3 whitespace-nowrap bg-card/95 backdrop-blur-sm shadow-[2px_0_8px_rgba(0,0,0,0.06)]"

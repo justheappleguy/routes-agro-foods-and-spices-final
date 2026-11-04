@@ -815,7 +815,10 @@ const csv = [
       </Card>
 
       <Card>
-        <CardContent className="p-0 overflow-auto overscroll-x-contain touch-pan-x max-h-[75vh]">
+        <CardContent
+          className="p-0 w-full max-w-full overflow-auto overscroll-x-contain touch-auto max-h-[75vh]"
+          style={{ WebkitOverflowScrolling: "touch" }}
+        >
           <table className="w-full min-w-[1450px] text-xs relative border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-1.5 [&_td]:px-1.5 [&_th]:py-2 [&_td]:py-2 [&_th]:align-middle [&_td]:align-middle">
             <thead className="text-left">
               <tr className="bg-muted">
