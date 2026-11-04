@@ -13,12 +13,12 @@ import {
 } from "@/components/ui/dialog";
 import { inr, kg, fmtDate } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
-import { Download, Truck, MessageCircle, FileSpreadsheet, FileText, Image as ImageIcon } from "lucide-react";
+import { Download, Truck, MessageCircle, FileSpreadsheet, FileText, Image as ImageIcon, Clock3, CheckCircle2, PackageCheck, Warehouse, CircleHelp } from "lucide-react";
 import { exportFarmerExcel, exportFarmerPdf, exportFarmerJpeg, farmerExportTotals, type FarmerExportRow } from "@/lib/farmer-export";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  StatusBadge, DISPATCH_TYPE_LABELS, DISPATCH_STATUS_LABELS,
+  DISPATCH_TYPE_LABELS, DISPATCH_STATUS_LABELS,
   COLLECTION_STATUS_LABELS, dispatchStateOf, dispatchDatesLabel,
   type DispatchType, type CollectionStatus,
 } from "@/lib/order-status";
@@ -88,6 +88,66 @@ const simpleCollectionStatus = (r: any): "in_process" | "process_completed" | "d
     Number(r.dry_qty_kg) > 0
   );
   return completed ? "process_completed" : "in_process";
+};
+
+// Compact display-only labels keep the ledger readable without changing status values.
+const compactStatusDetails: Record<string, { title: string; tone: string; icon: ReactNode }> = {
+  in_process: {
+    title: "In Process — Waiting for Drying & Polishing",
+    tone: "text-amber-700 bg-amber-100 ring-1 ring-amber-300 dark:text-amber-300 dark:bg-amber-500/15 dark:ring-amber-400/40",
+    icon: <Clock3 className="size-4 text-amber-700 dark:text-amber-300" strokeWidth={2.75} />,
+  },
+  process_completed: {
+    title: "Process Completed",
+    tone: "text-emerald-700 bg-emerald-100 ring-1 ring-emerald-300 dark:text-emerald-300 dark:bg-emerald-500/15 dark:ring-emerald-400/40",
+    icon: <CheckCircle2 className="size-4 text-emerald-700 dark:text-emerald-300" strokeWidth={2.75} />,
+  },
+  partially_dispatched: {
+    title: "Partially Dispatched",
+    tone: "text-orange-700 bg-orange-100 ring-1 ring-orange-300 dark:text-orange-300 dark:bg-orange-500/15 dark:ring-orange-400/40",
+    icon: <PackageCheck className="size-4 text-orange-700 dark:text-orange-300" strokeWidth={2.75} />,
+  },
+  in_godown: {
+    title: "In Godown",
+    tone: "text-sky-700 bg-sky-100 ring-1 ring-sky-300 dark:text-sky-300 dark:bg-sky-500/15 dark:ring-sky-400/40",
+    icon: <Warehouse className="size-4 text-sky-700 dark:text-sky-300" strokeWidth={2.75} />,
+  },
+  dispatched: {
+    title: "Dispatched",
+    tone: "text-violet-700 bg-violet-100 ring-1 ring-violet-300 dark:text-violet-300 dark:bg-violet-500/15 dark:ring-violet-400/40",
+    icon: <Truck className="size-4 text-violet-700 dark:text-violet-300" strokeWidth={2.75} />,
+  },
+  in_warehouse: {
+    title: "In Warehouse",
+    tone: "text-blue-700 bg-blue-100 ring-1 ring-blue-300 dark:text-blue-300 dark:bg-blue-500/15 dark:ring-blue-400/40",
+    icon: <Warehouse className="size-4 text-blue-700 dark:text-blue-300" strokeWidth={2.75} />,
+  },
+};
+
+function CompactStatus({ status, tooltip }: { status: string; tooltip?: string }) {
+  const details = compactStatusDetails[status] ?? {
+    title: status.replace(/_/g, " "),
+    tone: "text-muted-foreground bg-muted/50",
+    icon: <CircleHelp className="size-4 text-muted-foreground" strokeWidth={2.5} />,
+  };
+
+  return (
+    <span
+      title={tooltip ? `${details.title}\n${tooltip}` : details.title}
+      aria-label={tooltip ? `${details.title}. ${tooltip}` : details.title}
+      role="img"
+      className={`inline-flex size-7 items-center justify-center rounded-full ${details.tone}`}
+    >
+      {details.icon}
+    </span>
+  );
+}
+
+// Date-only database values are formatted without timezone conversion.
+const compactDate = (value: string | null | undefined) => {
+  if (!value) return "—";
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[3]}/${match[2]}/${match[1].slice(-2)}` : fmtDate(value);
 };
 
 /** Keeps keystrokes local to the search control and updates the search query
@@ -690,7 +750,7 @@ const csv = [
 
   const H = ({ children, right, stickyLeft }: { children: ReactNode; right?: boolean; stickyLeft?: string }) => (
     <th
-      className={`px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-nowrap bg-muted sticky top-0 z-20 ${
+      className={`px-1 py-1.5 text-[10px] uppercase font-bold tracking-tight text-muted-foreground whitespace-normal leading-tight text-center bg-muted sticky top-0 z-20 ${
         right ? "text-right" : ""
       } ${stickyLeft ? "z-30 shadow-[2px_0_0_rgba(0,0,0,0.06)]" : ""}`}
       style={stickyLeft ? { left: stickyLeft, position: "sticky" } : undefined}
@@ -819,35 +879,82 @@ const csv = [
           className="p-0 w-full max-w-full overflow-auto overscroll-x-contain touch-auto max-h-[75vh]"
           style={{ WebkitOverflowScrolling: "touch" }}
         >
-          <table className="w-full min-w-[1450px] text-xs relative border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:px-1.5 [&_td]:px-1.5 [&_th]:py-2 [&_td]:py-2 [&_th]:align-middle [&_td]:align-middle">
+          <div
+            className="relative z-20 flex w-full min-w-[1735px] flex-wrap items-center gap-x-4 gap-y-1 border-b bg-card/95 px-3 py-2 text-[11px] sm:text-sm"
+            aria-label="Collection and dispatch status legend"
+          >
+            <span className="mr-1 font-semibold text-foreground">Status guide:</span>
+            {[
+              "in_process",
+              "process_completed",
+              "partially_dispatched",
+              "in_godown",
+              "dispatched",
+            ].map((key) => {
+              const item = compactStatusDetails[key];
+              return (
+                <span key={key} className="inline-flex items-center gap-1.5 whitespace-nowrap" title={item.title}>
+                  <span className={`inline-flex size-7 items-center justify-center rounded-full ${item.tone}`}>
+                    {item.icon}
+                  </span>
+                  <span className="text-muted-foreground">{item.title}</span>
+                </span>
+              );
+            })}
+          </div>
+          <table className="w-full min-w-[1735px] table-fixed text-[12px] relative border-collapse [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border [&_th]:!px-2 [&_td]:!px-2 [&_th]:!py-2.5 [&_td]:!py-2.5 [&_th]:align-middle [&_td]:align-middle">
+            <colgroup>
+              {[38, 90, 80, 124, 58, 90, 85, 54, 68, 54, 60, 80, 88, 80, 56, 78, 78, 90, 118, 66, 64, 84, 50].map((width, index) => (
+                <col key={index} style={{ width: `${width}px` }} />
+              ))}
+            </colgroup>
             <thead className="text-left">
               <tr className="bg-muted">
-                <th className="px-3 py-3 w-10 bg-muted sticky top-0 z-30">
+                <th className="px-1 py-1.5 bg-muted sticky top-0 z-30 text-center">
                   <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Select all on page" />
                 </th>
-                <H>Order #</H>
+                <H><span title="Order Number">Order<br />#</span></H>
                 <H>Date</H>
-                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-normal leading-tight bg-muted sticky top-0 left-0 z-40 w-[140px] min-w-[140px] shadow-[2px_0_0_rgba(0,0,0,0.04)]">Farmer</th>
+                <th className="px-1.5 py-2 text-[11px] uppercase font-bold tracking-tight text-muted-foreground text-center leading-tight bg-muted sticky top-0 left-0 z-40 w-[124px] min-w-[124px] shadow-[2px_0_0_rgba(0,0,0,0.04)]">Farmer</th>
                 <H>Farm</H>
-                <H>Mobile</H>
-                <th className="px-3 py-3 text-[11px] uppercase font-semibold text-muted-foreground whitespace-normal leading-tight bg-muted sticky top-0 left-[140px] z-40 w-[90px] min-w-[90px] text-right shadow-[2px_0_0_rgba(0,0,0,0.04)]">Raw Qty</th>
-                <H right>Bags (Raw)</H>
-                <H right>Dry Qty</H>
-                <H right>Bags (Dry)</H>
-                <H right>Dry Ratio</H>
-                <H right>In Godown</H>
+                <H>Mob.</H>
+                <th className="px-1.5 py-2 text-[11px] uppercase font-bold tracking-tight text-muted-foreground whitespace-normal leading-tight text-center bg-muted sticky top-0 left-[124px] z-40 w-[85px] min-w-[85px] shadow-[2px_0_0_rgba(0,0,0,0.04)]">Raw<br />Qty</th>
+                <H right><span>Raw<br />Bags</span></H>
+                <H right><span>Dry<br />Qty</span></H>
+                <H right><span>Dry<br />Bags</span></H>
+                <H right>Ratio</H>
+                <H right><span>In<br />Stock</span></H>
                 <H right>Total</H>
-                <H right>Transportation Fee</H>
-
-                <H>Transport</H>
+                <H right><span>Trnp<br />Fee</span></H>
+                <H>Trnp</H>
                 <H>Drying</H>
-                <H>Polishing</H>
-                <H>Collection Status</H>
-                <H>Payment</H>
+                <H>Polish</H>
+                <H><span>Collection<br />Status</span></H>
+                <th
+                  className="sticky top-0 z-20 w-[118px] min-w-[118px] max-w-[118px] bg-muted px-2 py-2 text-center text-[11px] uppercase font-bold tracking-tight text-muted-foreground leading-tight"
+                  title="Outstanding balance and payment status"
+                >
+                  Balance
+                </th>
                 <H>Dispatch</H>
-                <H>Dispatch Type</H>
-                <H>Dispatch Date</H>
-                <H>&nbsp;</H>
+                <th
+                  className="w-[64px] min-w-[64px] max-w-[64px] bg-muted px-2 py-2 text-center text-[10px] uppercase font-bold tracking-tight text-muted-foreground leading-tight"
+                  title="Dispatch Type"
+                >
+                  <span>Dispatch<br />Type</span>
+                </th>
+                <th
+                  className="w-[84px] min-w-[84px] max-w-[84px] bg-muted px-2 py-2 text-center text-[10px] uppercase font-bold tracking-tight text-muted-foreground leading-tight"
+                  title="Dispatch Date"
+                >
+                  <span>Dispatch<br />Date</span>
+                </th>
+                <th
+                  className="w-[50px] min-w-[50px] max-w-[50px] bg-muted px-2 py-2 text-center text-[10px] uppercase font-bold tracking-tight text-muted-foreground leading-tight"
+                  title="Actions"
+                >
+                  Act
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -866,6 +973,22 @@ const csv = [
                   Number(r.dry_qty_kg) > 0 &&
                   !dispatched
                 );
+                const collectionDisplayStatus =
+                  dispatchState === "partially_dispatched"
+                    ? "partially_dispatched"
+                    : godownPurchaseIds?.has(r.id) && remainingOf(r) > 0
+                      ? "in_godown"
+                      : status === "in_process" && r.dry_qty_kg != null
+                        ? "process_completed"
+                        : status;
+                const fullDispatchType = r.dispatch_type
+                  ? DISPATCH_TYPE_LABELS[r.dispatch_type as DispatchType] ?? r.dispatch_type
+                  : "—";
+                const compactDispatchType = r.dispatch_type === "collected_by_farmer"
+                  ? "Farmer"
+                  : r.dispatch_type === "purchased_by_routes"
+                    ? "Routes"
+                    : fullDispatchType;
 
                 const rawQty = Number(r.raw_qty_kg ?? 0);
                 const storedTransportationFee = Number(r.transportation_amount ?? 0);
@@ -884,31 +1007,61 @@ const csv = [
                     : legacyTransportationFee > 0
                       ? legacyTransportationFee
                       : calculatedTransportationFee;
+                const rowHoverDetails = [
+                  `Order: ${r.order_no ?? r.receipt_no ?? "—"}`,
+                  `Date: ${compactDate(r.purchase_date)}`,
+                  `Farmer: ${r.farmer?.name ?? "—"}`,
+                  `Farm: ${r.farm_name_snapshot ?? r.farm?.name ?? "—"}`,
+                  `Mobile: ${r.farmer?.mobile ?? "—"}`,
+                  `Raw quantity: ${r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}`,
+                  `Raw bags: ${r.bags ?? r.sacks_count ?? "—"}`,
+                  `Dry quantity: ${r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}`,
+                  `Dry bags: ${r.dry_sacks_count ?? "—"}`,
+                  `Drying ratio: ${r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}`,
+                  `Remaining in stock: ${kg(remainingOf(r))}`,
+                  `Dispatched quantity: ${kg(Number(r.dispatched_qty_kg ?? 0))}`,
+                  `Total: ${inr(Number(r.gross_amount ?? 0))}`,
+                  `Transportation: ${r.used_transportation ? `Yes · ${inr(transportationFee)} · ${transportationRate.toFixed(2)}/kg` : "No"}`,
+                  `Drying date: ${r.drying_date ? compactDate(r.drying_date) : "—"}`,
+                  `Polishing date: ${r.polishing_date ? compactDate(r.polishing_date) : "—"}`,
+                  `Collection status: ${compactStatusDetails[collectionDisplayStatus]?.title ?? collectionDisplayStatus}`,
+                  `Payment: ${paymentStatusLabel(r.payment_status)} · Paid ${inr(Number(r.amount_paid ?? 0))} · Due ${inr(Number(r.pending_amount ?? 0))}`,
+                  `Dispatch status: ${DISPATCH_STATUS_LABELS[dispatchState] ?? dispatchState ?? "—"}`,
+                  `Dispatch type: ${fullDispatchType}`,
+                  `Dispatch dates: ${dispatchDatesLabel(r)}`,
+                ].join("\n");
 
                 return (
-                  <tr key={r.id} className={`hover:bg-muted/40 even:bg-muted/10 transition-colors align-top ${selected.has(r.id) ? "bg-brand/5" : ""}`}>
-                    <td className="px-3 py-3">
+                  <tr
+                    key={r.id}
+                    title={rowHoverDetails}
+                    data-selected={selected.has(r.id) ? "true" : undefined}
+                    className={`group hover:bg-muted/40 even:bg-muted/10 transition-colors align-top ${selected.has(r.id) ? "bg-brand/5" : ""}`}
+                  >
+                    <td className="px-1 py-1.5">
                       <Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggleRow(r.id)} aria-label="Select row" />
                     </td>
-                    <td className="px-3 py-3 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
+                    <td className="px-1 py-1.5 tabular-nums font-mono text-xs">{r.order_no ?? r.receipt_no ?? "—"}</td>
 
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <div>{fmtDate(r.purchase_date)}</div>
-                      {r.updated_at && (
-                        <div className="text-[10px] text-muted-foreground">edited {timeAgo(r.updated_at)}</div>
-                      )}
+                    <td title={r.updated_at ? `Edited ${timeAgo(r.updated_at)}` : compactDate(r.purchase_date)} className="px-1 py-1.5 text-[10px] leading-tight text-center">
+                      <div className="whitespace-nowrap">{String(r.purchase_date).match(/^(\d{4})-(\d{2})-(\d{2})/) ? `${String(r.purchase_date).slice(8, 10)}/${String(r.purchase_date).slice(5, 7)}` : compactDate(r.purchase_date)}</div>
+                      <div className="text-[9px] text-muted-foreground whitespace-nowrap">{String(r.purchase_date).match(/^\d{4}-\d{2}-\d{2}/) ? String(r.purchase_date).slice(0, 4) : ""}</div>
+                      {r.updated_at && <div className="text-[9px] text-muted-foreground whitespace-nowrap">{timeAgo(r.updated_at)}</div>}
                     </td>
-                    <td className="px-1.5 py-2 font-medium break-words sticky left-0 z-30 bg-background shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[140px] min-w-[140px]" style={{ position: "sticky", left: "0px" }}>
+                    <td className="px-1.5 py-2 font-medium break-words sticky left-0 z-30 bg-background shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[124px] min-w-[124px]" style={{ position: "sticky", left: "0px" }}>
                       {r.farmer?.name ?? "—"}
                     </td>
-                    <td className="px-3 py-3 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
-                    <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums sticky left-[140px] z-20 bg-background/95 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[90px] min-w-[90px]">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.bags ?? r.sacks_count ?? "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.dry_sacks_count ?? "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">
+                    <td className="px-1 py-1.5 text-xs text-muted-foreground">{r.farm_name_snapshot ?? "—"}</td>
+                    <td className="px-1 py-1.5 tabular-nums text-muted-foreground">{r.farmer?.mobile ?? "—"}</td>
+                    <td className="px-1 py-1.5 text-right tabular-nums sticky left-[124px] z-20 bg-background/95 shadow-[2px_0_0_rgba(0,0,0,0.04)] w-[85px] min-w-[85px]">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</td>
+                    <td className="px-1 py-1.5 text-right tabular-nums text-[10px]">{r.bags ?? r.sacks_count ?? "—"}</td>
+                    <td className="px-1 py-1.5 text-right tabular-nums text-[10px]">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</td>
+                    <td className="px-1 py-1.5 text-right tabular-nums text-[10px]">{r.dry_sacks_count ?? "—"}</td>
+                    <td className="px-1 py-1.5 text-right tabular-nums text-[10px]">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
+                    <td
+                      title={`Dry quantity: ${r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "Not dried yet"}\nDispatched: ${kg(Number(r.dispatched_qty_kg ?? 0))}\nRemaining in stock: ${kg(remainingOf(r))}`}
+                      className="px-1 py-1.5 text-right tabular-nums text-[10px]"
+                    >
                       {remainingOf(r) <= 0 && !Number(r.dispatched_qty_kg ?? 0) ? "—" : (
                         <>
                           <div className={remainingOf(r) > 0 ? "font-semibold" : "text-muted-foreground"}>{kg(remainingOf(r))}</div>
@@ -923,72 +1076,98 @@ const csv = [
                     </td>
 
 
-                    <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(Number(r.gross_amount ?? 0))}</td>
-                    <td className="px-3 py-3 text-right tabular-nums font-medium">
+                    <td className="px-1 py-1.5 text-right tabular-nums font-semibold text-[10px]">{inr(Number(r.gross_amount ?? 0))}</td>
+                    <td
+                      title={r.used_transportation
+                        ? `Transportation fee: ${inr(transportationFee)}\nRate: ${transportationRate.toFixed(2)} per kg`
+                        : "Transportation was not used for this collection"}
+                      className="px-1 py-1.5 text-right tabular-nums font-medium text-[10px]"
+                    >
                       {r.used_transportation ? inr(transportationFee) : "—"}
                     </td>
 
-                    <td className="px-3 py-3 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-xs">{r.drying_date ? fmtDate(r.drying_date) : "—"}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-xs">{r.polishing_date ? fmtDate(r.polishing_date) : "—"}</td>
-                    <td className="px-3 py-3"><StatusBadge status={
-                        dispatchState === "partially_dispatched"
-                          ? "partially_dispatched"
-                          : godownPurchaseIds?.has(r.id) && remainingOf(r) > 0
-                          ? "in_godown"
-                          : status === "in_process" && r.dry_qty_kg != null ? "process_completed" : status
-                      } /></td>
-                    <td className="px-3 py-3">
-                      <div className={`text-xs font-semibold ${paymentStatusTone(r.payment_status)}`}>
+                    <td className="px-1 py-1.5 text-xs">{r.used_transportation ? "Yes" : "No"}</td>
+                    <td className="px-1 py-1.5 whitespace-nowrap text-[10px] text-center">{r.drying_date ? compactDate(r.drying_date) : "—"}</td>
+                    <td className="px-1 py-1.5 whitespace-nowrap text-[10px] text-center">{r.polishing_date ? compactDate(r.polishing_date) : "—"}</td>
+                    <td
+                      title={`Collection status: ${compactStatusDetails[collectionDisplayStatus]?.title ?? collectionDisplayStatus}\nDrying: ${r.drying_date ? compactDate(r.drying_date) : "Pending"}\nPolishing: ${r.polishing_date ? compactDate(r.polishing_date) : "Pending"}\nDry quantity: ${r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "Not recorded"}`}
+                      className="px-1 py-1.5 text-center"
+                    >
+                      <CompactStatus
+                        status={collectionDisplayStatus}
+                        tooltip={`Drying: ${r.drying_date ? compactDate(r.drying_date) : "Pending"} · Polishing: ${r.polishing_date ? compactDate(r.polishing_date) : "Pending"} · Dry qty: ${r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}`}
+                      />
+                    </td>
+                    <td
+                      title={`Outstanding balance: ${inr(Number(r.pending_amount ?? 0))}\nPayment status: ${paymentStatusLabel(r.payment_status)}\nPaid: ${inr(Number(r.amount_paid ?? 0))}`}
+                      className="w-[118px] min-w-[118px] max-w-[118px] bg-card px-2 py-2 text-center tabular-nums group-hover:bg-muted/40 group-data-[selected=true]:bg-brand/5"
+                    >
+                      <div className="text-[12px] font-bold whitespace-nowrap">
+                        {inr(Number(r.pending_amount ?? 0))}
+                      </div>
+                      <div className={`text-[9px] leading-tight font-semibold ${paymentStatusTone(r.payment_status)}`}>
                         {paymentStatusLabel(r.payment_status)}
                       </div>
                       {r.payment_status === "partial" && (
-                        <div className="text-[10px] text-muted-foreground tabular-nums">
-                          Paid {inr(Number(r.amount_paid ?? 0))} · Due {inr(Number(r.pending_amount ?? 0))}
+                        <div
+                          title={`Paid ${inr(Number(r.amount_paid ?? 0))} · Due ${inr(Number(r.pending_amount ?? 0))}`}
+                          className="text-[9px] leading-tight text-muted-foreground whitespace-nowrap"
+                        >
+                          Paid {inr(Number(r.amount_paid ?? 0))}
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-1 py-1.5 text-center">
                       {r.drying_date && r.polishing_date && r.dry_qty_kg != null ? (
-                        <>
-                          {dispatchState === "partially_dispatched" ? (
-                            <StatusBadge status="partially_dispatched" kind="dispatch" />
-                          ) : dispatchState === "dispatched" ? (
-                            <StatusBadge status="dispatched" kind="dispatch" />
-                          ) : (
-                            <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium">
-                              In Warehouse
+                        <div className="flex flex-col items-center gap-1">
+                          <CompactStatus
+                            status={
+                              dispatchState === "partially_dispatched"
+                                ? "partially_dispatched"
+                                : dispatchState === "dispatched"
+                                  ? "dispatched"
+                                  : "in_warehouse"
+                            }
+                            tooltip={`Dispatched: ${kg(Number(r.dispatched_qty_kg ?? 0))} · Remaining: ${kg(remainingOf(r))} · Type: ${fullDispatchType} · Dates: ${dispatchDatesLabel(r)}`}
+                          />
+                          {dispatchState === "partially_dispatched" && (
+                            <span
+                              title={`Out ${kg(Number(r.dispatched_qty_kg ?? 0))} · Left ${kg(remainingOf(r))}`}
+                              className="text-[9px] leading-tight text-muted-foreground tabular-nums whitespace-nowrap"
+                            >
+                              O:{kg(Number(r.dispatched_qty_kg ?? 0))} L:{kg(remainingOf(r))}
                             </span>
                           )}
-
-                          {dispatchState === "partially_dispatched" && (
-                            <div className="text-[10px] text-muted-foreground tabular-nums mt-1">
-                              Out {kg(Number(r.dispatched_qty_kg ?? 0))} · Left {kg(remainingOf(r))}
-                            </div>
-                          )}
-                        </>
+                        </div>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-xs">
-                      {r.dispatch_type ? DISPATCH_TYPE_LABELS[r.dispatch_type as DispatchType] ?? "—" : "—"}
+                    <td
+                      title={`Dispatch type: ${fullDispatchType}`}
+                      className="w-[64px] min-w-[64px] max-w-[64px] bg-card px-2 py-2 text-[11px] text-center group-hover:bg-muted/40 group-data-[selected=true]:bg-brand/5"
+                    >
+                      <span className="block truncate">{compactDispatchType}</span>
                     </td>
-                    <td className="px-3 py-3 text-xs">
+                    <td
+                      title={`Dispatch dates: ${dispatchDatesLabel(r)}\nFirst dispatch: ${r.first_dispatch_date ? compactDate(r.first_dispatch_date) : "—"}\nLast dispatch: ${r.last_dispatch_date ? compactDate(r.last_dispatch_date) : "—"}`}
+                      className="w-[84px] min-w-[84px] max-w-[84px] bg-card px-2 py-2 text-[10px] leading-tight text-center group-hover:bg-muted/40 group-data-[selected=true]:bg-brand/5"
+                    >
                       {dispatchDatesLabel(r).split(" → ").map((d, i) => (
                         <div key={i} className="whitespace-nowrap">
-                          {d !== "—" && <span className="text-muted-foreground mr-1">{i === 0 ? "1st:" : "Final:"}</span>}
+                          {d !== "—" && <span className="text-muted-foreground">{i === 0 ? "1st " : "Fin "}</span>}
                           {d}
                         </div>
                       ))}
                     </td>
-                    <td className="px-3 py-3 text-right">
+                    <td className="w-[50px] min-w-[50px] max-w-[50px] bg-card px-2 py-2 text-right group-hover:bg-muted/40 group-data-[selected=true]:bg-brand/5">
                       <div className="flex justify-end gap-1">
                         {canWrite && !dispatched && (
                           <Button
                             size="sm"
                             variant={ready ? "default" : "outline"}
-                            className={`rounded-xl ${ready ? "bg-emerald-600 hover:bg-emerald-700 text-white border-transparent" : ""}`}
+                            className={`h-7 w-8 rounded-lg p-0 ${ready ? "bg-emerald-600 hover:bg-emerald-700 text-white border-transparent" : ""}`}
+                            aria-label={ready ? "Dispatch this order" : "Dispatch unavailable until drying and polishing are completed"}
                             onClick={() => {
                               if (!ready) {
                                 toast.error("Dispatch is available only after drying and polishing are completed and dry quantity is recorded.");
@@ -1002,7 +1181,7 @@ const csv = [
                                 : "Dispatch is available only after drying and polishing are completed and dry quantity is entered"
                             }
                           >
-                            <Truck className={`size-3.5 mr-1 ${!ready ? "text-blue-500" : ""}`} />Dispatch
+                            <Truck className={`size-3.5 ${!ready ? "text-blue-500" : ""}`} />
                           </Button>
                         )}
                       </div>
@@ -1015,7 +1194,7 @@ const csv = [
               <tfoot className="sticky bottom-0 z-50">
                 <tr className="relative z-50 bg-muted/95 font-semibold text-foreground shadow-[0_-4px_12px_rgba(0,0,0,0.10)]">
                   <td
-                    className="px-3 py-2.5 bg-muted/95 border-t-2 border-primary/30"
+                    className="px-1 py-1.5 text-[9px] bg-muted/95 border-t-2 border-primary/30"
                     colSpan={6}
                   >
                     <div className="flex flex-col gap-0.5 leading-tight">
@@ -1026,23 +1205,28 @@ const csv = [
                     </div>
                   </td>
                   <td
-                    className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30 z-[60] shadow-[2px_0_0_rgba(0,0,0,0.06)] w-[90px] min-w-[90px]"
-                    style={{ position: "sticky", left: "140px" }}
+                    className="px-1 py-1.5 text-right tabular-nums text-[10px] bg-muted/95 border-t-2 border-primary/30 z-[60] shadow-[2px_0_0_rgba(0,0,0,0.06)] w-[85px] min-w-[85px]"
+                    style={{ position: "sticky", left: "124px" }}
                   >
                     {kg(totals.rawQty)}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{totals.rawBags}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{kg(totals.dryQty)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{totals.dryBags}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{totals.avgRatio.toFixed(2)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums bg-muted/95 border-t-2 border-primary/30">{kg(totals.remainingQty)}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums font-bold text-primary bg-muted/95 border-t-2 border-primary/30">
+                  <td className="px-1 py-1.5 text-right tabular-nums text-[10px] bg-muted/95 border-t-2 border-primary/30">{totals.rawBags}</td>
+                  <td className="px-1 py-1.5 text-right tabular-nums text-[10px] bg-muted/95 border-t-2 border-primary/30">{kg(totals.dryQty)}</td>
+                  <td className="px-1 py-1.5 text-right tabular-nums text-[10px] bg-muted/95 border-t-2 border-primary/30">{totals.dryBags}</td>
+                  <td className="px-1 py-1.5 text-right tabular-nums text-[10px] bg-muted/95 border-t-2 border-primary/30">{totals.avgRatio.toFixed(2)}</td>
+                  <td className="px-1 py-1.5 text-right tabular-nums text-[10px] bg-muted/95 border-t-2 border-primary/30">{kg(totals.remainingQty)}</td>
+                  <td className="px-1 py-1.5 text-right tabular-nums text-[10px] font-bold text-primary bg-muted/95 border-t-2 border-primary/30">
                     {inr(totals.grossAmount)}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums font-semibold bg-muted/95 border-t-2 border-primary/30">
+                  <td className="px-1 py-1.5 text-right tabular-nums text-[10px] font-semibold bg-muted/95 border-t-2 border-primary/30">
                     {totals.transportationFee > 0 ? inr(totals.transportationFee) : "—"}
                   </td>
-                  <td colSpan={9} className="bg-muted/95 border-t-2 border-primary/30"></td>
+                  <td colSpan={4} className="bg-muted/95 border-t-2 border-primary/30"></td>
+                  <td className="w-[118px] min-w-[118px] max-w-[118px] bg-muted/95 border-t-2 border-primary/30"></td>
+                  <td className="bg-muted/95 border-t-2 border-primary/30"></td>
+                  <td className="w-[64px] min-w-[64px] bg-muted/95 border-t-2 border-primary/30"></td>
+                  <td className="w-[84px] min-w-[84px] bg-muted/95 border-t-2 border-primary/30"></td>
+                  <td className="w-[50px] min-w-[50px] bg-muted/95 border-t-2 border-primary/30"></td>
                 </tr>
               </tfoot>
             ) : null}
