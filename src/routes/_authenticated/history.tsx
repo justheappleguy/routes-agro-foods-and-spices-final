@@ -76,6 +76,28 @@ type Row = {
   farm: { name: string } | null;
 };
 
+// Dispatch status is authoritative for stock availability. Some legacy/bulk
+// dispatch records were marked "dispatched" without updating dispatched_qty_kg;
+// in those cases, the full processed quantity is considered dispatched for display.
+const isFullyDispatched = (row: Partial<Row>) =>
+  dispatchStateOf(row as any) === "dispatched" ||
+  String(row.dispatch_status ?? "").trim().toLowerCase() === "dispatched";
+
+const dispatchedQtyOf = (row: Partial<Row>) => {
+  const recordedQty = Math.max(0, Number(row.dispatched_qty_kg ?? 0));
+  if (!isFullyDispatched(row)) return recordedQty;
+  return Math.max(recordedQty, Number(row.dry_qty_kg ?? row.raw_qty_kg ?? 0));
+};
+
+const remainingStockOf = (row: Partial<Row>) => {
+  if (isFullyDispatched(row)) return 0;
+  return Math.max(
+    0,
+    Number(row.dry_qty_kg ?? row.raw_qty_kg ?? 0) -
+      Number(row.dispatched_qty_kg ?? 0),
+  );
+};
+
 const CHUNK = 1000;
 
 // UI-only collection status: show only the three physical-processing stages.
@@ -354,7 +376,7 @@ function HistoryPage() {
         farm: r.farm?.name ?? "—",
         raw_qty_kg: Number(r.raw_qty_kg ?? 0),
         dry_qty_kg: Number(r.dry_qty_kg ?? 0),
-        remaining_kg: Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
+        remaining_kg: remainingStockOf(r),
         dispatch_status: DISPATCH_STATUS_LABELS[dispatchStateOf(r)],
         
         drying_ratio: Number(r.drying_ratio ?? 0),
@@ -419,8 +441,7 @@ function HistoryPage() {
     },
   });
 
-  const remainingOf = (r: Row) =>
-    Math.max(0, Number(r.dry_qty_kg ?? r.raw_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0));
+  const remainingOf = remainingStockOf;
 
   const refreshAll = () => {
     for (const key of [["purchases"], ["warehouse_lots"], ["warehouse-stock"], ["receivables"], ["dashboard"], ["payments"], ["farmers"], ["godown-approvals"]]) {
@@ -577,7 +598,7 @@ function HistoryPage() {
         raw_qty_kg: r.raw_qty_kg ?? null,
         dry_qty_kg: r.dry_qty_kg ?? null,
         remaining_kg: r.dry_qty_kg != null ? Number(remainingOf(r).toFixed(2)) : null,
-        dispatched_kg: Number(r.dispatched_qty_kg ?? 0) > 0 ? Number(Number(r.dispatched_qty_kg).toFixed(2)) : null,
+        dispatched_kg: dispatchedQtyOf(r) > 0 ? Number(dispatchedQtyOf(r).toFixed(2)) : null,
         dispatch_dates: dispatchDatesLabel(r, " and "),
         amount: Number(r.gross_amount ?? 0),
         status: COLLECTION_STATUS_LABELS[simpleCollectionStatus(r) as CollectionStatus],
@@ -637,7 +658,7 @@ function HistoryPage() {
         r.used_transportation ? "Yes" : "No", transportationRate || "", r.dryer_no ?? "",
         r.drying_date ?? "", r.polishing_date ?? "",
         r.dry_qty_kg ?? "", r.total_sacks_used ?? r.dry_sacks_count ?? "", r.drying_ratio ?? "",
-        Number(r.dispatched_qty_kg ?? 0), Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
+        dispatchedQtyOf(r), remainingOf(r),
 
         status,
         DISPATCH_STATUS_LABELS[dispatchStateOf(r)],
@@ -735,7 +756,7 @@ const csv = [
       rawQty: filteredRows.reduce((sum, r) => sum + Number(r.raw_qty_kg ?? 0), 0),
       dryQty: filteredRows.reduce((sum, r) => sum + Number(r.dry_qty_kg ?? 0), 0),
       remainingQty: filteredRows.reduce(
-        (sum, r) => sum + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)),
+        (sum, r) => sum + remainingOf(r),
         0,
       ),
       bags: filteredRows.reduce((sum, r) => sum + Number(r.total_sacks_used ?? 0), 0),
@@ -1019,7 +1040,7 @@ const csv = [
                   `Dry bags: ${r.dry_sacks_count ?? "—"}`,
                   `Drying ratio: ${r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}`,
                   `Remaining in stock: ${kg(remainingOf(r))}`,
-                  `Dispatched quantity: ${kg(Number(r.dispatched_qty_kg ?? 0))}`,
+                  `Dispatched quantity: ${kg(dispatchedQtyOf(r))}`,
                   `Total: ${inr(Number(r.gross_amount ?? 0))}`,
                   `Transportation: ${r.used_transportation ? `Yes · ${inr(transportationFee)} · ${transportationRate.toFixed(2)}/kg` : "No"}`,
                   `Drying date: ${r.drying_date ? compactDate(r.drying_date) : "—"}`,
@@ -1059,17 +1080,17 @@ const csv = [
                     <td className="px-1 py-1.5 text-right tabular-nums text-[10px]">{r.dry_sacks_count ?? "—"}</td>
                     <td className="px-1 py-1.5 text-right tabular-nums text-[10px]">{r.drying_ratio != null ? Number(r.drying_ratio).toFixed(2) : "—"}</td>
                     <td
-                      title={`Dry quantity: ${r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "Not dried yet"}\nDispatched: ${kg(Number(r.dispatched_qty_kg ?? 0))}\nRemaining in stock: ${kg(remainingOf(r))}`}
+                      title={`Dry quantity: ${r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "Not dried yet"}\nDispatched: ${kg(dispatchedQtyOf(r))}\nRemaining in stock: ${kg(remainingOf(r))}`}
                       className="px-1 py-1.5 text-right tabular-nums text-[10px]"
                     >
-                      {remainingOf(r) <= 0 && !Number(r.dispatched_qty_kg ?? 0) ? "—" : (
+                      {remainingOf(r) <= 0 ? "—" : (
                         <>
                           <div className={remainingOf(r) > 0 ? "font-semibold" : "text-muted-foreground"}>{kg(remainingOf(r))}</div>
                           {r.dry_qty_kg == null && remainingOf(r) > 0 && (
                             <div className="text-[10px] text-muted-foreground">raw (not dried yet)</div>
                           )}
-                          {Number(r.dispatched_qty_kg ?? 0) > 0 && (
-                            <div className="text-[10px] text-muted-foreground">out {kg(Number(r.dispatched_qty_kg))}</div>
+                          {dispatchedQtyOf(r) > 0 && (
+                            <div className="text-[10px] text-muted-foreground">out {kg(dispatchedQtyOf(r))}</div>
                           )}
                         </>
                       )}
@@ -1128,14 +1149,14 @@ const csv = [
                                   ? "dispatched"
                                   : "in_warehouse"
                             }
-                            tooltip={`Dispatched: ${kg(Number(r.dispatched_qty_kg ?? 0))} · Remaining: ${kg(remainingOf(r))} · Type: ${fullDispatchType} · Dates: ${dispatchDatesLabel(r)}`}
+                            tooltip={`Dispatched: ${kg(dispatchedQtyOf(r))} · Remaining: ${kg(remainingOf(r))} · Type: ${fullDispatchType} · Dates: ${dispatchDatesLabel(r)}`}
                           />
                           {dispatchState === "partially_dispatched" && (
                             <span
-                              title={`Out ${kg(Number(r.dispatched_qty_kg ?? 0))} · Left ${kg(remainingOf(r))}`}
+                              title={`Out ${kg(dispatchedQtyOf(r))} · Left ${kg(remainingOf(r))}`}
                               className="text-[9px] leading-tight text-muted-foreground tabular-nums whitespace-nowrap"
                             >
-                              O:{kg(Number(r.dispatched_qty_kg ?? 0))} L:{kg(remainingOf(r))}
+                              O:{kg(dispatchedQtyOf(r))} L:{kg(remainingOf(r))}
                             </span>
                           )}
                         </div>
