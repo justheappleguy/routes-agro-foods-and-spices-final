@@ -1349,7 +1349,7 @@ const csv = [
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="max-h-44 overflow-auto rounded-lg border border-border bg-background/40">
+            <div className="max-h-72 overflow-auto rounded-lg border border-border bg-background/40">
               <table className="w-full table-fixed border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
                   <tr>
