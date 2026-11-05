@@ -1339,36 +1339,47 @@ const csv = [
 
       {/* Bulk dispatch dialog */}
       <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Bulk dispatch</DialogTitle>
+            <DialogTitle>
+              Bulk dispatch — {selectedRows[0]?.farmer?.name ?? "Farmer"}
+            </DialogTitle>
             <DialogDescription>
               {dispatchableSelected.length} order{dispatchableSelected.length === 1 ? "" : "s"} will be marked as dispatched.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="max-h-40 overflow-y-auto rounded-lg border border-border divide-y divide-border text-xs">
-              {dispatchableSelected.map((r) => (
-                <div key={r.id} className="px-3 py-2.5">
-                  <div className="font-semibold text-sm truncate">
-                    {r.farmer?.name ?? "—"}
-                  </div>
-                  <div className="mt-1 grid grid-cols-3 gap-2 text-[11px] text-muted-foreground">
-                    <div className="min-w-0">
-                      <div className="text-[9px] uppercase tracking-wide">Collection date</div>
-                      <div className="font-medium text-foreground whitespace-nowrap">{fmtDate(r.purchase_date)}</div>
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-[9px] uppercase tracking-wide">Raw qty</div>
-                      <div className="font-medium text-foreground whitespace-nowrap">{r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}</div>
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-[9px] uppercase tracking-wide">Dry qty</div>
-                      <div className="font-medium text-foreground whitespace-nowrap">{r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
+            <div className="max-h-44 overflow-auto rounded-lg border border-border bg-background/40">
+              <table className="w-full table-fixed border-collapse text-xs">
+                <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
+                  <tr>
+                    <th className="w-[40%] border-b border-r border-border px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Collection Date
+                    </th>
+                    <th className="w-[30%] border-b border-r border-border px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Raw Qty
+                    </th>
+                    <th className="w-[30%] border-b border-border px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Dry Qty
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dispatchableSelected.map((r, index) => (
+                    <tr key={r.id} className={index % 2 === 0 ? "bg-background/20" : "bg-muted/20"}>
+                      <td className="border-b border-r border-border/70 px-3 py-2.5 font-medium tabular-nums whitespace-nowrap">
+                        {fmtDate(r.purchase_date)}
+                      </td>
+                      <td className="border-b border-r border-border/70 px-3 py-2.5 text-right font-medium tabular-nums whitespace-nowrap">
+                        {r.raw_qty_kg != null ? kg(r.raw_qty_kg) : "—"}
+                      </td>
+                      <td className="border-b border-border/70 px-3 py-2.5 text-right font-medium tabular-nums whitespace-nowrap">
+                        {r.dry_qty_kg != null ? kg(r.dry_qty_kg) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
             <div className="space-y-1.5">
               <Label>Dispatch Type</Label>
