@@ -83,6 +83,13 @@ const emptyForm: FormState = {
   drying_date: "", drying_time: "", polishing_date: "", polishing_time: "",
   dry_qty_kg: "", dry_sacks_count: "", raw_bags: "",
 };
+
+type ScrollPositionSnapshot = {
+  windowX: number;
+  windowY: number;
+  tableTop: number;
+  tableLeft: number;
+};
 /**
  * Returns exactly one calendar day after an HTML date value.
  *
@@ -147,6 +154,48 @@ function DryingPage() {
   const tableViewportRef = useRef<HTMLDivElement | null>(null);
   const rowElementsRef = useRef(new Map<string, HTMLTableRowElement>());
   const pendingRowPositionRef = useRef<{ id: string; top: number } | null>(null);
+  // Save the document and table scroll offsets before the inline editor closes.
+  // Restoring both offsets prevents the page from jumping after Save collapses
+  // the expanded row and React Query refreshes the table data.
+  const pendingSaveScrollRef = useRef<ScrollPositionSnapshot | null>(null);
+
+  const captureSaveScrollPosition = () => {
+    if (typeof window === "undefined") return;
+    const viewport = tableViewportRef.current;
+    pendingSaveScrollRef.current = {
+      windowX: window.scrollX,
+      windowY: window.scrollY,
+      tableTop: viewport?.scrollTop ?? 0,
+      tableLeft: viewport?.scrollLeft ?? 0,
+    };
+  };
+
+  const restoreSaveScrollPosition = () => {
+    const snapshot = pendingSaveScrollRef.current;
+    if (!snapshot || typeof window === "undefined") return;
+
+    window.scrollTo({ left: snapshot.windowX, top: snapshot.windowY, behavior: "auto" });
+    const viewport = tableViewportRef.current;
+    if (viewport) {
+      viewport.scrollTop = snapshot.tableTop;
+      viewport.scrollLeft = snapshot.tableLeft;
+    }
+  };
+
+  const scheduleSaveScrollRestore = () => {
+    if (typeof window === "undefined" || !pendingSaveScrollRef.current) return;
+    const restoreOnNextPaint = () => {
+      restoreSaveScrollPosition();
+      window.requestAnimationFrame(() => {
+        restoreSaveScrollPosition();
+        window.requestAnimationFrame(() => {
+          restoreSaveScrollPosition();
+          pendingSaveScrollRef.current = null;
+        });
+      });
+    };
+    restoreOnNextPaint();
+  };
 
   const preserveRowPosition = (rowId: string) => {
     const rowElement = rowElementsRef.current.get(rowId);
@@ -173,6 +222,14 @@ function DryingPage() {
     }
 
     pendingRowPositionRef.current = null;
+  }, [editing?.id]);
+
+  // When Save closes the inline editor, restore the exact position the user
+  // was viewing. The same restoration is repeated after the refreshed rows
+  // have rendered (see the mutation success handler below).
+  useLayoutEffect(() => {
+    if (editing) return;
+    restoreSaveScrollPosition();
   }, [editing?.id]);
 
   const readDryingDraft = (): { editingId: string; form: FormState } | null => {
@@ -346,6 +403,11 @@ function DryingPage() {
       if (!Number.isFinite(dryQty) || dryQty <= 0) throw new Error("Dry Quantity (kg) is required");
       const drySacks = Number(form.dry_sacks_count);
       if (!Number.isFinite(drySacks) || drySacks < 0) throw new Error("Total Number of Sacks Used cannot be negative");
+
+      // Capture the user's current document + table position immediately before
+      // the save. This applies to both Save and Save & Send.
+      captureSaveScrollPosition();
+
       const payload = {
         raw_qty_kg: form.raw_qty_kg ? Number(form.raw_qty_kg) : null,
         sacks_count: form.sacks_count ? Number(form.sacks_count) : null,
@@ -363,17 +425,26 @@ function DryingPage() {
       const { error } = await db.from("purchases").update(payload).eq("id", editing.id);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success("Drying record saved");
-      qc.invalidateQueries({ queryKey: ["purchases"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["sacks"] });
       clearDryingDraft();
       setEditing(null);
       setForm({ ...emptyForm });
       setDraftRestored(false);
+
+      // Wait for the existing dependent queries to refresh, then restore the
+      // saved scroll offsets once the updated table has been rendered.
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["purchases"] }),
+        qc.invalidateQueries({ queryKey: ["dashboard"] }),
+        qc.invalidateQueries({ queryKey: ["sacks"] }),
+      ]);
+      scheduleSaveScrollRestore();
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any) => {
+      pendingSaveScrollRef.current = null;
+      toast.error(e.message);
+    },
   });
   // Persist the active drying/polishing form continuously.
   // This survives refreshes, minimising the browser, switching tabs, and navigation away.
