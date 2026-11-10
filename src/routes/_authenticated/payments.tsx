@@ -179,13 +179,13 @@ function PaymentsPage() {
   const [payMethod, setPayMethod] = useState("cash");
   const [payRef, setPayRef] = useState("");
   const [payNotes, setPayNotes] = useState("");
-  const [payDate, setPayDate] = useState("");
+  const [payDate, setPayDate] = useState<string>(() => todayIso());
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkMethod, setBulkMethod] = useState("cash");
   const [bulkRef, setBulkRef] = useState("");
   const [bulkNotes, setBulkNotes] = useState("");
-  const [bulkDate, setBulkDate] = useState("");
+  const [bulkDate, setBulkDate] = useState<string>(() => todayIso());
   const [ledgerDraftRestored, setLedgerDraftRestored] = useState(false);
   const [payDraftRestored, setPayDraftRestored] = useState(false);
   const [bulkDraftRestored, setBulkDraftRestored] = useState(false);
@@ -229,6 +229,11 @@ function PaymentsPage() {
   const [sortBy, setSortBy] = useState<string>("date_desc");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  // Independent filters for the Payment Ledger (farmer/party name and date range).
+  const [ledgerNameFilter, setLedgerNameFilter] = useState("");
+  const [ledgerFromDate, setLedgerFromDate] = useState("");
+  const [ledgerToDate, setLedgerToDate] = useState("");
 
   // Persist all payment-entry dialogs while they are open.
   useEffect(() => {
@@ -802,7 +807,7 @@ function PaymentsPage() {
         setPayMethod(payDraft.payMethod ?? "cash");
         setPayRef(payDraft.payRef ?? "");
         setPayNotes(payDraft.payNotes ?? "");
-        setPayDate(payDraft.payDate ?? "");
+        setPayDate(payDraft.payDate || todayIso());
         setPayOpen(true);
         setPayDraftRestored(true);
       } else {
@@ -834,7 +839,7 @@ function PaymentsPage() {
       setBulkMethod(bulkDraft.bulkMethod ?? "cash");
       setBulkRef(bulkDraft.bulkRef ?? "");
       setBulkNotes(bulkDraft.bulkNotes ?? "");
-      setBulkDate(bulkDraft.bulkDate ?? "");
+      setBulkDate(bulkDraft.bulkDate || todayIso());
       setBulkOpen(true);
       setBulkDraftRestored(true);
     }
@@ -844,14 +849,37 @@ function PaymentsPage() {
 
   const { data: ledgerRows = [], isLoading: ledgerLoading } = useQuery({
     queryKey: ["payments", "ledger"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("payments")
-        .select("*, farmer:farmers(name)")
-        .order("payment_date", { ascending: false }).order("created_at", { ascending: false }).limit(200);
-      if (error) throw error;
-      return (data ?? []) as unknown as PaymentRow[];
-    },
+    queryFn: () => fetchAllRows<PaymentRow>((includeCount) =>
+      supabase.from("payments")
+        .select(
+          "*, farmer:farmers(name)",
+          includeCount ? { count: "exact" } : undefined,
+        )
+        .order("payment_date", { ascending: false })
+        .order("created_at", { ascending: false }),
+    ),
   });
+
+  // Filter the complete ledger dataset locally, so older entries remain
+  // discoverable and the date/name filters do not stop at the latest 200 rows.
+  const filteredLedgerRows = useMemo(() => {
+    const nameTerm = ledgerNameFilter.trim().toLowerCase();
+
+    return ledgerRows.filter((row) => {
+      const searchableName = [
+        row.farmer?.name,
+        row.party_name,
+      ].filter(Boolean).join(" ").trim().toLowerCase();
+
+      if (nameTerm && !searchableName.includes(nameTerm)) return false;
+
+      const paymentDate = String(row.payment_date ?? "").slice(0, 10);
+      if (ledgerFromDate && (!paymentDate || paymentDate < ledgerFromDate)) return false;
+      if (ledgerToDate && (!paymentDate || paymentDate > ledgerToDate)) return false;
+
+      return true;
+    });
+  }, [ledgerRows, ledgerNameFilter, ledgerFromDate, ledgerToDate]);
 
   // Lightweight aggregate feed for month / farmer maths (no joins, no extra columns).
   const { data: paymentFacts = [] } = useQuery({
@@ -1210,7 +1238,7 @@ function PaymentsPage() {
     setPayMethod("cash");
     setPayRef("");
     setPayNotes("");
-    setPayDate("");
+    setPayDate(todayIso());
     setPayDraftRestored(false);
     setPayOpen(true);
   };
@@ -1225,9 +1253,9 @@ function PaymentsPage() {
     if (draft?.targetKey===rowKey(r)) {
       setPayAmount(draft.payAmount ?? cashDue.toFixed(2));
       setPayMethod(draft.payMethod ?? 'cash'); setPayRef(draft.payRef ?? '');
-      setPayNotes(draft.payNotes ?? ''); setPayDate(draft.payDate ?? ''); setPayDraftRestored(true);
+      setPayNotes(draft.payNotes ?? ''); setPayDate(draft.payDate || todayIso()); setPayDraftRestored(true);
     } else {
-      setPayAmount(cashDue.toFixed(2)); setPayMethod('cash'); setPayRef(''); setPayNotes(''); setPayDate(''); setPayDraftRestored(false);
+      setPayAmount(cashDue.toFixed(2)); setPayMethod('cash'); setPayRef(''); setPayNotes(''); setPayDate(todayIso()); setPayDraftRestored(false);
     }
     setPayOpen(true);
   };
@@ -1544,7 +1572,7 @@ function PaymentsPage() {
         setBulkMethod(draft.bulkMethod ?? "cash");
         setBulkRef(draft.bulkRef ?? "");
         setBulkNotes(draft.bulkNotes ?? "");
-        setBulkDate(draft.bulkDate ?? "");
+        setBulkDate(draft.bulkDate || todayIso());
         setBulkDraftRestored(true);
         setBulkOpen(true);
         return;
@@ -1554,7 +1582,7 @@ function PaymentsPage() {
     setBulkMethod("cash");
     setBulkRef("");
     setBulkNotes("");
-    setBulkDate("");
+    setBulkDate(todayIso());
     setBulkDraftRestored(false);
     setBulkOpen(true);
   };
@@ -2442,7 +2470,45 @@ const csv = [
 
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Payment Ledger</CardTitle></CardHeader>
+        <CardHeader className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-base">Payment Ledger</CardTitle>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              Showing {filteredLedgerRows.length.toLocaleString("en-IN")} of {ledgerRows.length.toLocaleString("en-IN")} entries
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="ledger-name-filter">Farmer / Party Name</Label>
+              <Input
+                id="ledger-name-filter"
+                value={ledgerNameFilter}
+                onChange={(e) => setLedgerNameFilter(e.target.value)}
+                placeholder="Search name…"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ledger-from-date">From Date</Label>
+              <Input
+                id="ledger-from-date"
+                type="date"
+                value={ledgerFromDate}
+                max={ledgerToDate || undefined}
+                onChange={(e) => setLedgerFromDate(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ledger-to-date">To Date</Label>
+              <Input
+                id="ledger-to-date"
+                type="date"
+                value={ledgerToDate}
+                min={ledgerFromDate || undefined}
+                onChange={(e) => setLedgerToDate(e.target.value)}
+              />
+            </div>
+          </div>
+        </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-left">
@@ -2453,10 +2519,12 @@ const csv = [
             </thead>
             <tbody className="divide-y divide-border">
               {ledgerLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
-              {!ledgerLoading && ledgerRows.length === 0 && (
-                <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">No ledger entries yet.</td></tr>
+              {!ledgerLoading && filteredLedgerRows.length === 0 && (
+                <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
+                  {ledgerRows.length === 0 ? "No ledger entries yet." : "No ledger entries match these filters."}
+                </td></tr>
               )}
-              {ledgerRows.map((r) => (
+              {filteredLedgerRows.map((r) => (
                 <tr key={r.id} className="hover:bg-muted/30">
                   <td className="px-3 py-3 whitespace-nowrap">
                    <div>
@@ -2581,7 +2649,7 @@ const csv = [
                     setPayMethod("cash");
                     setPayRef("");
                     setPayNotes("");
-                    setPayDate("");
+                    setPayDate(todayIso());
                   }
                 }}
               >
@@ -2770,7 +2838,7 @@ const csv = [
                   setBulkMethod("cash");
                   setBulkRef("");
                   setBulkNotes("");
-                  setBulkDate("");
+                  setBulkDate(todayIso());
                 }}
               >
                 Discard Draft

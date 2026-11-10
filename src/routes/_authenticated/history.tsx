@@ -172,6 +172,15 @@ const compactDate = (value: string | null | undefined) => {
   return match ? `${match[3]}/${match[2]}/${match[1].slice(-2)}` : fmtDate(value);
 };
 
+// Return today's date in the browser's local timezone for date inputs.
+const localTodayIso = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 /** Keeps keystrokes local to the search control and updates the search query
  * after a short pause. The table is paginated so filtering does not mount
  * thousands of DOM rows at once. */
@@ -226,7 +235,7 @@ function HistoryPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkType, setBulkType] = useState<DispatchType>("collected_by_farmer");
-  const [bulkDate, setBulkDate] = useState("");
+  const [bulkDate, setBulkDate] = useState<string>(() => localTodayIso());
 
   // Farmer Export
   const [farmerExportOpen, setFarmerExportOpen] = useState(false);
@@ -253,7 +262,11 @@ function HistoryPage() {
           .order("created_at", { ascending: false });
         if (from) query = query.gte("purchase_date", from);
         if (to) query = query.lte("purchase_date", to);
-        if (dispatchFilter !== "all") query = query.eq("dispatch_status", dispatchFilter);
+        if (dispatchFilter === "purchased_by_routes") {
+          query = query.eq("dispatch_type", "purchased_by_routes");
+        } else if (dispatchFilter !== "all") {
+          query = query.eq("dispatch_status", dispatchFilter);
+        }
         if (transportFilter === "yes") query = query.eq("used_transportation", true);
         if (transportFilter === "no") query = query.eq("used_transportation", false);
         return query;
@@ -322,7 +335,9 @@ function HistoryPage() {
 
       // Check both names independently: a legacy snapshot may differ from
       // the current linked farm name on the purchase record.
-      if (dispatchFilter !== "all") {
+      if (dispatchFilter === "purchased_by_routes") {
+        rows = rows.filter((r) => r.dispatch_type === "purchased_by_routes");
+      } else if (dispatchFilter !== "all") {
         rows = rows.filter((r) => String(r.dispatch_status ?? "") === dispatchFilter);
       }
       if (transportFilter === "yes") {
@@ -804,7 +819,7 @@ const csv = [
                       toast.error("Bulk Dispatch can only be created for one farmer at a time.");
                       return;
                     }
-                    setBulkType("collected_by_farmer"); setBulkDate(""); setBulkOpen(true);
+                    setBulkType("collected_by_farmer"); setBulkDate(localTodayIso()); setBulkOpen(true);
                   }}
                   disabled={dispatchableSelected.length === 0 || multiFarmerSelection}
                   title={multiFarmerSelection ? "Bulk Dispatch can only be created for one farmer at a time." : dispatchableSelected.length === 0 ? "Selected orders are already dispatched or not ready" : "Bulk dispatch"}>
@@ -858,6 +873,7 @@ const csv = [
                 <SelectItem value="in_warehouse">In Warehouse</SelectItem>
                 <SelectItem value="partially_dispatched">Partially Collected</SelectItem>
                 <SelectItem value="dispatched">Dispatched</SelectItem>
+                <SelectItem value="purchased_by_routes">Purchased by Routes</SelectItem>
               </SelectContent>
             </Select>
           </div>
