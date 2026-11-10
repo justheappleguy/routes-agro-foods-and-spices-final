@@ -89,6 +89,8 @@ type ScrollPositionSnapshot = {
   windowY: number;
   tableTop: number;
   tableLeft: number;
+  rowId: string;
+  rowTop: number | null;
 };
 /**
  * Returns exactly one calendar day after an HTML date value.
@@ -149,24 +151,29 @@ function DryingPage() {
   const [page, setPage] = useState(0);
   const [draftRestored, setDraftRestored] = useState(false);
 
-  // Keep the selected row at the same viewport position when its inline editor
-  // expands. This only affects scrolling; it does not change row order or data.
+  // Keep the edited row in the same list slot and at the same screen position
+  // while its inline editor collapses and React Query refreshes the table.
   const tableViewportRef = useRef<HTMLDivElement | null>(null);
   const rowElementsRef = useRef(new Map<string, HTMLTableRowElement>());
   const pendingRowPositionRef = useRef<{ id: string; top: number } | null>(null);
-  // Save the document and table scroll offsets before the inline editor closes.
-  // Restoring both offsets prevents the page from jumping after Save collapses
-  // the expanded row and React Query refreshes the table data.
   const pendingSaveScrollRef = useRef<ScrollPositionSnapshot | null>(null);
 
-  const captureSaveScrollPosition = () => {
+  // A save must not cause the edited row to jump because a refreshed server
+  // response arrives in a slightly different order. Keep the pre-save order for
+  // this mounted table; newly arrived rows are appended in server order.
+  const [preservedRowOrder, setPreservedRowOrder] = useState<string[] | null>(null);
+
+  const captureSaveScrollPosition = (rowId: string) => {
     if (typeof window === "undefined") return;
     const viewport = tableViewportRef.current;
+    const row = rowElementsRef.current.get(rowId);
     pendingSaveScrollRef.current = {
       windowX: window.scrollX,
       windowY: window.scrollY,
       tableTop: viewport?.scrollTop ?? 0,
       tableLeft: viewport?.scrollLeft ?? 0,
+      rowId,
+      rowTop: row ? row.getBoundingClientRect().top : null,
     };
   };
 
@@ -179,6 +186,34 @@ function DryingPage() {
     if (viewport) {
       viewport.scrollTop = snapshot.tableTop;
       viewport.scrollLeft = snapshot.tableLeft;
+    }
+
+    // Restoring fixed scroll offsets alone is not enough when a row collapses
+    // or its surrounding DOM is re-rendered. Re-anchor the actual saved row.
+    if (snapshot.rowTop !== null) {
+      const row = rowElementsRef.current.get(snapshot.rowId);
+      if (row) {
+        const delta = row.getBoundingClientRect().top - snapshot.rowTop;
+        if (Math.abs(delta) > 0.5) {
+          let remainingDelta = delta;
+
+          if (viewport) {
+            const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+            const nextTableTop = Math.max(0, Math.min(maxScrollTop, snapshot.tableTop + delta));
+            const tableAdjustment = nextTableTop - snapshot.tableTop;
+            viewport.scrollTop = nextTableTop;
+            remainingDelta -= tableAdjustment;
+          }
+
+          if (Math.abs(remainingDelta) > 0.5) {
+            window.scrollTo({
+              left: snapshot.windowX,
+              top: Math.max(0, snapshot.windowY + remainingDelta),
+              behavior: "auto",
+            });
+          }
+        }
+      }
     }
   };
 
@@ -313,10 +348,24 @@ function DryingPage() {
       return ids;
     },
   });
+  const orderedRows = useMemo(() => {
+    if (!preservedRowOrder?.length) return rows;
+
+    const rank = new Map<string, number>(preservedRowOrder.map((id, index) => [id, index] as const));
+    return [...rows].sort((a, b) => {
+      const aRank = rank.get(a.id);
+      const bRank = rank.get(b.id);
+      if (aRank !== undefined && bRank !== undefined) return aRank - bRank;
+      if (aRank !== undefined) return -1;
+      if (bRank !== undefined) return 1;
+      return 0; // Keep the server order among rows added after the snapshot.
+    });
+  }, [rows, preservedRowOrder]);
+
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return rows;
-    return rows.filter((r) => {
+    if (!s) return orderedRows;
+    return orderedRows.filter((r) => {
       const searchableValues = [
         r.farmer?.name,
         r.farmer?.mobile,
@@ -330,7 +379,7 @@ function DryingPage() {
         String(value ?? "").trim().toLowerCase().includes(s),
       );
     });
-  }, [rows, q]);
+  }, [orderedRows, q]);
 
   // Display records in manageable pages while searching the full loaded dataset.
   const pageSize = 100;
@@ -404,9 +453,10 @@ function DryingPage() {
       const drySacks = Number(form.dry_sacks_count);
       if (!Number.isFinite(drySacks) || drySacks < 0) throw new Error("Total Number of Sacks Used cannot be negative");
 
-      // Capture the user's current document + table position immediately before
-      // the save. This applies to both Save and Save & Send.
-      captureSaveScrollPosition();
+      // Capture the actual row anchor and its original list order before Save.
+      // This applies to both Save and Save & Send.
+      captureSaveScrollPosition(editing.id);
+      setPreservedRowOrder(rows.map((row) => row.id));
 
       const payload = {
         raw_qty_kg: form.raw_qty_kg ? Number(form.raw_qty_kg) : null,
@@ -443,6 +493,7 @@ function DryingPage() {
     },
     onError: (e: any) => {
       pendingSaveScrollRef.current = null;
+      setPreservedRowOrder(null);
       toast.error(e.message);
     },
   });
