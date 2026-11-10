@@ -233,7 +233,7 @@ function FarmersPage() {
   const { data: stats = {} } = useQuery({
     queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer],
     queryFn: async () => {
-      const [purchaseRows, paymentRows, sackReturnRows, warehouseRows] = await Promise.all([
+      const [purchaseRows, sortingRows, paymentRows, sackReturnRows, warehouseRows] = await Promise.all([
         fetchAllChunked<any>((from, to) =>
           supabase
             .from("purchases")
@@ -241,12 +241,20 @@ function FarmersPage() {
             .order("id", { ascending: true })
             .range(from, to),
         ),
+        // Sorting and Grading receivables are stored together in `sorting`.
+        // The Payments page associates these rows with farmers by customer_name.
+        fetchAllChunked<any>((from, to) =>
+          supabase
+            .from("sorting")
+            .select("id,customer_name,amount")
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
         fetchAllChunked<any>((from, to) =>
           supabase
             .from("payments")
-            .select("id,farmer_id,amount,direction")
+            .select("id,farmer_id,party_name,amount,direction")
             .eq("direction", "out")
-            .not("farmer_id", "is", null)
             .order("id", { ascending: true })
             .range(from, to),
         ),
@@ -284,6 +292,7 @@ function FarmersPage() {
           paymentsOut: number;
           currentBalance: number;
           sackCharge: number;
+          sortingGradingTotal: number;
           sackUsed: number;
           sackReturned: number;
           advanceAdjusted: number;
@@ -299,6 +308,7 @@ function FarmersPage() {
           paymentsOut: 0,
           currentBalance: 0,
           sackCharge: 0,
+          sortingGradingTotal: 0,
           sackUsed: 0,
           sackReturned: 0,
           advanceAdjusted: 0,
@@ -328,9 +338,28 @@ function FarmersPage() {
         );
       }
 
+      // Sorting/Grading rows do not reliably carry farmer_id in legacy data.
+      // Use the same exact, trimmed, case-insensitive customer-name match as
+      // the Payments page for those receivables and their associated ledger rows.
+      const farmerIdByName = new Map(
+        farmers.map((farmer) => [farmer.name.trim().toLowerCase(), farmer.id]),
+      );
+
+      const sortingGradingByFarmer: Record<string, number> = {};
+      for (const r of sortingRows as any[]) {
+        const key = String(r.customer_name ?? "").trim().toLowerCase();
+        const farmerId = farmerIdByName.get(key);
+        if (!farmerId) continue;
+        sortingGradingByFarmer[farmerId] =
+          (sortingGradingByFarmer[farmerId] ?? 0) + Number(r.amount ?? 0);
+      }
+
       for (const r of paymentRows as any[]) {
-        if (!r.farmer_id) continue;
-        const s = ensureFarmer(r.farmer_id);
+        const farmerId =
+          r.farmer_id ??
+          farmerIdByName.get(String(r.party_name ?? "").trim().toLowerCase());
+        if (!farmerId) continue;
+        const s = ensureFarmer(farmerId);
         s.paymentsOut += Math.max(0, Number(r.amount ?? 0));
       }
 
@@ -376,6 +405,10 @@ function FarmersPage() {
           return sum + opening;
         }, 0);
 
+        s.sortingGradingTotal = Number(
+          sortingGradingByFarmer[farmer.id] ?? 0,
+        );
+
         const returnedSacks = Number(
           returnedSacksByFarmer[farmer.id] ?? 0,
         );
@@ -388,6 +421,7 @@ function FarmersPage() {
           originalPrevious +
           farmOpeningTotal +
           s.purchaseTotal +
+          s.sortingGradingTotal +
           s.sackCharge +
           s.warehouseCharge -
           s.paymentsOut;
