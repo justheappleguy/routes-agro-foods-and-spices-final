@@ -1062,43 +1062,44 @@ function PaymentsPage() {
     const out = scopedPayments.filter((p) => p.direction === "out");
     const dates = out.map((p) => p.payment_date).sort();
     const selectedFarms = farmsByFarmer.get(selectedFarmer.id) ?? [];
-   const historicalPrevious = paymentHistoricalOpeningBalance(
-  selectedFarmer,
-  selectedFarms,
-);
-    const purchases = scopedReceivables
-      .filter((r) => r.source !== "previous_balance")
-      .reduce((s, r) => s + Number(r.total ?? 0), 0);
-    const sackPaid = scopedReceivables
-      .filter((r) => r.source === "sack")
-      .reduce((s, r) => s + Math.max(0, Number(r.paid ?? 0)), 0);
-    const cashOut = out.reduce((s, p) => s + Math.max(0, Number(p.amount ?? 0)), 0);
-    const currentBalance = historicalPrevious + purchases - cashOut - sackPaid;
-    const advanceAdjusted = scopedReceivables
+    const historicalPrevious = paymentHistoricalOpeningBalance(selectedFarmer, selectedFarms);
+    const currentRows = scopedReceivables.filter((r) => r.source !== "previous_balance");
+    const previousRows = scopedReceivables.filter((r) => r.source === "previous_balance");
+
+    const purchases = currentRows.reduce((sum, r) => sum + Number(r.total ?? 0), 0);
+    // Receivable rows are the authoritative applied-payment balances. The
+    // ledger is a cash journal and can differ when advances/opening credits
+    // have been applied; adding ledger cash here caused the Farmer Summary
+    // to disagree with the KPI and module breakdown. It also counted sack
+    // payments twice when both sack_payments and the cash ledger were read.
+    const paid = scopedReceivables.reduce((sum, r) => sum + Number(r.paid ?? 0), 0);
+    const netPending = Number(overall.pending.toFixed(2));
+    const advanceAdjusted = currentRows
       .filter((r) => r.source === "collection")
-      .reduce((s, r) => s + Math.max(0, Number(r.advanceAdjusted ?? 0)), 0);
-    const previousRow = scopedReceivables.find((r) => r.source === "previous_balance");
+      .reduce((sum, r) => sum + Math.max(0, Number(r.advanceAdjusted ?? 0)), 0);
 
     return {
       name: selectedFarmer.name,
       purchases,
       previousBalance: historicalPrevious,
-      previousBalancePaid: Number(previousRow?.paid ?? 0),
-      previousBalancePending: Number(previousRow?.pending ?? historicalPrevious),
-      payable: Math.max(0, currentBalance),
-      paid: cashOut + sackPaid + advanceAdjusted,
-      pending: Math.max(0, currentBalance),
+      previousBalancePaid: previousRows.reduce((sum, r) => sum + Number(r.paid ?? 0), 0),
+      previousBalancePending: previousRows.reduce((sum, r) => sum + Number(r.pending ?? 0), 0),
+      payable: Math.max(0, netPending),
+      paid,
+      pending: Math.max(0, netPending),
       paymentsCount: out.length,
       lastPaymentDate: dates.length ? dates[dates.length - 1] : null,
-      weight: scopedReceivables.reduce((s, r) => s + (r.weight ?? 0), 0),
-      advanceAvailable: Math.max(0, -currentBalance),
+      weight: scopedReceivables.reduce((sum, r) => sum + (r.weight ?? 0), 0),
+      advanceAvailable: Math.max(0, -netPending),
       advanceAdjusted,
     };
-  }, [farmerFilter, selectedFarmer, scopedReceivables, scopedPayments, farmsByFarmer]);
+  }, [farmerFilter, selectedFarmer, scopedReceivables, scopedPayments, farmsByFarmer, overall]);
 
   const farmerPaymentDue = useMemo(() => {
     if (!selectedFarmer) return 0;
-
+    // Summary payments are cash payments against positive non-sack balances.
+    // Keep the existing allocation contract: opening-credit use is handled by
+    // the receivable-specific payment flow, not silently deducted here.
     return scopedReceivables
       .filter((r) => r.source !== "sack" && Number(r.pending ?? 0) > 0.005)
       .reduce((sum, r) => sum + Math.max(0, Number(r.pending ?? 0)), 0);
@@ -1292,6 +1293,8 @@ function PaymentsPage() {
           amount: number;
           total: number;
           paid: number;
+          advanceAdjusted: number;
+          autoAdvanceApplied: number;
         }> = [];
 
         for (const r of eligible) {
@@ -1307,6 +1310,8 @@ function PaymentsPage() {
             amount,
             total: Number(r.total ?? 0),
             paid: Number(r.paid ?? 0),
+            advanceAdjusted: Number(r.advanceAdjusted ?? 0),
+            autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0),
           });
 
           remaining = Math.max(0, remaining - amount);
@@ -1374,22 +1379,35 @@ function PaymentsPage() {
 
           if (sourceRow.error) throw sourceRow.error;
 
+          const total = Math.max(0, Number(allocation.total ?? 0));
           const currentPaid = Math.max(0, Number(sourceRow.data?.[paidField] ?? allocation.paid ?? 0));
+          // A legacy opening advance may already reduce the visible pending
+          // amount without being persisted on this purchase yet. Persist that
+          // amount together with the new cash payment so the row remains paid
+          // after the next refresh and is not charged again.
+          const autoAdvanceApplied = allocation.source === 'collection'
+            ? Math.max(0, Number(allocation.autoAdvanceApplied ?? 0))
+            : 0;
           const newPaid = Math.min(
-            Math.max(0, Number(allocation.total ?? 0)),
-            currentPaid + allocation.amount,
+            total,
+            currentPaid + autoAdvanceApplied + allocation.amount,
           );
-          const newPending = Number(
-            (Math.max(0, Number(allocation.total ?? 0) - newPaid)).toFixed(2),
-          );
+          const newPending = Number(Math.max(0, total - newPaid).toFixed(2));
           const paymentStatus = newPending <= 0.005 ? 'paid' : newPaid > 0 ? 'partial' : 'pending';
+          const updatePayload: Record<string, unknown> = {
+            [paidField]: newPaid,
+            pending_amount: newPending,
+            payment_status: paymentStatus,
+          };
+          if (allocation.source === 'collection' && Number(allocation.advanceAdjusted ?? 0) > 0) {
+            updatePayload.advance_adjusted_amount = Math.min(
+              total,
+              Math.max(0, Number(allocation.advanceAdjusted ?? 0)),
+            );
+          }
 
           const { error: updateError } = await (db.from(table) as any)
-            .update({
-              [paidField]: newPaid,
-              pending_amount: newPending,
-              payment_status: paymentStatus,
-            })
+            .update(updatePayload)
             .eq('id', allocation.id);
 
           if (updateError) throw updateError;
@@ -1592,28 +1610,49 @@ function PaymentsPage() {
       if (!bulkSelected.length) throw new Error("No receivables selected");
       if (!bulkDate) throw new Error("Select the payment date");
       if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer.");
+
       for (const r of bulkSelected) {
         const capped = Math.max(0, Number(r.pending ?? 0));
-        const newPaid = Math.min(Number(r.total ?? 0), Math.max(0, Number(r.paid ?? 0)) + capped);
+        const total = Math.max(0, Number(r.total ?? 0));
+        // r.paid includes any virtual opening advance already allocated to
+        // this row. Persisting this effective amount avoids re-opening the
+        // same balance on the next receivables refresh.
+        const newPaid = Math.min(total, Math.max(0, Number(r.paid ?? 0)) + capped);
+
         if (r.source === "previous_balance") {
           if (!r.farmer_id) throw new Error("Previous balance is not linked to a farmer");
 
-          const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
-            .select("previous_balance,previous_balance_paid")
-            .eq("id", r.farmer_id)
-            .single();
-          if (farmerError) throw farmerError;
+          if (r.farm_id) {
+            const { data: farmRow, error: farmError } = await (supabase.from("farms") as any)
+              .select("opening_balance,opening_balance_paid")
+              .eq("id", r.farm_id)
+              .single();
+            if (farmError) throw farmError;
 
-          const openingTotal = Math.max(0, Number(r.total ?? farmerRow?.previous_balance ?? 0));
-          const alreadyPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? r.paid ?? 0));
-          const remainingOpening = Math.max(0, openingTotal - alreadyPaid);
-          const amountApplied = Math.min(capped, remainingOpening);
-          const nextOpeningPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
+            const openingTotal = Math.max(0, Number(r.total ?? farmRow?.opening_balance ?? 0));
+            const alreadyPaid = Math.max(0, Number(farmRow?.opening_balance_paid ?? r.paid ?? 0));
+            const amountApplied = Math.min(capped, Math.max(0, openingTotal - alreadyPaid));
+            const nextPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
+            const { error: updateError } = await (supabase.from("farms") as any)
+              .update({ opening_balance_paid: nextPaid })
+              .eq("id", r.farm_id);
+            if (updateError) throw updateError;
+          } else {
+            const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
+              .select("previous_balance,previous_balance_paid")
+              .eq("id", r.farmer_id)
+              .single();
+            if (farmerError) throw farmerError;
 
-          const { error: updateFarmerError } = await (supabase.from("farmers") as any)
-            .update({ previous_balance_paid: nextOpeningPaid })
-            .eq("id", r.farmer_id);
-          if (updateFarmerError) throw updateFarmerError;
+            const openingTotal = Math.max(0, Number(r.total ?? farmerRow?.previous_balance ?? 0));
+            const alreadyPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? r.paid ?? 0));
+            const amountApplied = Math.min(capped, Math.max(0, openingTotal - alreadyPaid));
+            const nextPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
+            const { error: updateError } = await (supabase.from("farmers") as any)
+              .update({ previous_balance_paid: nextPaid })
+              .eq("id", r.farmer_id);
+            if (updateError) throw updateError;
+          }
         } else if (r.source === "sack") {
           const insSack = await db.from("sack_payments").insert({
             farmer_id: r.farmer_id,
@@ -1629,11 +1668,22 @@ function PaymentsPage() {
           const table = r.source === "godown"
             ? "warehouse_lots"
             : r.source === "warehouse"
-            ? "warehousing"
-            : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
+              ? "warehousing"
+              : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
           const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
+          const updatePayload: Record<string, unknown> = {
+            [paidField]: newPaid,
+            pending_amount: 0,
+            payment_status: "paid",
+          };
+          if (r.source === "collection" && Number(r.advanceAdjusted ?? 0) > 0) {
+            updatePayload.advance_adjusted_amount = Math.min(
+              total,
+              Math.max(0, Number(r.advanceAdjusted ?? 0)),
+            );
+          }
           const upd = await (db.from(table) as any)
-            .update({ [paidField]: newPaid, pending_amount: 0, payment_status: "paid" } as any)
+            .update(updatePayload as any)
             .eq("id", r.id);
           if (upd.error) throw upd.error;
         }
@@ -1641,7 +1691,8 @@ function PaymentsPage() {
         const kind = (r.source === "sorting" || r.source === "grading") ? "sorting" : "collection";
         const ins = await supabase.from("payments").insert({
           payment_date: bulkDate,
-          kind, direction: "out",
+          kind,
+          direction: "out",
           farmer_id: r.farmer_id,
           party_name: r.farmer_id ? null : r.party,
           amount: capped,
