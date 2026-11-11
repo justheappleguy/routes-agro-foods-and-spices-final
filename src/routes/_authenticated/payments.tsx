@@ -1285,6 +1285,18 @@ function PaymentsPage() {
             return String(a.id).localeCompare(String(b.id));
           });
 
+        // A payment cannot settle a collection dated after the payment date as
+        // though that collection had already been purchased. Apply cash to
+        // receivables existing on payDate first. Any excess is a farmer advance
+        // and may be adjusted against a later collection, but must be recorded
+        // separately in advance_adjusted_amount.
+        const priorReceivables = eligible.filter((r) =>
+          r.source === 'previous_balance' || String(r.date ?? '').slice(0, 10) <= payDate,
+        );
+        const futureCollections = eligible.filter((r) =>
+          r.source === 'collection' && String(r.date ?? '').slice(0, 10) > payDate,
+        );
+
         let remaining = enteredAmount;
         const allocations: Array<{
           source: Receivable['source'];
@@ -1295,27 +1307,37 @@ function PaymentsPage() {
           paid: number;
           advanceAdjusted: number;
           autoAdvanceApplied: number;
+          isAdvance: boolean;
         }> = [];
 
-        for (const r of eligible) {
-          if (remaining <= 0.005) break;
-          const pending = Math.max(0, Number(r.pending ?? 0));
-          const amount = Math.min(remaining, pending);
-          if (amount <= 0.005) continue;
+        const allocateTo = (rows: Receivable[], isAdvance: boolean) => {
+          for (const r of rows) {
+            if (remaining <= 0.005) break;
+            const pending = Math.max(0, Number(r.pending ?? 0));
+            const amount = Math.min(remaining, pending);
+            if (amount <= 0.005) continue;
 
-          allocations.push({
-            source: r.source,
-            id: r.id,
-            farm_id: r.farm_id ?? null,
-            amount,
-            total: Number(r.total ?? 0),
-            paid: Number(r.paid ?? 0),
-            advanceAdjusted: Number(r.advanceAdjusted ?? 0),
-            autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0),
-          });
+            allocations.push({
+              source: r.source,
+              id: r.id,
+              farm_id: r.farm_id ?? null,
+              amount,
+              total: Number(r.total ?? 0),
+              paid: Number(r.paid ?? 0),
+              advanceAdjusted: Number(r.advanceAdjusted ?? 0),
+              autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0),
+              isAdvance,
+            });
 
-          remaining = Math.max(0, remaining - amount);
-        }
+            remaining = Math.max(0, Number((remaining - amount).toFixed(2)));
+          }
+        };
+
+        allocateTo(priorReceivables, false);
+        // Only collection purchases consume a farmer advance automatically.
+        // If there is no later collection yet, the unallocated remainder stays
+        // visible in the payment marker as an unapplied advance.
+        allocateTo(futureCollections, true);
 
         for (const allocation of allocations) {
           if (allocation.source === 'previous_balance') {
@@ -1373,7 +1395,11 @@ function PaymentsPage() {
               : 'amount_paid';
 
           const sourceRow = await (db.from(table) as any)
-            .select(`id,${paidField}`)
+            .select(
+              allocation.source === 'collection'
+                ? `id,${paidField},advance_adjusted_amount`
+                : `id,${paidField}`,
+            )
             .eq('id', allocation.id)
             .single();
 
@@ -1399,11 +1425,22 @@ function PaymentsPage() {
             pending_amount: newPending,
             payment_status: paymentStatus,
           };
-          if (allocation.source === 'collection' && Number(allocation.advanceAdjusted ?? 0) > 0) {
-            updatePayload.advance_adjusted_amount = Math.min(
-              total,
-              Math.max(0, Number(allocation.advanceAdjusted ?? 0)),
+          if (allocation.source === 'collection') {
+            const persistedAdvance = Math.max(
+              0,
+              Number(sourceRow.data?.advance_adjusted_amount ?? 0),
             );
+            const virtualAdvance = Math.max(0, Number(allocation.autoAdvanceApplied ?? 0));
+            const newlyAppliedAdvance = allocation.isAdvance
+              ? Math.max(0, Number(allocation.amount ?? 0))
+              : 0;
+            const nextAdvanceAdjusted = Math.min(
+              total,
+              persistedAdvance + virtualAdvance + newlyAppliedAdvance,
+            );
+            if (nextAdvanceAdjusted > 0.005) {
+              updatePayload.advance_adjusted_amount = nextAdvanceAdjusted;
+            }
           }
 
           const { error: updateError } = await (db.from(table) as any)
@@ -1416,6 +1453,7 @@ function PaymentsPage() {
         const advanceAmount = Math.round(Math.max(0, remaining) * 100) / 100;
         const allocationMarker = `ROUTES_FARMER_SUMMARY_PAYMENT_V1:${JSON.stringify({
           farmer_id: selectedFarmer.id,
+          paymentDate: payDate,
           allocations,
           advanceAmount,
         })}`;
@@ -1510,9 +1548,20 @@ function PaymentsPage() {
         const updatePayload:any={
           [paidField]:allocation.newPaid,pending_amount:allocation.newPending,payment_status:allocation.status,
         };
-        if (payTarget.source==='collection' && advanceUsed>0) {
-          const existingPersisted=Math.max(0,Number(payTarget.advanceAdjusted ?? 0)-Number(payTarget.autoAdvanceApplied ?? 0));
-          updatePayload.advance_adjusted_amount=Math.min(Number(payTarget.total ?? 0),existingPersisted+advanceUsed);
+        if (payTarget.source==='collection') {
+          // advanceAdjusted is the persisted column value; autoAdvanceApplied
+          // is virtual until this update, so do not subtract it from the stored amount.
+          const existingPersisted=Math.max(0,Number(payTarget.advanceAdjusted ?? 0));
+          const cashRecordedBeforeCollection = String(payTarget.date ?? '').slice(0, 10) > payDate
+            ? Math.max(0, cashApplied)
+            : 0;
+          const nextAdvanceAdjusted = Math.min(
+            Number(payTarget.total ?? 0),
+            existingPersisted + advanceUsed + cashRecordedBeforeCollection,
+          );
+          if (nextAdvanceAdjusted > 0.005) {
+            updatePayload.advance_adjusted_amount = nextAdvanceAdjusted;
+          }
         }
         const upd=await (db.from(table) as any).update(updatePayload).eq('id',payTarget.id);
         if (upd.error) throw upd.error;
@@ -1524,6 +1573,9 @@ function PaymentsPage() {
         const paymentNotes=payNotes||`Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0,8)}`;
         const extra=[
           advanceUsed>0?`₹${advanceUsed.toFixed(2)} adjusted from previous balance / advance`:null,
+          payTarget.source==='collection' && String(payTarget.date ?? '').slice(0, 10) > payDate && cashApplied>0
+            ? `₹${cashApplied.toFixed(2)} recorded as advance against a later collection`
+            : null,
           overpayment>0?`₹${overpayment.toFixed(2)} added to farmer Current Balance as advance`:null,
         ].filter(Boolean).join(' · ');
         const ins=await supabase.from('payments').insert({
@@ -1676,11 +1728,18 @@ function PaymentsPage() {
             pending_amount: 0,
             payment_status: "paid",
           };
-          if (r.source === "collection" && Number(r.advanceAdjusted ?? 0) > 0) {
-            updatePayload.advance_adjusted_amount = Math.min(
+          if (r.source === "collection") {
+            const cashRecordedBeforeCollection =
+              String(r.date ?? "").slice(0, 10) > bulkDate ? capped : 0;
+            const nextAdvanceAdjusted = Math.min(
               total,
-              Math.max(0, Number(r.advanceAdjusted ?? 0)),
+              Math.max(0, Number(r.advanceAdjusted ?? 0)) +
+                Math.max(0, Number(r.autoAdvanceApplied ?? 0)) +
+                cashRecordedBeforeCollection,
             );
+            if (nextAdvanceAdjusted > 0.005) {
+              updatePayload.advance_adjusted_amount = nextAdvanceAdjusted;
+            }
           }
           const upd = await (db.from(table) as any)
             .update(updatePayload as any)

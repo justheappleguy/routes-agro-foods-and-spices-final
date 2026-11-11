@@ -69,6 +69,7 @@ type Row = {
   collection_status: string | null;
   payment_status: string | null;
   amount_paid: number | null;
+  advance_adjusted_amount?: number | null;
   pending_amount: number | null;
   updated_at: string | null;
   collection_charge: number | null;
@@ -252,7 +253,7 @@ function HistoryPage() {
     queryKey: ["purchases", "history", { from, to, dispatchFilter, transportFilter }],
     queryFn: async () => {
       const BASE =
-        "id, farmer_id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
+        "id, farmer_id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, advance_adjusted_amount, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
       const WITH_DATES = `${BASE}, first_dispatch_date, last_dispatch_date`;
 
       const build = (columns: string, includeCount = false) => {
@@ -1062,7 +1063,7 @@ const csv = [
                   `Drying date: ${r.drying_date ? compactDate(r.drying_date) : "—"}`,
                   `Polishing date: ${r.polishing_date ? compactDate(r.polishing_date) : "—"}`,
                   `Collection status: ${compactStatusDetails[collectionDisplayStatus]?.title ?? collectionDisplayStatus}`,
-                  `Payment: ${paymentStatusLabel(r.payment_status)} · Paid ${inr(Number(r.amount_paid ?? 0))} · Due ${inr(Number(r.pending_amount ?? 0))}`,
+                  `Payment: ${paymentStatusLabel(r.payment_status)} · Paid ${inr(Number(r.amount_paid ?? 0))}${Number(r.advance_adjusted_amount ?? 0) > 0 ? ` (includes ${inr(Number(r.advance_adjusted_amount ?? 0))} advance adjusted)` : ""} · Due ${inr(Number(r.pending_amount ?? 0))}`,
                   `Dispatch status: ${DISPATCH_STATUS_LABELS[dispatchState] ?? dispatchState ?? "—"}`,
                   `Dispatch type: ${fullDispatchType}`,
                   `Dispatch dates: ${dispatchDatesLabel(r)}`,
@@ -1136,7 +1137,7 @@ const csv = [
                       />
                     </td>
                     <td
-                      title={`Outstanding balance: ${inr(Number(r.pending_amount ?? 0))}\nPayment status: ${paymentStatusLabel(r.payment_status)}\nPaid: ${inr(Number(r.amount_paid ?? 0))}`}
+                      title={`Outstanding balance: ${inr(Number(r.pending_amount ?? 0))}\nPayment status: ${paymentStatusLabel(r.payment_status)}\nPaid total: ${inr(Number(r.amount_paid ?? 0))}${Number(r.advance_adjusted_amount ?? 0) > 0 ? `\nIncludes advance adjusted: ${inr(Number(r.advance_adjusted_amount ?? 0))}` : ""}`}
                       className="w-[118px] min-w-[118px] max-w-[118px] bg-card px-2 py-2 text-center tabular-nums group-hover:bg-muted/40 group-data-[selected=true]:bg-brand/5"
                     >
                       <div className="text-[12px] font-bold whitespace-nowrap">
@@ -1151,6 +1152,11 @@ const csv = [
                           className="text-[9px] leading-tight text-muted-foreground whitespace-nowrap"
                         >
                           Paid {inr(Number(r.amount_paid ?? 0))}
+                          {Number(r.advance_adjusted_amount ?? 0) > 0 && (
+                            <div className="text-[9px] leading-tight text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                              Includes {inr(Number(r.advance_adjusted_amount ?? 0))} advance
+                            </div>
+                          )}
                         </div>
                       )}
                     </td>

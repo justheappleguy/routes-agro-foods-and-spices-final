@@ -370,10 +370,19 @@ function PurchaseEntryPage() {
 
         const [priorPurchases, priorPayments] = await Promise.all([
           fetchAllChunked<any>((from, to) =>
-            supabase.from("purchases").select("gross_amount").eq("farmer_id", farmer.id).range(from, to),
+            supabase.from("purchases")
+              .select("gross_amount")
+              .eq("farmer_id", farmer.id)
+              .lte("purchase_date", form.purchase_date)
+              .range(from, to),
           ),
           fetchAllChunked<any>((from, to) =>
-            supabase.from("payments").select("amount,direction").eq("farmer_id", farmer.id).eq("direction", "out").range(from, to),
+            supabase.from("payments")
+              .select("amount,direction,payment_date")
+              .eq("farmer_id", farmer.id)
+              .eq("direction", "out")
+              .lte("payment_date", form.purchase_date)
+              .range(from, to),
           ),
         ]);
 
