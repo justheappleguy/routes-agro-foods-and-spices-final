@@ -186,6 +186,7 @@ function PaymentsPage() {
   const [bulkRef, setBulkRef] = useState("");
   const [bulkNotes, setBulkNotes] = useState("");
   const [bulkDate, setBulkDate] = useState<string>(() => todayIso());
+  const [bulkAmount, setBulkAmount] = useState("");
   const [ledgerDraftRestored, setLedgerDraftRestored] = useState(false);
   const [payDraftRestored, setPayDraftRestored] = useState(false);
   const [bulkDraftRestored, setBulkDraftRestored] = useState(false);
@@ -260,8 +261,9 @@ function PaymentsPage() {
       bulkRef,
       bulkNotes,
       bulkDate,
+      bulkAmount,
     });
-  }, [bulkOpen, selected, bulkMethod, bulkRef, bulkNotes, bulkDate]);
+  }, [bulkOpen, selected, bulkMethod, bulkRef, bulkNotes, bulkDate, bulkAmount]);
 
   const rowKey = (r: Receivable) => `${r.source}-${r.id}`;
   const toggleRow = (r: Receivable) => setSelected((s) => {
@@ -400,8 +402,8 @@ function PaymentsPage() {
         farm_id: r.farm_id ?? null,
         farmer_id: r.farmer_id ?? null,
         total: Number(r.gross_amount ?? 0),
-        paid: Number(r.amount_paid ?? 0),
-        pending: Number(r.pending_amount ?? Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0))),
+        paid: Math.min(Number(r.gross_amount ?? 0), Math.max(0, Number(r.amount_paid ?? 0))),
+        pending: Number(Math.max(0, Number(r.gross_amount ?? 0) - Number(r.amount_paid ?? 0)).toFixed(2)),
         status: (r.payment_status ?? "pending") as PaymentStatus,
         // Collections use the real receipt number; imported/older rows may have
         // the order number populated instead, so use it as the reliable fallback.
@@ -583,15 +585,15 @@ function PaymentsPage() {
         party: r.customer_name,
         farmer_id: null,
         total: Number(r.amount ?? 0),
-        paid: Number(r.amount_paid ?? 0),
-        pending: Number(r.pending_amount ?? Math.max(0, Number(r.amount ?? 0) - Number(r.amount_paid ?? 0))),
+        paid: Math.min(Number(r.amount ?? 0), Math.max(0, Number(r.amount_paid ?? 0))),
+        pending: Number(Math.max(0, Number(r.amount ?? 0) - Number(r.amount_paid ?? 0)).toFixed(2)),
         status: (r.payment_status ?? "pending") as PaymentStatus,
         reference: r.receipt_no ?? null,
         weight: 0,
       }));
       const warehouses: Receivable[] = warehouseRows.map((r: any) => {
         const total = Number(r.total_amount ?? r.warehouse_charge ?? 0);
-        const paid = Number(r.amount_received ?? 0);
+        const paid = Math.min(total, Math.max(0, Number(r.amount_received ?? 0)));
         return {
           source: "warehouse" as const,
           id: r.id,
@@ -600,7 +602,7 @@ function PaymentsPage() {
           farmer_id: null,
           total,
           paid,
-          pending: Number(r.pending_amount ?? Math.max(0, total - paid)),
+          pending: Number(Math.max(0, total - paid).toFixed(2)),
           status: (r.payment_status ?? "pending") as PaymentStatus,
           reference: r.reference_no ?? null,
           weight: 0,
@@ -828,6 +830,7 @@ function PaymentsPage() {
       bulkRef: string;
       bulkNotes: string;
       bulkDate: string;
+      bulkAmount?: string;
     }>(PAYMENTS_BULK_DRAFT_KEY);
 
     if (bulkDraft && !bulkOpen) {
@@ -840,6 +843,10 @@ function PaymentsPage() {
       setBulkRef(bulkDraft.bulkRef ?? "");
       setBulkNotes(bulkDraft.bulkNotes ?? "");
       setBulkDate(bulkDraft.bulkDate || todayIso());
+      const restoredBulkTotal = receivables
+        .filter((r) => restoredSelected.has(rowKey(r)) && r.pending > 0)
+        .reduce((sum, r) => sum + Math.max(0, Number(r.pending ?? 0)), 0);
+      setBulkAmount(bulkDraft.bulkAmount ?? "");
       setBulkOpen(true);
       setBulkDraftRestored(true);
     }
@@ -1274,8 +1281,19 @@ function PaymentsPage() {
       if (farmerPaymentMode) {
         if (!selectedFarmer) throw new Error('Select a farmer first');
 
+        const paymentCutoff = String(payDate).slice(0, 10);
         const eligible = [...scopedReceivables]
-          .filter((r) => r.source !== 'sack' && Number(r.pending ?? 0) > 0.005)
+          .filter((r) =>
+            r.source !== 'sack' &&
+            Number(r.total ?? 0) - Number(r.paid ?? 0) > 0.005 &&
+            (!r.date || String(r.date).slice(0, 10) <= paymentCutoff)
+          )
+          .map((r) => {
+            const total = Math.max(0, Number(r.total ?? 0));
+            const paid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
+            return { ...r, paid, pending: Number(Math.max(0, total - paid).toFixed(2)) };
+          })
+          .filter((r) => r.pending > 0.005)
           .sort((a, b) => {
             const aOpening = a.source === 'previous_balance' ? 0 : 1;
             const bOpening = b.source === 'previous_balance' ? 0 : 1;
@@ -1284,18 +1302,6 @@ function PaymentsPage() {
             if (dateCompare !== 0) return dateCompare;
             return String(a.id).localeCompare(String(b.id));
           });
-
-        // A payment cannot settle a collection dated after the payment date as
-        // though that collection had already been purchased. Apply cash to
-        // receivables existing on payDate first. Any excess is a farmer advance
-        // and may be adjusted against a later collection, but must be recorded
-        // separately in advance_adjusted_amount.
-        const priorReceivables = eligible.filter((r) =>
-          r.source === 'previous_balance' || String(r.date ?? '').slice(0, 10) <= payDate,
-        );
-        const futureCollections = eligible.filter((r) =>
-          r.source === 'collection' && String(r.date ?? '').slice(0, 10) > payDate,
-        );
 
         let remaining = enteredAmount;
         const allocations: Array<{
@@ -1307,37 +1313,27 @@ function PaymentsPage() {
           paid: number;
           advanceAdjusted: number;
           autoAdvanceApplied: number;
-          isAdvance: boolean;
         }> = [];
 
-        const allocateTo = (rows: Receivable[], isAdvance: boolean) => {
-          for (const r of rows) {
-            if (remaining <= 0.005) break;
-            const pending = Math.max(0, Number(r.pending ?? 0));
-            const amount = Math.min(remaining, pending);
-            if (amount <= 0.005) continue;
+        for (const r of eligible) {
+          if (remaining <= 0.005) break;
+          const pending = Math.max(0, Number(r.pending ?? 0));
+          const amount = Math.min(remaining, pending);
+          if (amount <= 0.005) continue;
 
-            allocations.push({
-              source: r.source,
-              id: r.id,
-              farm_id: r.farm_id ?? null,
-              amount,
-              total: Number(r.total ?? 0),
-              paid: Number(r.paid ?? 0),
-              advanceAdjusted: Number(r.advanceAdjusted ?? 0),
-              autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0),
-              isAdvance,
-            });
+          allocations.push({
+            source: r.source,
+            id: r.id,
+            farm_id: r.farm_id ?? null,
+            amount,
+            total: Number(r.total ?? 0),
+            paid: Number(r.paid ?? 0),
+            advanceAdjusted: Number(r.advanceAdjusted ?? 0),
+            autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0),
+          });
 
-            remaining = Math.max(0, Number((remaining - amount).toFixed(2)));
-          }
-        };
-
-        allocateTo(priorReceivables, false);
-        // Only collection purchases consume a farmer advance automatically.
-        // If there is no later collection yet, the unallocated remainder stays
-        // visible in the payment marker as an unapplied advance.
-        allocateTo(futureCollections, true);
+          remaining = Math.max(0, remaining - amount);
+        }
 
         for (const allocation of allocations) {
           if (allocation.source === 'previous_balance') {
@@ -1395,11 +1391,7 @@ function PaymentsPage() {
               : 'amount_paid';
 
           const sourceRow = await (db.from(table) as any)
-            .select(
-              allocation.source === 'collection'
-                ? `id,${paidField},advance_adjusted_amount`
-                : `id,${paidField}`,
-            )
+            .select(`id,${paidField}`)
             .eq('id', allocation.id)
             .single();
 
@@ -1425,22 +1417,11 @@ function PaymentsPage() {
             pending_amount: newPending,
             payment_status: paymentStatus,
           };
-          if (allocation.source === 'collection') {
-            const persistedAdvance = Math.max(
-              0,
-              Number(sourceRow.data?.advance_adjusted_amount ?? 0),
-            );
-            const virtualAdvance = Math.max(0, Number(allocation.autoAdvanceApplied ?? 0));
-            const newlyAppliedAdvance = allocation.isAdvance
-              ? Math.max(0, Number(allocation.amount ?? 0))
-              : 0;
-            const nextAdvanceAdjusted = Math.min(
+          if (allocation.source === 'collection' && Number(allocation.advanceAdjusted ?? 0) > 0) {
+            updatePayload.advance_adjusted_amount = Math.min(
               total,
-              persistedAdvance + virtualAdvance + newlyAppliedAdvance,
+              Math.max(0, Number(allocation.advanceAdjusted ?? 0)),
             );
-            if (nextAdvanceAdjusted > 0.005) {
-              updatePayload.advance_adjusted_amount = nextAdvanceAdjusted;
-            }
           }
 
           const { error: updateError } = await (db.from(table) as any)
@@ -1453,7 +1434,6 @@ function PaymentsPage() {
         const advanceAmount = Math.round(Math.max(0, remaining) * 100) / 100;
         const allocationMarker = `ROUTES_FARMER_SUMMARY_PAYMENT_V1:${JSON.stringify({
           farmer_id: selectedFarmer.id,
-          paymentDate: payDate,
           allocations,
           advanceAmount,
         })}`;
@@ -1548,20 +1528,9 @@ function PaymentsPage() {
         const updatePayload:any={
           [paidField]:allocation.newPaid,pending_amount:allocation.newPending,payment_status:allocation.status,
         };
-        if (payTarget.source==='collection') {
-          // advanceAdjusted is the persisted column value; autoAdvanceApplied
-          // is virtual until this update, so do not subtract it from the stored amount.
-          const existingPersisted=Math.max(0,Number(payTarget.advanceAdjusted ?? 0));
-          const cashRecordedBeforeCollection = String(payTarget.date ?? '').slice(0, 10) > payDate
-            ? Math.max(0, cashApplied)
-            : 0;
-          const nextAdvanceAdjusted = Math.min(
-            Number(payTarget.total ?? 0),
-            existingPersisted + advanceUsed + cashRecordedBeforeCollection,
-          );
-          if (nextAdvanceAdjusted > 0.005) {
-            updatePayload.advance_adjusted_amount = nextAdvanceAdjusted;
-          }
+        if (payTarget.source==='collection' && advanceUsed>0) {
+          const existingPersisted=Math.max(0,Number(payTarget.advanceAdjusted ?? 0)-Number(payTarget.autoAdvanceApplied ?? 0));
+          updatePayload.advance_adjusted_amount=Math.min(Number(payTarget.total ?? 0),existingPersisted+advanceUsed);
         }
         const upd=await (db.from(table) as any).update(updatePayload).eq('id',payTarget.id);
         if (upd.error) throw upd.error;
@@ -1573,9 +1542,6 @@ function PaymentsPage() {
         const paymentNotes=payNotes||`Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0,8)}`;
         const extra=[
           advanceUsed>0?`₹${advanceUsed.toFixed(2)} adjusted from previous balance / advance`:null,
-          payTarget.source==='collection' && String(payTarget.date ?? '').slice(0, 10) > payDate && cashApplied>0
-            ? `₹${cashApplied.toFixed(2)} recorded as advance against a later collection`
-            : null,
           overpayment>0?`₹${overpayment.toFixed(2)} added to farmer Current Balance as advance`:null,
         ].filter(Boolean).join(' · ');
         const ins=await supabase.from('payments').insert({
@@ -1632,6 +1598,7 @@ function PaymentsPage() {
       bulkRef: string;
       bulkNotes: string;
       bulkDate: string;
+      bulkAmount?: string;
     }>(PAYMENTS_BULK_DRAFT_KEY);
 
     if (draft?.selected?.length) {
@@ -1643,6 +1610,7 @@ function PaymentsPage() {
         setBulkRef(draft.bulkRef ?? "");
         setBulkNotes(draft.bulkNotes ?? "");
         setBulkDate(draft.bulkDate || todayIso());
+        setBulkAmount(draft.bulkAmount ?? "");
         setBulkDraftRestored(true);
         setBulkOpen(true);
         return;
@@ -1653,6 +1621,7 @@ function PaymentsPage() {
     setBulkRef("");
     setBulkNotes("");
     setBulkDate(todayIso());
+    setBulkAmount("");
     setBulkDraftRestored(false);
     setBulkOpen(true);
   };
@@ -1663,13 +1632,47 @@ function PaymentsPage() {
       if (!bulkDate) throw new Error("Select the payment date");
       if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer.");
 
-      for (const r of bulkSelected) {
-        const capped = Math.max(0, Number(r.pending ?? 0));
+      const enteredAmount = Number(bulkAmount || 0);
+      if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) {
+        throw new Error("Enter the actual amount received");
+      }
+
+      const totalSelectedDue = Number(bulkSelected.reduce((sum, r) => {
         const total = Math.max(0, Number(r.total ?? 0));
-        // r.paid includes any virtual opening advance already allocated to
-        // this row. Persisting this effective amount avoids re-opening the
-        // same balance on the next receivables refresh.
-        const newPaid = Math.min(total, Math.max(0, Number(r.paid ?? 0)) + capped);
+        const paid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
+        return sum + Math.max(0, total - paid);
+      }, 0).toFixed(2));
+
+      if (enteredAmount - totalSelectedDue > 0.005) {
+        throw new Error(`Payment amount cannot exceed the selected outstanding balance of ${inr(totalSelectedDue)}. Record any extra amount separately as farmer advance.`);
+      }
+
+      const bulkAllocationOrder = [...bulkSelected].sort((a, b) =>
+        String(a.date ?? "").localeCompare(String(b.date ?? "")) ||
+        String(a.id).localeCompare(String(b.id)),
+      );
+      const futureRows = bulkAllocationOrder.filter((r) => r.date && String(r.date).slice(0, 10) > bulkDate);
+      if (futureRows.length) {
+        throw new Error(`Payment date cannot be earlier than the selected transaction date (${futureRows[0].date}). Remove future-dated entries or change the payment date.`);
+      }
+
+      let remaining = Math.round(enteredAmount * 100) / 100;
+      let recordedCount = 0;
+
+      for (const r of bulkAllocationOrder) {
+        if (remaining <= 0.005) break;
+
+        const total = Math.max(0, Number(r.total ?? 0));
+        const alreadyPaid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
+        const pending = Number(Math.max(0, total - alreadyPaid).toFixed(2));
+        const cashApplied = Number(Math.min(remaining, pending).toFixed(2));
+        if (cashApplied <= 0.005) continue;
+
+        const newPaid = Number(Math.min(total, alreadyPaid + cashApplied).toFixed(2));
+        const newPending = Number(Math.max(0, total - newPaid).toFixed(2));
+        const nextStatus: PaymentStatus = newPending <= 0.005
+          ? "paid"
+          : newPaid > 0.005 ? "partial" : "pending";
 
         if (r.source === "previous_balance") {
           if (!r.farmer_id) throw new Error("Previous balance is not linked to a farmer");
@@ -1682,9 +1685,8 @@ function PaymentsPage() {
             if (farmError) throw farmError;
 
             const openingTotal = Math.max(0, Number(r.total ?? farmRow?.opening_balance ?? 0));
-            const alreadyPaid = Math.max(0, Number(farmRow?.opening_balance_paid ?? r.paid ?? 0));
-            const amountApplied = Math.min(capped, Math.max(0, openingTotal - alreadyPaid));
-            const nextPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
+            const alreadyPaidOpening = Math.max(0, Number(farmRow?.opening_balance_paid ?? r.paid ?? 0));
+            const nextPaid = Math.min(openingTotal, Number((alreadyPaidOpening + cashApplied).toFixed(2)));
             const { error: updateError } = await (supabase.from("farms") as any)
               .update({ opening_balance_paid: nextPaid })
               .eq("id", r.farm_id);
@@ -1697,9 +1699,8 @@ function PaymentsPage() {
             if (farmerError) throw farmerError;
 
             const openingTotal = Math.max(0, Number(r.total ?? farmerRow?.previous_balance ?? 0));
-            const alreadyPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? r.paid ?? 0));
-            const amountApplied = Math.min(capped, Math.max(0, openingTotal - alreadyPaid));
-            const nextPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
+            const alreadyPaidOpening = Math.max(0, Number(farmerRow?.previous_balance_paid ?? r.paid ?? 0));
+            const nextPaid = Math.min(openingTotal, Number((alreadyPaidOpening + cashApplied).toFixed(2)));
             const { error: updateError } = await (supabase.from("farmers") as any)
               .update({ previous_balance_paid: nextPaid })
               .eq("id", r.farmer_id);
@@ -1709,9 +1710,9 @@ function PaymentsPage() {
           const insSack = await db.from("sack_payments").insert({
             farmer_id: r.farmer_id,
             payment_date: bulkDate,
-            sacks_paid: Math.round(capped / SACK_RATE),
+            sacks_paid: Math.round(cashApplied / SACK_RATE),
             rate_per_sack: SACK_RATE,
-            amount: capped,
+            amount: cashApplied,
             method: bulkMethod || null,
             notes: bulkNotes || "Sack charges payment",
           } as any);
@@ -1725,21 +1726,14 @@ function PaymentsPage() {
           const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
           const updatePayload: Record<string, unknown> = {
             [paidField]: newPaid,
-            pending_amount: 0,
-            payment_status: "paid",
+            pending_amount: newPending,
+            payment_status: nextStatus,
           };
-          if (r.source === "collection") {
-            const cashRecordedBeforeCollection =
-              String(r.date ?? "").slice(0, 10) > bulkDate ? capped : 0;
-            const nextAdvanceAdjusted = Math.min(
+          if (r.source === "collection" && Number(r.advanceAdjusted ?? 0) > 0) {
+            updatePayload.advance_adjusted_amount = Math.min(
               total,
-              Math.max(0, Number(r.advanceAdjusted ?? 0)) +
-                Math.max(0, Number(r.autoAdvanceApplied ?? 0)) +
-                cashRecordedBeforeCollection,
+              Math.max(0, Number(r.advanceAdjusted ?? 0)),
             );
-            if (nextAdvanceAdjusted > 0.005) {
-              updatePayload.advance_adjusted_amount = nextAdvanceAdjusted;
-            }
           }
           const upd = await (db.from(table) as any)
             .update(updatePayload as any)
@@ -1754,18 +1748,27 @@ function PaymentsPage() {
           direction: "out",
           farmer_id: r.farmer_id,
           party_name: r.farmer_id ? null : r.party,
-          amount: capped,
+          amount: cashApplied,
           method: bulkMethod || null,
           reference_no: bulkRef || r.reference || null,
           notes: bulkNotes || `Bulk payment against ${SOURCE_LABEL[r.source] ?? r.source} #${r.reference ?? r.id.slice(0, 8)}`,
           created_by: user?.id ?? null,
         });
         if (ins.error) throw ins.error;
+
+        remaining = Number(Math.max(0, remaining - cashApplied).toFixed(2));
+        recordedCount += 1;
       }
+
+      if (remaining > 0.005) {
+        throw new Error(`Only ${inr(enteredAmount - remaining)} could be allocated. The remaining ${inr(remaining)} was not recorded. Refresh and try again.`);
+      }
+      return { recordedCount, enteredAmount };
     },
-    onSuccess: () => {
-      play("payment", `Recorded ${bulkSelected.length} payment${bulkSelected.length > 1 ? "s" : ""}`);
-      toast.success(`Recorded ${bulkSelected.length} payment${bulkSelected.length > 1 ? "s" : ""}`);
+    onSuccess: (result) => {
+      const count = result?.recordedCount ?? bulkSelected.length;
+      play("payment", `Recorded ${count} payment${count === 1 ? "" : "s"}`);
+      toast.success(`Recorded ${inr(result?.enteredAmount ?? Number(bulkAmount))} across ${count} receivable${count === 1 ? "" : "s"}. Any unpaid balance remains pending.`);
       qc.invalidateQueries({ queryKey: ["receivables"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["purchases"] });
@@ -1775,9 +1778,10 @@ function PaymentsPage() {
       setBulkOpen(false);
       setSelected(new Set());
       setBulkDraftRestored(false);
+      setBulkAmount("");
       clearLocalDraft(PAYMENTS_BULK_DRAFT_KEY);
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any) => toast.error(e?.message ?? "Could not record bulk payment"),
   });
 
   const saveLedger = useMutation({
@@ -2904,8 +2908,8 @@ const csv = [
               <p className="text-xs text-muted-foreground">Draft restored automatically.</p>
             )}
             <DialogDescription>
-              Mark {bulkSelected.length} receivable{bulkSelected.length === 1 ? "" : "s"} as fully paid ·
-              Total {inr(bulkTotalPending)}
+              Enter the cash actually received. The system allocates it across the selected receivables in order; any unpaid amount stays pending.
+              Selected outstanding: {inr(bulkTotalPending)}
             </DialogDescription>
           </DialogHeader>
           {bulkSelected.length > 0 && (
@@ -2919,6 +2923,22 @@ const csv = [
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <F label="Actual Amount Received (₹)">
+                <Input
+                  type="number"
+                  min="0.01"
+                  max={bulkTotalPending}
+                  step="0.01"
+                  value={bulkAmount}
+                  onChange={(e) => setBulkAmount(e.target.value)}
+                  placeholder="Enter amount actually received"
+                />
+              </F>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Remaining after this payment: {inr(Math.max(0, bulkTotalPending - Math.max(0, Number(bulkAmount || 0))))}
+              </p>
+            </div>
             <F label="Payment Date"><Input type="date" value={bulkDate} onChange={(e) => setBulkDate(e.target.value)} /></F>
             <F label="Method">
               <Select value={bulkMethod} onValueChange={setBulkMethod}>
@@ -2949,6 +2969,7 @@ const csv = [
                   setBulkRef("");
                   setBulkNotes("");
                   setBulkDate(todayIso());
+                  setBulkAmount("");
                 }}
               >
                 Discard Draft
@@ -2957,11 +2978,12 @@ const csv = [
             <Button variant="ghost" onClick={() => {
               setBulkOpen(false);
               setBulkDraftRestored(false);
+              setBulkAmount("");
               clearLocalDraft(PAYMENTS_BULK_DRAFT_KEY);
             }}>Cancel</Button>
             <Button onClick={() => recordBulkPayment.mutate()} disabled={recordBulkPayment.isPending}>
               <Save className="size-4 mr-1.5" />
-              {recordBulkPayment.isPending ? "Saving…" : `Mark ${bulkSelected.length} as Paid`}
+              {recordBulkPayment.isPending ? "Saving…" : `Record ${inr(Math.max(0, Number(bulkAmount || 0)))} Payment`}
             </Button>
           </DialogFooter>
         </DialogContent>
