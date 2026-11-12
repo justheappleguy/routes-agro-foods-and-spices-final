@@ -1529,140 +1529,29 @@ function PaymentsPage() {
     mutationFn: async () => {
       if (!bulkSelected.length) throw new Error("No receivables selected");
       if (!bulkDate) throw new Error("Select the payment date");
-      if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer.");
-
+      if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time.");
       const enteredAmount = Number(bulkAmount || 0);
-      if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) {
-        throw new Error("Enter the actual amount received");
-      }
-
-      const totalSelectedDue = Number(bulkSelected.reduce((sum, r) => {
+      if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) throw new Error("Enter the actual amount received");
+      const totalDue = Number(bulkSelected.reduce((sum, r) => sum + Math.max(0, Number(r.total ?? 0) - Math.min(Number(r.total ?? 0), Math.max(0, Number(r.paid ?? 0)))), 0).toFixed(2));
+      if (enteredAmount - totalDue > 0.005) throw new Error("Payment amount cannot exceed the selected outstanding balance. Record any extra amount separately as farmer advance.");
+      const ordered = [...bulkSelected].sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? "")) || String(a.id).localeCompare(String(b.id)));
+      const future = ordered.find(r => r.date && String(r.date).slice(0, 10) > bulkDate);
+      if (future) throw new Error("Payment date cannot be earlier than the selected transaction date (" + future.date + ").");
+      let remaining = Math.round(enteredAmount * 100) / 100;
+      const allocations: any[] = [];
+      for (const r of ordered) {
+        if (remaining <= 0.005) break;
         const total = Math.max(0, Number(r.total ?? 0));
         const paid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
-        return sum + Math.max(0, total - paid);
-      }, 0).toFixed(2));
-
-      if (enteredAmount - totalSelectedDue > 0.005) {
-        throw new Error(`Payment amount cannot exceed the selected outstanding balance of ${inr(totalSelectedDue)}. Record any extra amount separately as farmer advance.`);
+        const amount = Number(Math.min(remaining, Math.max(0, total - paid)).toFixed(2));
+        if (amount <= 0.005) continue;
+        allocations.push({ source: r.source, id: r.id, farmer_id: r.farmer_id, farm_id: r.farm_id ?? null, amount, total, paid, advanceAdjusted: Number(r.advanceAdjusted ?? 0), autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0) });
+        remaining = Number(Math.max(0, remaining - amount).toFixed(2));
       }
-
-      const bulkAllocationOrder = [...bulkSelected].sort((a, b) =>
-        String(a.date ?? "").localeCompare(String(b.date ?? "")) ||
-        String(a.id).localeCompare(String(b.id)),
-      );
-      const futureRows = bulkAllocationOrder.filter((r) => r.date && String(r.date).slice(0, 10) > bulkDate);
-      if (futureRows.length) {
-        throw new Error(`Payment date cannot be earlier than the selected transaction date (${futureRows[0].date}). Remove future-dated entries or change the payment date.`);
-      }
-
-      let remaining = Math.round(enteredAmount * 100) / 100;
-      let recordedCount = 0;
-
-      for (const r of bulkAllocationOrder) {
-        if (remaining <= 0.005) break;
-
-        const total = Math.max(0, Number(r.total ?? 0));
-        const alreadyPaid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
-        const pending = Number(Math.max(0, total - alreadyPaid).toFixed(2));
-        const cashApplied = Number(Math.min(remaining, pending).toFixed(2));
-        if (cashApplied <= 0.005) continue;
-
-        const newPaid = Number(Math.min(total, alreadyPaid + cashApplied).toFixed(2));
-        const newPending = Number(Math.max(0, total - newPaid).toFixed(2));
-        const nextStatus: PaymentStatus = newPending <= 0.005
-          ? "paid"
-          : newPaid > 0.005 ? "partial" : "pending";
-
-        if (r.source === "previous_balance") {
-          if (!r.farmer_id) throw new Error("Previous balance is not linked to a farmer");
-
-          if (r.farm_id) {
-            const { data: farmRow, error: farmError } = await (supabase.from("farms") as any)
-              .select("opening_balance,opening_balance_paid")
-              .eq("id", r.farm_id)
-              .single();
-            if (farmError) throw farmError;
-
-            const openingTotal = Math.max(0, Number(r.total ?? farmRow?.opening_balance ?? 0));
-            const alreadyPaidOpening = Math.max(0, Number(farmRow?.opening_balance_paid ?? r.paid ?? 0));
-            const nextPaid = Math.min(openingTotal, Number((alreadyPaidOpening + cashApplied).toFixed(2)));
-            const { error: updateError } = await (supabase.from("farms") as any)
-              .update({ opening_balance_paid: nextPaid })
-              .eq("id", r.farm_id);
-            if (updateError) throw updateError;
-          } else {
-            const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
-              .select("previous_balance,previous_balance_paid")
-              .eq("id", r.farmer_id)
-              .single();
-            if (farmerError) throw farmerError;
-
-            const openingTotal = Math.max(0, Number(r.total ?? farmerRow?.previous_balance ?? 0));
-            const alreadyPaidOpening = Math.max(0, Number(farmerRow?.previous_balance_paid ?? r.paid ?? 0));
-            const nextPaid = Math.min(openingTotal, Number((alreadyPaidOpening + cashApplied).toFixed(2)));
-            const { error: updateError } = await (supabase.from("farmers") as any)
-              .update({ previous_balance_paid: nextPaid })
-              .eq("id", r.farmer_id);
-            if (updateError) throw updateError;
-          }
-        } else if (r.source === "sack") {
-          const insSack = await db.from("sack_payments").insert({
-            farmer_id: r.farmer_id,
-            payment_date: bulkDate,
-            sacks_paid: Math.round(cashApplied / SACK_RATE),
-            rate_per_sack: SACK_RATE,
-            amount: cashApplied,
-            method: bulkMethod || null,
-            notes: bulkNotes || "Sack charges payment",
-          } as any);
-          if (insSack.error) throw insSack.error;
-        } else {
-          const table = r.source === "godown"
-            ? "warehouse_lots"
-            : r.source === "warehouse"
-              ? "warehousing"
-              : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
-          const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
-          const updatePayload: Record<string, unknown> = {
-            [paidField]: newPaid,
-            pending_amount: newPending,
-            payment_status: nextStatus,
-          };
-          if (r.source === "collection" && Number(r.advanceAdjusted ?? 0) > 0) {
-            updatePayload.advance_adjusted_amount = Math.min(
-              total,
-              Math.max(0, Number(r.advanceAdjusted ?? 0)),
-            );
-          }
-          const upd = await (db.from(table) as any)
-            .update(updatePayload as any)
-            .eq("id", r.id);
-          if (upd.error) throw upd.error;
-        }
-
-        const kind = (r.source === "sorting" || r.source === "grading") ? "sorting" : "collection";
-        const ins = await supabase.from("payments").insert({
-          payment_date: bulkDate,
-          kind,
-          direction: "out",
-          farmer_id: r.farmer_id,
-          party_name: r.farmer_id ? null : r.party,
-          amount: cashApplied,
-          method: bulkMethod || null,
-          reference_no: bulkRef || r.reference || null,
-          notes: bulkNotes || `Bulk payment against ${SOURCE_LABEL[r.source] ?? r.source} #${r.reference ?? r.id.slice(0, 8)}`,
-          created_by: user?.id ?? null,
-        });
-        if (ins.error) throw ins.error;
-
-        remaining = Number(Math.max(0, remaining - cashApplied).toFixed(2));
-        recordedCount += 1;
-      }
-
-      if (remaining > 0.005) {
-        throw new Error(`Only ${inr(enteredAmount - remaining)} could be allocated. The remaining ${inr(remaining)} was not recorded. Refresh and try again.`);
-      }
-      return { recordedCount, enteredAmount };
+      if (remaining > 0.005) throw new Error("Selected receivables changed. Refresh and try again.");
+      const first = ordered[0];
+      await processPaymentTransaction({ data: { mode: "bulk", allocations, payment: { payment_date: bulkDate, kind: "collection", farmer_id: first?.farmer_id ?? null, party_name: first?.farmer_id ? null : first?.party, amount: enteredAmount, method: bulkMethod || null, reference_no: bulkRef || null, notes: bulkNotes || "Bulk payment" } } });
+      return { recordedCount: allocations.length, enteredAmount };
     },
     onSuccess: (result) => {
       const count = result?.recordedCount ?? bulkSelected.length;
