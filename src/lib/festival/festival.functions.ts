@@ -130,3 +130,25 @@ export const saveFestivalDate = createServerFn({ method: "POST" })
     );
     return { ok: true };
   });
+
+
+/** Load festival settings and the surrounding calendar years from Neon. */
+export const getFestivalContextData = createServerFn({ method: "GET" })
+  .handler(async () => {
+    const { appPool } = await getAuthorizedDb();
+    const year = new Date().getFullYear();
+    const [settingsResult, calendarResult] = await Promise.all([
+      appPool.query(
+        "select * from public.festival_settings where is_enabled = true order by festival_name",
+      ),
+      appPool.query(
+        "select * from public.festival_calendar where year = any($1::int[]) order by festival_date",
+        [[year - 1, year, year + 1]],
+      ),
+    ]);
+    return {
+      settings: settingsResult.rows,
+      calendar: calendarResult.rows,
+    };
+  });
+
