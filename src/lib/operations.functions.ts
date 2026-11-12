@@ -365,3 +365,37 @@ export const processPaymentTransaction=createServerFn({method:"POST"}).validator
   await c.query("commit");return {ok:true,recordedCount:allocations.length,amount:cashAmount};
  }catch(e){await c.query("rollback");throw e;}finally{c.release();}
 });
+
+
+export const updateWarehouseLotStatus=createServerFn({method:"POST"})
+ .validator((x:{lotId:string;status:"approved"|"rejected";approvalDate?:string})=>x)
+ .handler(async({data})=>{
+  const {appPool,userId}=await database(true);
+  if(data.status==="approved"){
+   if(!data.approvalDate||!/^\\d{4}-\\d{2}-\\d{2}$/.test(data.approvalDate))throw new Error("Select a valid approval date");
+   const now=new Date();
+   const r=await appPool.query("update public.warehouse_lots set status='approved',approval_date=$1,approval_time=$2,approved_by=$3,approved_by_name=(select email from auth.user where id=$3) where id=$4 and status in ('waiting_approval','hold') returning id",[data.approvalDate,now.toTimeString().slice(0,8),userId,data.lotId]);
+   if(!r.rowCount)throw new Error("Warehouse lot is no longer awaiting approval");
+  }else{
+   const r=await appPool.query("update public.warehouse_lots set status='rejected',rejected_at=now() where id=$1 and status in ('waiting_approval','hold') returning id",[data.lotId]);
+   if(!r.rowCount)throw new Error("Warehouse lot cannot be rejected in its current status");
+  }
+  return {ok:true};
+ });
+export const getWarehouseReleaseSources=createServerFn({method:"GET"})
+ .validator((x:{lotIds:string[];purchaseIds:string[]})=>x)
+ .handler(async({data})=>{
+  const {appPool}=await database();
+  const [warehouse,collections]=await Promise.all([
+   data.lotIds.length?appPool.query("select distinct lot_id from public.warehouse_lot_dispatches where lot_id=any($1::uuid[])",[data.lotIds]):Promise.resolve({rows:[]}),
+   data.purchaseIds.length?appPool.query("select distinct purchase_id from public.purchase_dispatches where purchase_id=any($1::uuid[])",[data.purchaseIds]):Promise.resolve({rows:[]}),
+  ]);
+  return {warehouseLotIds:warehouse.rows.map((r:any)=>r.lot_id),collectionPurchaseIds:collections.rows.map((r:any)=>r.purchase_id)};
+ });
+export const getFarmerContactForLot=createServerFn({method:"GET"})
+ .validator((x:{farmerId:string})=>x)
+ .handler(async({data})=>{
+  const {appPool}=await database();
+  const r=await appPool.query("select mobile,whatsapp from public.farmers where id=$1",[data.farmerId]);
+  return r.rows[0]??null;
+ });
