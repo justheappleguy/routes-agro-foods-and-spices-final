@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { db } from "@/lib/db";
+import { getFestivalContextData } from "@/lib/festival/festival.functions";
 import {
   resolveActiveFestivals,
   todayIso,
@@ -84,27 +84,12 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const load = useCallback(async () => {
-    const year = new Date().getFullYear();
-
-    const [settingsResult, calendarResult] = await Promise.all([
-      db.from("festival_settings").select("*").eq("is_enabled", true),
-      db
-        .from("festival_calendar")
-        .select("*")
-        .in("year", [year - 1, year, year + 1]),
-    ]);
-
-    if (!settingsResult.error) {
-      setSettings((settingsResult.data ?? []) as FestivalSetting[]);
-    }
-    if (!calendarResult.error) {
-      setCalendar((calendarResult.data ?? []) as FestivalCalendarRow[]);
-    }
-
-    return {
-      settings: (settingsResult.data ?? []) as FestivalSetting[],
-      calendar: (calendarResult.data ?? []) as FestivalCalendarRow[],
-    };
+    const result = await getFestivalContextData();
+    const nextSettings = result.settings as FestivalSetting[];
+    const nextCalendar = result.calendar as FestivalCalendarRow[];
+    setSettings(nextSettings);
+    setCalendar(nextCalendar);
+    return { settings: nextSettings, calendar: nextCalendar };
   }, []);
 
   useEffect(() => {
