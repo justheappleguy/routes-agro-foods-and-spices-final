@@ -273,7 +273,7 @@ export const processPaymentTransaction=createServerFn({method:"POST"}).validator
    if(!data.paymentId)throw new Error("Payment entry not found");
    const found=await c.query("select * from public.payments where id=$1 for update",[data.paymentId]);
    const payment=found.rows[0];if(!payment)throw new Error("Payment entry not found");
-   const marker="ROUTES_FARMER_SUMMARY_PAYMENT_V1:";
+   const marker="ROUTES_PAYMENT_ALLOCATION_V1:";
    const notes=String(payment.notes??"");
    if(payment.direction==="out"&&notes.includes(marker)){
     const raw=notes.slice(notes.indexOf(marker)+marker.length).trim();
