@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { getPaymentsSourceData } from "@/lib/operations.functions";
+import { getPaymentsSourceData, savePaymentLedgerEntry } from "@/lib/operations.functions";
 import { getPaymentsSourceData } from "@/lib/operations.functions";
 import { lotCharge, lotStorageDays, type WarehouseLot } from "@/lib/godown";
 import { useAuth } from "@/lib/auth-context";
@@ -1703,13 +1703,7 @@ function PaymentsPage() {
         notes: ledgerForm.notes || null,
         created_by: user?.id ?? null,
       };
-      if (ledgerForm.id) {
-        const { error } = await supabase.from("payments").update(payload).eq("id", ledgerForm.id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from("payments").insert(payload);
-        if (error) throw error;
-      }
+      await savePaymentLedgerEntry({data:{id:ledgerForm.id||null,payload}});
     },
     onSuccess: () => {
       toast.success("Ledger entry saved");
