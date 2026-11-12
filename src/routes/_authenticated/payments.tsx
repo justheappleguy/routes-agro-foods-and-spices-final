@@ -345,12 +345,10 @@ function PaymentsPage() {
     queryFn: async () => {
       if (!paymentsSource) return [];
 
-      const [purchaseRows, sortingRows, warehouseRows, openingPaymentRows] = [
-        paymentsSource.purchases
-        paymentsSource.sorting
-        paymentsSource.warehousing
-        paymentsSource.openingPayments
-      ];
+      const purchaseRows = paymentsSource.purchases.map((r:any)=>({...r,farmer:r.farmer_name?{name:r.farmer_name}:null,farm:r.farm_name?{name:r.farm_name}:null}));
+      const sortingRows = paymentsSource.sorting;
+      const warehouseRows = paymentsSource.warehousing;
+      const openingPaymentRows = paymentsSource.openingPayments;
       const purchases: Receivable[] = purchaseRows.map((r: any) => ({
         source: "collection" as const,
         id: r.id,
