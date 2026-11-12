@@ -113,7 +113,9 @@ export const saveCollectionPurchase = createServerFn({method:"POST"})
     p.staff_id=userId;
     p.collection_status="in_process";
    }
-   const keys=Object.keys(p).filter(k=>p[k]!==undefined);
+   const allowedColumns=new Set(["purchase_date","farmer_id","farm_id","farm_name_snapshot","product_id","bags","gross_weight","net_weight","rate","gross_amount","final_amount","used_transportation","collection_charge","transportation_amount","transportation_rate_used","transport_fee_per_kg","payment_status","amount_paid","pending_amount","advance_adjusted_amount","additional_charges","additional_comments","remarks","raw_qty_kg","staff_id","collection_status","drying_ratio","updated_at"]);
+   const keys=Object.keys(p).filter(k=>allowedColumns.has(k) && p[k]!==undefined);
+   if(!keys.length) throw new Error("No collection fields were provided");
    const values=keys.map(k=>p[k]);
    let savedId:string;
    if(data.editingId){
