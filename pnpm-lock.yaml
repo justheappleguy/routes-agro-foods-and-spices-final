@@ -137,6 +137,9 @@ importers:
       jspdf-autotable:
         specifier: ^5.0.8
         version: 5.0.8(jspdf@4.2.1)
+      kysely:
+        specifier: ^0.29.8
+        version: 0.29.8
       lucide-react:
         specifier: ^0.575.0
         version: 0.575.0(react@19.2.8)
