@@ -78,6 +78,26 @@ These routines contain transactional operations. Keep their writes atomic and te
 6. Reconcile row counts (2,292 app rows at the captured baseline) and compare operational totals.
 7. Only then begin Better Auth integration and browser-to-server query refactoring.
 
-## Open implementation decision
+## Authentication ID decision (verified)
 
-Before writing foreign keys and Better Auth schema, confirm whether the implementation will use Better Auth's Drizzle adapter or another supported adapter and whether its user ID can safely be UUID. The repo currently has no Better Auth or Drizzle dependency. Do not add a guessed auth schema or assume the Neon project contains the Supabase data.
+Decision: preserve UUID IDs.
+
+The current Better Auth documentation supports `advanced.database.generateId: "uuid"` for UUID primary keys. Better Auth's Drizzle adapter supports PostgreSQL and a custom schema namespace. This provides a supported route to retain the existing UUID identity values and maintain the current UUID foreign-key relationships.
+
+Implementation direction:
+- Use Better Auth with the Drizzle PostgreSQL adapter.
+- Use UUID ID generation for Better Auth records.
+- Keep the auth tables in a dedicated `auth` schema and explicitly map the Better Auth user model to `auth.users` (the existing application foreign keys target `auth.users(id)`).
+- Keep `profiles` and `user_roles` in `public`, referencing `auth.users(id)`.
+- Validate Better Auth's generated schema and actual create-user/sign-in/session flows against Neon `migration-test` before importing application data.
+- Do not migrate Supabase password hashes; create user identities and have each user set a new password as previously agreed.
+- Do not carry over Supabase's seeded auth user or any hard-coded password.
+
+This is an implementation direction, not yet a tested deployment. Confirm the exact Better Auth version and generated SQL in the repository before applying it.
+
+## Remaining implementation checks
+
+- The repo currently has no Better Auth or Drizzle dependency. Add dependencies only on `backend-migration`.
+- The exact Better Auth model names and Drizzle schema mapping must be checked against the pinned package version and generated schema.
+- Neon connection pooling and the selected Node/Vercel driver must be tested in the deployed server-function runtime.
+- Do not assume the Neon project contains Supabase data; `migration-test` is currently a clone of the Neon production branch, not a Supabase restore.
