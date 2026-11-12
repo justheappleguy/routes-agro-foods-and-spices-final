@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { listWarehouseStock } from "@/lib/operations.functions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,34 +48,12 @@ type FarmerOption = {
 };
 
 function WarehouseStockPage() {
-  const { data = [], isLoading } = useQuery({
+  const { data: stockData, isLoading } = useQuery({
     queryKey: ["warehouse-stock"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("purchases")
-        .select("id, order_no, receipt_no, purchase_date, polishing_date, drying_date, dry_qty_kg, dispatched_qty_kg, raw_qty_kg, dispatch_status, collection_status, farmer_id, farm_name_snapshot, farm:farms(name), farmer:farmers(name)")
-        .not("dry_qty_kg", "is", null)
-        .neq("dispatch_status", "dispatched")
-        .order("polishing_date", { ascending: false, nullsFirst: false });
-      if (error) throw error;
-      // Only stock that is physically still in the godown.
-      return ((data ?? []) as unknown as StockRow[]).filter(
-        (r) => Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0) > 0.001,
-      );
-    },
+    queryFn: () => listWarehouseStock(),
   });
-
-  // Populate the farmer filter from the master farmer list.
-  const { data: farmerOptions = [] } = useQuery({
-    queryKey: ["farmers", "warehouse-stock-filter"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("farmers")
-        .select("id, name")
-        .order("name", { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as FarmerOption[];
-    },
-  });
+  const data = stockData?.stock ?? [];
+  const farmerOptions = stockData?.farmers ?? [];
 
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
