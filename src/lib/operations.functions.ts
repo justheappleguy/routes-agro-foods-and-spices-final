@@ -169,3 +169,8 @@ export const releaseLotsForDispatch=createServerFn({method:"POST"}).validator((x
  await c.query("commit");return lots.rowCount??0;
  }catch(e){await c.query("rollback");throw e;}finally{c.release();}
 });
+
+export const listActiveWarehousePurchaseIds=createServerFn({method:"GET"}).handler(async()=>{
+ const {appPool}=await database();const r=await appPool.query("select purchase_ids,total_weight,dispatched_weight from public.warehouse_lots where status in ('hold','waiting_approval','approved')");
+ const ids:string[]=[];for(const lot of r.rows){if(Number(lot.total_weight??0)-Number(lot.dispatched_weight??0)<=0.001)continue;ids.push(...(lot.purchase_ids??[]));}return [...new Set(ids)];
+});
