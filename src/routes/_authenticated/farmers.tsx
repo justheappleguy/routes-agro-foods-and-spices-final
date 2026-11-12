@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { listFarmerFarms, listFarmBalances, listFarmers } from "@/lib/farmers.functions";
+import { listFarmerFarms, listFarmBalances, listFarmers, saveFarmer, deleteFarmer, getFarmerBalanceData, getFarmerProfile } from "@/lib/farmers.functions";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -187,80 +187,34 @@ function FarmersPage() {
     queryFn: async () => (await listFarmBalances()) as Array<FarmRow & { farmer_id: string }>,
   });
 
+  const { data: balanceData } = useQuery({
+    queryKey: ["farmers", "balance-data"],
+    queryFn: () => getFarmerBalanceData(),
+    staleTime: 15_000,
+  });
+
   const { data: openingPaymentsByFarmer = {} } = useQuery({
     queryKey: ["farmers", "opening-balance-payments"],
     queryFn: async () => {
-      const rows = await fetchAllChunked<any>((from, to) =>
-        supabase
-          .from("payments")
-          .select("id,farmer_id,farm_id,amount,notes,reference_no")
-          .eq("direction", "out")
-          .not("farmer_id", "is", null)
-          .order("id", { ascending: true })
-          .range(from, to),
-      );
-
       const totals: Record<string, number> = {};
-      for (const row of rows) {
+      for (const row of balanceData?.openingPayments ?? []) {
         const textValue = `${row.notes ?? ""} ${row.reference_no ?? ""}`.toLowerCase();
-        if (!textValue.includes("opening balance")) continue;
-
-        const farmerId = row.farmer_id as string | null;
-        if (!farmerId) continue;
-
-        totals[farmerId] =
-          (totals[farmerId] ?? 0) + Math.max(0, Number(row.amount ?? 0));
+        if (!textValue.includes("opening balance") || !row.farmer_id) continue;
+        totals[row.farmer_id] = (totals[row.farmer_id] ?? 0) + Math.max(0, Number(row.amount ?? 0));
       }
-
       return totals;
     },
+    enabled: !!balanceData,
   });
 
   const { data: stats = {} } = useQuery({
-    queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer],
+    queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer, balanceData],
     queryFn: async () => {
-      const [purchaseRows, sortingRows, paymentRows, sackReturnRows, warehouseRows] = await Promise.all([
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("purchases")
-            .select("id,farmer_id,raw_qty_kg,net_weight,gross_weight,gross_amount,final_amount,total_sacks_used,dry_sacks_count,advance_adjusted_amount")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        // Sorting and Grading receivables are stored together in `sorting`.
-        // The Payments page associates these rows with farmers by customer_name.
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("sorting")
-            .select("id,customer_name,amount")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("payments")
-            .select("id,farmer_id,party_name,amount,direction")
-            .eq("direction", "out")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          (supabase as any).from("sack_returns")
-            .select("id,farmer_id,sacks_returned")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          (supabase as any).from("warehouse_lots")
-            .select(
-              "id,farmer_id,status,total_weight,rate_per_kg_per_day,approval_date,release_date,final_charge,storage_days_final"
-            )
-            .in("status", ["approved", "released"])
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-      ]);
-
+      const purchaseRows = balanceData?.purchases ?? [];
+      const sortingRows = balanceData?.sorting ?? [];
+      const paymentRows = balanceData?.payments ?? [];
+      const sackReturnRows = balanceData?.sackReturns ?? [];
+      const warehouseRows = balanceData?.warehouseLots ?? [];
       const returnedSacksByFarmer: Record<string, number> = {};
       for (const r of sackReturnRows as any[]) {
         if (!r.farmer_id) continue;
@@ -415,7 +369,7 @@ function FarmersPage() {
 
       return acc;
     },
-    enabled: farmers.length > 0,
+    enabled: farmers.length > 0 && !!balanceData,
     // Recalculate the live warehouse amount while the Farmers page is open.
     // The warehouse charge therefore changes automatically as the day changes.
     refetchInterval: 60_000,
