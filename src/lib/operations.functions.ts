@@ -224,3 +224,16 @@ export const getDashboardPeriodData=createServerFn({method:"GET"}).validator((x:
  ]);
  return {purchases:{data:purchases.rows},sorting:{data:sorting.rows},warehousing:{data:warehousing.rows}};
 });
+
+export const listManualWarehouseHistory=createServerFn({method:"GET"}).handler(async()=>{
+ const {appPool}=await database();const r=await appPool.query("select * from public.warehousing order by entry_date desc limit 500");return r.rows;
+});
+export const listSortingHistory=createServerFn({method:"GET"}).validator((x:{from?:string;to?:string})=>x).handler(async({data})=>{
+ const {appPool}=await database();const vals:any[]=[];const where:string[]=[];
+ if(data.from){vals.push(data.from);where.push("sort_date >= $"+vals.length);}
+ if(data.to){vals.push(data.to);where.push("sort_date <= $"+vals.length);}
+ const r=await appPool.query("select * from public.sorting "+(where.length?"where "+where.join(" and "):"")+" order by sort_date desc,created_at desc",vals);return {rows:r.rows,total:r.rowCount??r.rows.length};
+});
+export const deleteSortingHistoryEntry=createServerFn({method:"POST"}).validator((x:{id:string})=>x).handler(async({data})=>{
+ const {appPool}=await database(true);await appPool.query("delete from public.sorting where id=$1",[data.id]);return {ok:true};
+});
