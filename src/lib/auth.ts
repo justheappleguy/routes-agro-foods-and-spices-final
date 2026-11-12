@@ -16,7 +16,18 @@ const authPool = new Pool({
 });
 
 export const auth = betterAuth({
-  baseURL: process.env.BETTER_AUTH_URL,
+  // Vercel creates a different hostname for each preview deployment. Use an
+  // explicit allowlist for this project rather than pinning auth to one preview URL.
+  // Better Auth automatically adds allowedHosts to its trusted-origin list.
+  baseURL: {
+    allowedHosts: [
+      "operations.routesagro.in",
+      "routes-agro-foods-and-spices-final.vercel.app",
+      "routes-agro-foods-and-spices-final-*.vercel.app",
+      "localhost:*",
+    ],
+    fallback: "https://operations.routesagro.in",
+  },
   database: authPool,
   emailAndPassword: { enabled: true },
   advanced: {
