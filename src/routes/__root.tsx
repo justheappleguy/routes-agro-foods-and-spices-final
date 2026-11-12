@@ -183,8 +183,8 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <FestivalProvider>
-          <AuthProvider>
+        <AuthProvider>
+          <FestivalProvider>
 
             {/* =====================================================
                 GLOBAL CARDAMOM BACKGROUND
@@ -236,8 +236,8 @@ function RootComponent() {
               richColors
               closeButton
             />
-          </AuthProvider>
-        </FestivalProvider>
+          </FestivalProvider>
+        </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
