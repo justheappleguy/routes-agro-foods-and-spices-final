@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { listPurchaseHistory, listFarmerExportOptions, listFarmerExportFarms, listFarmerExportRows } from "@/lib/operations.functions";
+import { listPurchaseHistory, listFarmerExportOptions, listFarmerExportFarms, listFarmerExportRows, listActiveWarehousePurchaseIds, dispatchPurchaseOrders } from "@/lib/operations.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -317,23 +317,12 @@ function HistoryPage() {
     { pollMs: 15_000 },
   );
 
-  const { data: godownPurchaseIds } = useQuery({
-    queryKey: ["warehouse_lots", "in-warehouse-ids"],
-    queryFn: async () => {
-      // Anything still sitting in the warehouse — hold period, waiting for
-      // approval or approved — counts as "in godown" for the collection list.
-      const { data } = await supabase.from("warehouse_lots" as any)
-        .select("purchase_ids,total_weight,dispatched_weight,status")
-        .in("status", ["hold", "waiting_approval", "approved"]);
-      const set = new Set<string>();
-      for (const lot of (data ?? []) as any[]) {
-        const remaining = Number(lot.total_weight ?? 0) - Number(lot.dispatched_weight ?? 0);
-        if (remaining <= 0.001) continue;
-        for (const id of lot.purchase_ids ?? []) set.add(id);
-      }
-      return set;
-    },
+  const { data: godownPurchaseIdList = [] } = useQuery({
+    queryKey:["warehouse_lots","in-warehouse-ids"],
+    queryFn:()=>listActiveWarehousePurchaseIds(),
   });
+  const godownPurchaseIds = new Set<string>(godownPurchaseIdList);
+
 
   const remainingOf = remainingStockOf;
 
@@ -456,14 +445,7 @@ function HistoryPage() {
       if (!ids.length) throw new Error("No dispatchable orders selected");
       if (!bulkDate) throw new Error("Select the dispatch date");
       if (selectedFarmerCount > 1) throw new Error("Bulk Dispatch can only be created for one farmer at a time.");
-      const { error } = await supabase.from("purchases").update({
-        dispatch_status: "dispatched",
-        dispatch_type: bulkType,
-        dispatch_date: bulkDate,
-        dispatched_by: user?.id ?? null,
-        collection_status: "dispatched",
-      }).in("id", ids);
-      if (error) throw error;
+      await dispatchPurchaseOrders({data:{ids,date:bulkDate,type:bulkType}});
       await releaseLotsForPurchases(ids, bulkDate, user?.email ?? "system");
       return ids.length;
     },
