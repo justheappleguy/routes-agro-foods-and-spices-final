@@ -237,3 +237,10 @@ export const listSortingHistory=createServerFn({method:"GET"}).validator((x:{fro
 export const deleteSortingHistoryEntry=createServerFn({method:"POST"}).validator((x:{id:string})=>x).handler(async({data})=>{
  const {appPool}=await database(true);await appPool.query("delete from public.sorting where id=$1",[data.id]);return {ok:true};
 });
+
+export const savePaymentLedgerEntry=createServerFn({method:"POST"}).validator((x:{id?:string|null;payload:Record<string,unknown>})=>x).handler(async({data})=>{
+ const {appPool,userId}=await database(true);const allowed=["payment_date","kind","direction","farmer_id","party_name","amount","method","reference_no","notes"];const keys=allowed.filter(k=>Object.prototype.hasOwnProperty.call(data.payload,k));const vals=keys.map(k=>data.payload[k]);
+ if(data.id){await appPool.query("update public.payments set "+keys.map((k,i)=>k+"=$"+(i+1)).join(",")+",updated_at=now() where id=$"+(keys.length+1),[...vals,data.id]);}
+ else{keys.push("created_by");vals.push(userId);await appPool.query("insert into public.payments ("+keys.join(",")+") values ("+keys.map((_,i)=>"$"+(i+1)).join(",")+")",vals);}
+ return {ok:true};
+});
