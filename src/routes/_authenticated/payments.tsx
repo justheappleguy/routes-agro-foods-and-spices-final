@@ -105,52 +105,6 @@ const PAYMENTS_LEDGER_DRAFT_KEY = "routes-payments-ledger-draft-v1";
 const PAYMENTS_PAY_DRAFT_KEY = "routes-payments-pay-draft-v1";
 const PAYMENTS_BULK_DRAFT_KEY = "routes-payments-bulk-draft-v1";
 
-// Supabase/PostgREST can cap each response at the project's configured Max Rows
-// value even when a larger .limit() is requested. Fetch every page explicitly so
-// receivables and their supporting calculations never silently omit older rows.
-const FETCH_PAGE_SIZE = 1000;
-const FETCH_PAGE_CONCURRENCY = 4;
-
-async function fetchAllRows<T = any>(
-  buildQuery: (includeCount: boolean) => any,
-): Promise<T[]> {
-  const first = await buildQuery(true).range(0, FETCH_PAGE_SIZE - 1);
-  if (first.error) throw first.error;
-
-  const firstRows = (first.data ?? []) as T[];
-  const total = Number(first.count ?? firstRows.length);
-  if (firstRows.length >= total) return firstRows;
-  if (firstRows.length === 0 && total > 0) {
-    throw new Error("Supabase reported records but returned an empty first page.");
-  }
-
-  // If the project has a Max Rows setting below 1,000, use the actual first-page
-  // size as the offset step. This prevents gaps between pages in that setup too.
-  const pageSize = Math.min(FETCH_PAGE_SIZE, firstRows.length);
-  const offsets: number[] = [];
-  for (let offset = pageSize; offset < total; offset += pageSize) {
-    offsets.push(offset);
-  }
-
-  const all = [...firstRows];
-  for (let i = 0; i < offsets.length; i += FETCH_PAGE_CONCURRENCY) {
-    const pageResults = await Promise.all(
-      offsets.slice(i, i + FETCH_PAGE_CONCURRENCY).map((offset) =>
-        buildQuery(false).range(offset, offset + pageSize - 1),
-      ),
-    );
-    for (const result of pageResults) {
-      if (result.error) throw result.error;
-      all.push(...((result.data ?? []) as T[]));
-    }
-  }
-
-  if (all.length < total) {
-    throw new Error(`Could not load all records (${all.length} of ${total}). Please refresh and try again.`);
-  }
-  return all;
-}
-
 const emptyLedger = {
   id: "" as string,
   payment_date: "",
