@@ -2,6 +2,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  listCollectionFarmers,
+  listCollectionFarms,
+  getApprovedWarehousePurchaseIds,
+  getRecentCollections,
+} from "@/lib/purchase.functions";
 import { db } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
@@ -168,23 +174,13 @@ function PurchaseEntryPage() {
 
   const { data: farmers = [], isLoading: farmersLoading } = useQuery({
     queryKey: ["farmers", "all"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("farmers")
-        .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge").order("name");
-      if (error) throw error;
-      return data as Farmer[];
-    },
+    queryFn: () => listCollectionFarmers() as Promise<Farmer[]>,
   });
 
   const { data: farms = [] } = useQuery({
     queryKey: ["farms", farmer?.id],
     enabled: !!farmer?.id,
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("farms") as any)
-        .select("id,name,location,transportation_fee").eq("farmer_id", farmer!.id).order("name");
-      if (error) throw error;
-      return data as { id: string; name: string; location: string | null; transportation_fee: number | null }[];
-    },
+    queryFn: () => listCollectionFarms({ data: { farmerId: farmer!.id } }),
   });
 
   // A farmer with zero or one farm is treated as a single default farm — no picker.
@@ -242,54 +238,9 @@ function PurchaseEntryPage() {
 
  const { data: recentResult = { rows: [], total: 0 }, isLoading: recentLoading } = useQuery({
   queryKey: ["purchases", "recent", recentPage, recentSearch],
-  queryFn: async () => {
-    const from = recentPage * RECENT_PAGE_SIZE;
-    const to = from + RECENT_PAGE_SIZE - 1;
-    const search = recentSearch.trim();
-
-    let farmerIds: string[] = [];
-
-    if (search) {
-      const { data: farmerMatches, error: farmerError } = await supabase
-        .from("farmers")
-        .select("id")
-        .ilike("name", `%${search}%`);
-
-      if (farmerError) throw farmerError;
-
-      farmerIds = (farmerMatches ?? []).map((f) => f.id);
-    }
-
-    let query = db.from("purchases")
-      .select(
-        "id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)",
-        { count: "exact" },
-      )
-      .order("created_at", { ascending: false });
-
-    if (search) {
-      const conditions = [
-        `order_no.ilike.%${search}%`,
-        `receipt_no.ilike.%${search}%`,
-        `farm_name_snapshot.ilike.%${search}%`,
-      ];
-
-      if (farmerIds.length > 0) {
-        conditions.push(`farmer_id.in.(${farmerIds.join(",")})`);
-      }
-
-      query = query.or(conditions.join(","));
-    }
-
-    const { data, error, count } = await query.range(from, to);
-
-    if (error) throw error;
-
-    return {
-      rows: (data ?? []) as any[],
-      total: count ?? (data?.length ?? 0),
-    };
-  },
+  queryFn: () => getRecentCollections({
+    data: { page: recentPage, pageSize: RECENT_PAGE_SIZE, search: recentSearch },
+  }),
 });
 
   const recentEntries = recentResult.rows;
@@ -312,15 +263,7 @@ function PurchaseEntryPage() {
 
   const { data: godownPurchaseIds } = useQuery({
     queryKey: ["warehouse_lots", "approved-ids"],
-    queryFn: async () => {
-      const { data } = await supabase.from("warehouse_lots" as any)
-        .select("purchase_ids").eq("status", "approved");
-      const ids = new Set<string>();
-      for (const lot of (data ?? []) as any[]) {
-        for (const id of lot.purchase_ids ?? []) ids.add(id);
-      }
-      return ids;
-    },
+    queryFn: async () => new Set<string>(await getApprovedWarehousePurchaseIds()),
   });
 
   const save = useMutation({
