@@ -273,9 +273,9 @@ export const processPaymentTransaction=createServerFn({method:"POST"}).validator
    if(!data.paymentId)throw new Error("Payment entry not found");
    const found=await c.query("select * from public.payments where id=$1 for update",[data.paymentId]);
    const payment=found.rows[0];if(!payment)throw new Error("Payment entry not found");
-   const marker="ROUTES_PAYMENT_ALLOCATION_V1:";
    const notes=String(payment.notes??"");
-   if(payment.direction==="out"&&notes.includes(marker)){
+   const marker=notes.includes("ROUTES_PAYMENT_ALLOCATION_V1:")?"ROUTES_PAYMENT_ALLOCATION_V1:":notes.includes("ROUTES_FARMER_SUMMARY_PAYMENT_V1:")?"ROUTES_FARMER_SUMMARY_PAYMENT_V1:":null;
+   if(payment.direction==="out"&&marker){
     const raw=notes.slice(notes.indexOf(marker)+marker.length).trim();
     let parsed:any;try{parsed=JSON.parse(raw);}catch{throw new Error("Could not read Farmer Summary payment allocation data");}
     for(const a of parsed.allocations??[]){
@@ -287,15 +287,17 @@ export const processPaymentTransaction=createServerFn({method:"POST"}).validator
       continue;
      }
      if(a.source==="sack"){
-      await c.query("delete from public.sack_payments where farmer_id=$1 and payment_date=$2 and amount=$3 and notes=$4",[payment.farmer_id,payment.payment_date,amount,"Sack charges payment"]);
+      if(a.sack_payment_id) await c.query("delete from public.sack_payments where id=$1",[a.sack_payment_id]);
       continue;
      }
      const t=tableFor(a.source);
      const row=await c.query("select "+t.paid+","+t.total+" from public."+t.table+" where id=$1 for update",[a.id]);
      if(!row.rows[0])continue;
-     const paid=Math.max(0,Number(row.rows[0][t.paid]??0)-amount);
+     const reverseAmount=amount+Math.max(0,Number(a.advanceUsed??0))+Math.max(0,Number(a.autoAdvanceApplied??0));
+     const paid=Math.max(0,Number(row.rows[0][t.paid]??0)-reverseAmount);
      const pending=Math.max(0,Number(row.rows[0][t.total]??0)-paid);
-     await c.query("update public."+t.table+" set "+t.paid+"=$1,pending_amount=$2,payment_status=$3 where id=$4",[paid,pending,pending<=0.005?"paid":paid>0.005?"partial":"pending",a.id]);
+     if(a.source==="collection") await c.query("update public.purchases set amount_paid=$1,pending_amount=$2,payment_status=$3,advance_adjusted_amount=greatest(0,coalesce(advance_adjusted_amount,0)-$4) where id=$5",[paid,pending,pending<=0.005?"paid":paid>0.005?"partial":"pending",Math.max(0,Number(a.advanceUsed??0)),a.id]);
+     else await c.query("update public."+t.table+" set "+t.paid+"=$1,pending_amount=$2,payment_status=$3 where id=$4",[paid,pending,pending<=0.005?"paid":paid>0.005?"partial":"pending",a.id]);
     }
    } else if(payment.direction==="out"&&payment.farmer_id&&String(payment.reference_no??"").toLowerCase()==="opening balance"){
     await c.query("update public.farmers set previous_balance_paid=greatest(0,coalesce(previous_balance_paid,0)-$1) where id=$2",[Number(payment.amount??0),payment.farmer_id]);
