@@ -1,0 +1,48 @@
+name: Generate Better Auth migration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate-auth-schema:
+    if: github.ref == 'refs/heads/backend-migration'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: backend-migration
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Generate Better Auth SQL for migration-test
+        env:
+          DATABASE_URL: ${{ secrets.NEON_MIGRATION_DATABASE_URL }}
+          NODE_ENV: development
+        run: |
+          test -n "$DATABASE_URL" || (echo "Missing NEON_MIGRATION_DATABASE_URL repository secret" && exit 1)
+          pnpm exec auth generate --config ./src/lib/auth.ts --output ./db/migrations/0001_better_auth.sql --yes
+
+      - name: Commit generated migration
+        run: |
+          if git diff --quiet -- db/migrations/0001_better_auth.sql; then
+            echo "No generated schema changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add db/migrations/0001_better_auth.sql
+          git commit -m "chore: generate Better Auth PostgreSQL schema"
+          git push origin HEAD:backend-migration
