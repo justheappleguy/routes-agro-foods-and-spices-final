@@ -467,11 +467,7 @@ function PurchaseEntryPage() {
       // approved/released lots and their finalized warehouse accounting.
       if (wasEditing) {
         try {
-          const { error: syncError } = await (supabase as any).rpc("sync_warehouse_lots");
-          if (syncError) {
-            warehouseSyncFailed = true;
-            console.error("[Collection Entry] Warehouse lot recalculation failed:", syncError);
-          }
+          await syncCollectionWarehouseLots();
         } catch (syncError) {
           warehouseSyncFailed = true;
           console.error("[Collection Entry] Warehouse lot recalculation failed:", syncError);
