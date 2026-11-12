@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { listFarmerFarms, listFarmBalances, listFarmers } from "@/lib/farmers.functions";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -179,26 +179,12 @@ function FarmersPage() {
 
   const { data: farmers = [], isLoading } = useQuery({
     queryKey: ["farmers"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("farmers").select("*").order("name");
-      if (error) throw error;
-      return data as unknown as Farmer[];
-    },
+    queryFn: async () => (await listFarmers()) as unknown as Farmer[],
   });
 
   const { data: farmBalances = [] } = useQuery({
     queryKey: ["farms", "opening-balances"],
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("farms") as any)
-        .select(
-          "id,farmer_id,name,location,transportation_fee,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note",
-        )
-        .order("name");
-
-      if (error) throw error;
-
-      return (data ?? []) as Array<FarmRow & { farmer_id: string }>;
-    },
+    queryFn: async () => (await listFarmBalances()) as Array<FarmRow & { farmer_id: string }>,
   });
 
   const { data: openingPaymentsByFarmer = {} } = useQuery({
@@ -973,18 +959,12 @@ for (const farmer of farmers) {
     setDialogOpen(true);
     setDraftRestored(false);
 
-    const { data, error } = await (supabase.from("farms") as any)
-      .select(
-        "id,name,location,transportation_fee,opening_balance,opening_balance_paid,opening_balance_date,opening_balance_note",
-      )
-      .eq("farmer_id", f.id)
-      .order("name");
-
-    if (error) {
+    const data = await listFarmerFarms({ data: { farmerId: f.id } }).catch((error) => {
       setFormHydrated(false);
       toast.error(`Could not load farms: ${error.message}`);
-      return;
-    }
+      return null;
+    });
+    if (!data) return;
 
     const editData: FarmerDraft = {
       ...f,
