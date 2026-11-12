@@ -7,6 +7,10 @@ import {
   listCollectionFarms,
   getApprovedWarehousePurchaseIds,
   getRecentCollections,
+  getCurrentCollectionFarmer,
+  getSavedCollectionDetails,
+  syncCollectionWarehouseLots,
+  deleteCollectionPurchase,
 } from "@/lib/purchase.functions";
 import { db } from "@/lib/db";
 import { useAuth } from "@/lib/auth-context";
@@ -503,8 +507,7 @@ function PurchaseEntryPage() {
 
   const del = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("purchases").delete().eq("id", id);
-      if (error) throw error;
+      await deleteCollectionPurchase({ data: { id } });
     },
     onSuccess: () => {
       toast.success("Entry deleted");
@@ -545,8 +548,7 @@ function PurchaseEntryPage() {
     try {
       const f = farmer, d = form, c = calc;
       const id = await save.mutateAsync();
-      const { data: saved } = await db.from("purchases")
-        .select("order_no,receipt_no,drying_ratio").eq("id", id).single();
+      const saved = await getSavedCollectionDetails({ data: { id } });
       sendWhatsApp(f, d, c, {
         order_no: saved?.order_no ?? saved?.receipt_no ?? null,
         drying_ratio: saved?.drying_ratio ?? null,
@@ -709,13 +711,10 @@ function PurchaseEntryPage() {
       }));
 
       try {
-        const { data: latestFarmer, error } = await supabase
-          .from("farmers")
-          .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge")
-          .eq("id", selectedFarmer.id)
-          .single();
-
-        if (error) throw error;
+        const latestFarmer = await getCurrentCollectionFarmer({
+          data: { farmerId: selectedFarmer.id },
+        });
+        if (!latestFarmer) throw new Error("Farmer not found");
 
         const latestDefaultRate = latestFarmer?.default_rate_per_kg ?? 0;
 
