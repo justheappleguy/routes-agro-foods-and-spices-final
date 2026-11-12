@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS public.sorting (
   additional_charges numeric(12,2) NOT NULL DEFAULT 0, additional_comments text,
   amount_paid numeric NOT NULL DEFAULT 0, pending_amount numeric NOT NULL DEFAULT 0,
   payment_status text NOT NULL DEFAULT 'pending', notes text,
-  created_by text REFERENCES auth."user"(id) ON DELETE SET NULL,
+  created_by uuid REFERENCES auth."user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS sorting_sort_date_idx ON public.sorting(sort_date DESC);
@@ -135,7 +135,7 @@ CREATE TABLE IF NOT EXISTS public.payments (
   sorting_id uuid REFERENCES public.sorting(id) ON DELETE SET NULL,
   amount numeric(14,2) NOT NULL, additional_charges numeric(12,2) NOT NULL DEFAULT 0,
   additional_comments text, method text, reference_no text, notes text,
-  created_by text REFERENCES auth."user"(id) ON DELETE SET NULL,
+  created_by uuid REFERENCES auth."user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS payments_date_idx ON public.payments(payment_date DESC);
@@ -156,7 +156,7 @@ CREATE TABLE IF NOT EXISTS public.warehousing (
   amount_received numeric NOT NULL DEFAULT 0, pending_amount numeric NOT NULL DEFAULT 0,
   payment_status text NOT NULL DEFAULT 'pending', remarks text,
   status text NOT NULL DEFAULT 'in_storage',
-  created_by text REFERENCES auth."user"(id) ON DELETE SET NULL,
+  created_by uuid REFERENCES auth."user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
 
