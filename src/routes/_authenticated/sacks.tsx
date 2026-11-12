@@ -152,6 +152,7 @@ function SackSummaryPage() {
     total: filteredSummary.reduce((s, r) => s + r.total_sacks, 0),
     cost: filteredSummary.reduce((s, r) => s + r.sack_cost, 0),
     used: filteredSummary.reduce((s, r) => s + r.routes_sacks_used, 0),
+    own: filteredSummary.reduce((s, r) => s + r.own_sacks, 0),
     returned: filteredSummary.reduce((s, r) => s + r.returned, 0),
     balance: filteredSummary.reduce((s, r) => s + r.balance, 0),
     paid: filteredSummary.reduce((s, r) => s + r.paid_sacks, 0),
@@ -296,7 +297,7 @@ function SackSummaryPage() {
       </Card>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label="Total Sacks Used" value={String(totals.used)} />
+        <Stat label="Total Sacks Used" value={String(totals.total)} />
         <Stat label="Total Sack Cost" value={inr(totals.cost)} />
         <Stat label="Sacks Returned" value={String(totals.returned)} />
         <Stat label="Amount Due" value={inr(totals.due)} />
@@ -310,20 +311,22 @@ function SackSummaryPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/30 text-left">
               <tr>
-                <H>Farmer</H><H right>Total Sacks Used</H><H right>Rate / Sack</H><H right>Total Sack Cost</H>
+                <H>Farmer</H><H right>Total Sacks</H><H right>Farmer Own Sacks</H><H right>Routes Sacks Used</H><H right>Rate / Sack</H><H right>Total Sack Cost</H>
                 <H right>Returned</H><H right>To Return</H><H right>Billed</H><H right>Amount Due</H><H right>Refund Due</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {isLoading && <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!isLoading && filteredSummary.length === 0 && (
-                <tr><td colSpan={9} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={10} className="p-10 text-center text-muted-foreground">
                   No sack activity yet. Sacks flow in automatically from Drying &amp; Polishing.
                 </td></tr>
               )}
               {filteredSummary.map((r) => (
                 <tr key={r.farmer_id} className="hover:bg-muted/30">
                   <td className="px-3 py-3 font-medium">{r.farmer_name}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.own_sacks}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{r.routes_sacks_used}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{inr(SACK_RATE)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(r.sack_cost)}</td>
@@ -337,6 +340,8 @@ function SackSummaryPage() {
               {filteredSummary.length > 0 && (
                 <tr className="bg-muted/30 font-semibold">
                   <td className="px-3 py-3">Total</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.total}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.own}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.used}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(SACK_RATE)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(totals.cost)}</td>
