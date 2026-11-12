@@ -194,3 +194,33 @@ export const getPaymentsSourceData=createServerFn({method:"GET"}).handler(async(
  const entries=await Promise.all(queries.map(async([key,sql])=>[key,(await appPool.query(sql)).rows] as const));
  return Object.fromEntries(entries);
 });
+
+export const getDashboardSnapshot=createServerFn({method:"GET"}).validator((x:{from:string;to:string;today:string;monthStart:string;twelveMonthsAgo:string})=>x).handler(async({data})=>{
+ const {appPool}=await database();
+ const q=async(sql:string,params:any[]=[]) => (await appPool.query(sql,params)).rows;
+ const [today,monthly,farmers,all,recentP,recentS,recentW,warehouse,lifetime,stockRows,allSort,allWh,godown]=await Promise.all([
+  q("select id,farmer_id,gross_amount,net_weight,payment_status from public.purchases where purchase_date=$1",[data.today]),
+  q("select gross_amount,net_weight,purchase_date,payment_status from public.purchases where purchase_date >= $1",[data.monthStart]),
+  q("select id from public.farmers"),
+  q("select purchase_date,gross_amount,raw_qty_kg,amount_paid from public.purchases where purchase_date >= $1",[data.twelveMonthsAgo]),
+  q("select p.id,p.purchase_date,p.gross_amount,p.net_weight,p.payment_status,f.name as farmer_name from public.purchases p left join public.farmers f on f.id=p.farmer_id order by p.created_at desc limit 4"),
+  q("select id,sort_date,customer_name,amount,payment_status,notes from public.sorting order by created_at desc limit 4"),
+  q("select id,entry_date,farmer_name,total_amount,warehouse_charge,payment_status from public.warehousing order by created_at desc limit 4"),
+  q("select net_weight,warehouse_charge,storage_days,status,entry_date from public.warehousing where entry_date >= $1 and entry_date <= $2",[data.from,data.to]),
+  q("select raw_qty_kg,gross_amount,farmer_id from public.purchases"),
+  q("select id,dry_qty_kg,dispatched_qty_kg,dispatch_status,farmer_id from public.purchases"),
+  q("select sort_date,amount,amount_paid from public.sorting"),
+  q("select entry_date,total_amount,warehouse_charge,amount_received from public.warehousing"),
+  q("select status,total_weight,dispatched_weight from public.warehouse_lots")
+ ]);
+ const wrap=(rows:any[])=>({data:rows,error:null});
+ return {today:wrap(today),monthly:wrap(monthly),farmers:{count:farmers.length,error:null},all:wrap(all),recentP:wrap(recentP.map(r=>({...r,farmer:{name:r.farmer_name}}))),recentS:wrap(recentS),recentW:wrap(recentW),warehouse:wrap(warehouse),lifetime:wrap(lifetime),stockRows:wrap(stockRows),allSort:wrap(allSort),allWh:wrap(allWh),godown:wrap(godown)};
+});
+export const getDashboardPeriodData=createServerFn({method:"GET"}).validator((x:{from:string;to:string})=>x).handler(async({data})=>{
+ const {appPool}=await database();const [purchases,sorting,warehousing]=await Promise.all([
+  appPool.query("select purchase_date,gross_amount,raw_qty_kg,rate,dry_qty_kg,dispatch_status,amount_paid,pending_amount,farmer_id,additional_charges from public.purchases where purchase_date >= $1 and purchase_date <= $2",[data.from,data.to]),
+  appPool.query("select sort_date,amount,amount_paid,pending_amount,additional_charges,notes from public.sorting where sort_date >= $1 and sort_date <= $2",[data.from,data.to]),
+  appPool.query("select entry_date,total_amount,warehouse_charge,amount_received,pending_amount from public.warehousing where entry_date >= $1 and entry_date <= $2",[data.from,data.to])
+ ]);
+ return {purchases:{data:purchases.rows},sorting:{data:sorting.rows},warehousing:{data:warehousing.rows}};
+});
