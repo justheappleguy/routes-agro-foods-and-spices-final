@@ -253,7 +253,7 @@ export const savePaymentLedgerEntry=createServerFn({method:"POST"}).validator((x
 export const processPaymentTransaction=createServerFn({method:"POST"}).validator((x:{
  mode:"single"|"bulk"|"farmer_summary"|"delete";
  payment?:Record<string,unknown>;
- allocations?:Array<{source:string;id:string;farmer_id?:string|null;farm_id?:string|null;amount:number;total?:number;paid?:number;advanceAdjusted?:number;autoAdvanceApplied?:number;sack_payment_id?:string}>;
+ allocations?:Array<{source:string;id:string;farmer_id?:string|null;farm_id?:string|null;amount:number;total?:number;paid?:number;advanceAdjusted?:number;autoAdvanceApplied?:number;advanceUsed?:number;sack_payment_id?:string}>;
  advanceAmount?:number;
  paymentId?:string;
 })=>x).handler(async({data})=>{
@@ -341,7 +341,7 @@ export const processPaymentTransaction=createServerFn({method:"POST"}).validator
    if(!row.rows[0])throw new Error("Receivable not found: "+a.id);
    const total=Math.max(0,Number(a.total??row.rows[0][t.total]??0));
    const oldPaid=Math.max(0,Number(row.rows[0][t.paid]??a.paid??0));
-   const advance=a.source==="collection"?Math.max(0,Number(a.autoAdvanceApplied??0)):0;
+   const advance=a.source==="collection"?Math.max(0,Number(a.autoAdvanceApplied??0))+Math.max(0,Number(a.advanceUsed??0)):0;
    const paid=Math.min(total,round(oldPaid+advance+amount));
    const pending=round(Math.max(0,total-paid));
    const fields=[t.paid+"=$1","pending_amount=$2","payment_status=$3"];
