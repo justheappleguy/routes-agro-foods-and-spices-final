@@ -104,3 +104,37 @@ export const saveSortingEntry=createServerFn({method:"POST"}).validator((x:{id?:
   await c.query("commit");return {ok:true};
  }catch(e){await c.query("rollback");throw e;}finally{c.release();}
 });
+
+export const listPurchaseHistory=createServerFn({method:"GET"}).validator((x:{from?:string;to?:string;dispatchFilter:string;transportFilter:string})=>x).handler(async({data})=>{
+ const {appPool}=await database();const vals:any[]=[];const where:string[]=[];
+ if(data.from){vals.push(data.from);where.push("p.purchase_date >= $"+vals.length);}
+ if(data.to){vals.push(data.to);where.push("p.purchase_date <= $"+vals.length);}
+ if(data.dispatchFilter==="purchased_by_routes"){vals.push("purchased_by_routes");where.push("p.dispatch_type = $"+vals.length);}
+ else if(data.dispatchFilter!=="all"){vals.push(data.dispatchFilter);where.push("p.dispatch_status = $"+vals.length);}
+ if(data.transportFilter==="yes")where.push("p.used_transportation = true");
+ if(data.transportFilter==="no")where.push("p.used_transportation = false");
+ const r=await appPool.query(`select p.*,f.name as farmer_name,f.mobile as farmer_mobile,fa.name as farm_name from public.purchases p left join public.farmers f on f.id=p.farmer_id left join public.farms fa on fa.id=p.farm_id ${where.length?"where "+where.join(" and "):""} order by p.purchase_date desc,p.created_at desc`,vals);
+ return {rows:r.rows,total:r.rowCount??r.rows.length};
+});
+export const listFarmerExportOptions=createServerFn({method:"GET"}).handler(async()=>{
+ const {appPool}=await database();const r=await appPool.query("select id,name from public.farmers order by name");return r.rows;
+});
+export const listFarmerExportFarms=createServerFn({method:"GET"}).validator((x:{farmerId:string})=>x).handler(async({data})=>{
+ const {appPool}=await database();const r=await appPool.query("select id,name from public.farms where farmer_id=$1 order by name",[data.farmerId]);return r.rows;
+});
+export const listFarmerExportRows=createServerFn({method:"GET"}).validator((x:{farmerId:string;farmId:string;from?:string;to?:string;status:string})=>x).handler(async({data})=>{
+ const {appPool}=await database();const vals:any[]=[data.farmerId];const w=["p.farmer_id=$1"];
+ if(data.farmId!=="all"){vals.push(data.farmId);w.push("p.farm_id=$"+vals.length);}
+ if(data.from){vals.push(data.from);w.push("p.purchase_date >= $"+vals.length);}
+ if(data.to){vals.push(data.to);w.push("p.purchase_date <= $"+vals.length);}
+ if(data.status!=="all"){vals.push(data.status);w.push("p.payment_status=$"+vals.length);}
+ const r=await appPool.query("select p.purchase_date,p.raw_qty_kg,p.dry_qty_kg,p.dispatched_qty_kg,p.dispatch_status,p.dispatch_date,p.drying_ratio,p.rate,p.gross_amount,p.additional_charges, p.payment_status,fa.name as farm_name from public.purchases p left join public.farms fa on fa.id=p.farm_id where "+w.join(" and ")+" order by p.purchase_date asc",vals);
+ return r.rows;
+});
+export const dispatchPurchaseOrders=createServerFn({method:"POST"}).validator((x:{ids:string[];date:string;type:string})=>x).handler(async({data})=>{
+ const {appPool,userId}=await database(true);if(!data.ids.length)throw new Error("No dispatchable orders selected");
+ const c=await appPool.connect();try{await c.query("begin");
+ await c.query("update public.purchases set dispatch_status='dispatched',dispatch_type=$1,dispatch_date=$2,dispatched_by=$3,collection_status='dispatched',updated_at=now() where id=any($4::uuid[])",[data.type,data.date,userId,data.ids]);
+ await c.query("commit");return data.ids.length;
+ }catch(e){await c.query("rollback");throw e;}finally{c.release();}
+});
