@@ -174,3 +174,23 @@ export const listActiveWarehousePurchaseIds=createServerFn({method:"GET"}).handl
  const {appPool}=await database();const r=await appPool.query("select purchase_ids,total_weight,dispatched_weight from public.warehouse_lots where status in ('hold','waiting_approval','approved')");
  const ids:string[]=[];for(const lot of r.rows){if(Number(lot.total_weight??0)-Number(lot.dispatched_weight??0)<=0.001)continue;ids.push(...(lot.purchase_ids??[]));}return [...new Set(ids)];
 });
+
+export const getPaymentsSourceData=createServerFn({method:"GET"}).handler(async()=>{
+ const {appPool}=await database();
+ const queries=[
+  ["farmers","select id,name,mobile,whatsapp,previous_balance,previous_balance_paid,previous_balance_date,previous_balance_note,previous_balance_original from public.farmers order by name,id"],
+  ["farms","select id,farmer_id,name,location,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note from public.farms order by name,id"],
+  ["purchases","select p.id,p.purchase_date,p.order_no,p.receipt_no,p.gross_amount,p.amount_paid,p.pending_amount,p.payment_status,p.farmer_id,p.farm_id,p.dry_qty_kg,p.raw_qty_kg,p.net_weight,p.farm_name_snapshot,p.advance_adjusted_amount,p.total_sacks_used,p.drying_date,p.dry_sacks_count,f.name as farmer_name,fa.name as farm_name from public.purchases p left join public.farmers f on f.id=p.farmer_id left join public.farms fa on fa.id=p.farm_id order by p.purchase_date desc,p.id"],
+  ["sorting","select id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes from public.sorting order by sort_date desc,id"],
+  ["warehousing","select id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status from public.warehousing order by entry_date desc,id"],
+  ["openingPayments","select farmer_id,amount,reference_no,notes,direction from public.payments where direction='out' order by id"],
+  ["lots","select id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,dispatched_weight,status from public.warehouse_lots where status in ('approved','released') order by id"],
+  ["sackUse","select p.id,p.farmer_id,p.purchase_date,p.drying_date,p.total_sacks_used,p.dry_sacks_count,p.farm_name_snapshot,f.name as farmer_name from public.purchases p left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc,p.id"],
+  ["sackReturns","select id,farmer_id,return_date,sacks_returned from public.sack_returns order by return_date desc,id"],
+  ["sackPayments","select id,farmer_id,payment_date,sacks_paid,amount from public.sack_payments order by payment_date desc,id"],
+  ["ledger","select p.*,f.name as farmer_name from public.payments p left join public.farmers f on f.id=p.farmer_id order by p.payment_date desc,p.created_at desc"],
+  ["paymentFacts","select id,payment_date,amount,direction,farmer_id,party_name from public.payments order by payment_date desc,id"]
+ ];
+ const entries=await Promise.all(queries.map(async([key,sql])=>[key,(await appPool.query(sql)).rows] as const));
+ return Object.fromEntries(entries);
+});
