@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { db } from "@/lib/db";
+import { getFarmerContactForLot, getLotCollections, getWarehouseReleaseSources, updateWarehouseLotStatus } from "@/lib/operations.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,24 +75,9 @@ export function AutoGodown() {
       const lotIds = groups.released.map((l) => l.id);
       const purchaseIds = Array.from(new Set(groups.released.flatMap((l) => l.purchase_ids ?? []).filter(Boolean)));
       const map = new Map<string, string>();
-      const [warehouseDispatches, collectionDispatches] = await Promise.all([
-        db.from("warehouse_lot_dispatches" as any).select("lot_id").in("lot_id", lotIds),
-        purchaseIds.length
-          ? db.from("purchase_dispatches" as any).select("purchase_id").in("purchase_id", purchaseIds)
-          : Promise.resolve({ data: [], error: null } as any),
-      ]);
-      const warehouseLotIds = new Set<string>();
-      if (!warehouseDispatches.error) {
-        for (const row of (warehouseDispatches.data ?? []) as any[]) {
-          if (row.lot_id) warehouseLotIds.add(row.lot_id);
-        }
-      }
-      const collectionPurchaseIds = new Set<string>();
-      if (!collectionDispatches.error) {
-        for (const row of (collectionDispatches.data ?? []) as any[]) {
-          if (row.purchase_id) collectionPurchaseIds.add(row.purchase_id);
-        }
-      }
+      const sources = await getWarehouseReleaseSources({ data: { lotIds, purchaseIds } });
+      const warehouseLotIds = new Set<string>(sources.warehouseLotIds);
+      const collectionPurchaseIds = new Set<string>(sources.collectionPurchaseIds);
       for (const lot of groups.released) {
         const fromWarehouse = warehouseLotIds.has(lot.id);
         const fromCollectionDispatch = (lot.purchase_ids ?? []).some((id) => collectionPurchaseIds.has(id));
@@ -122,15 +107,7 @@ export function AutoGodown() {
     mutationFn: async () => {
       if (!approveLot) return;
       if (!approveDate) throw new Error("Select the approval date");
-      const now = new Date();
-      const { error } = await db.from("warehouse_lots").update({
-        status: "approved",
-        approval_date: approveDate,
-        approval_time: now.toTimeString().slice(0, 8),
-        approved_by: user?.id ?? null,
-        approved_by_name: user?.email ?? null,
-      }).eq("id", approveLot.id);
-      if (error) throw error;
+      await updateWarehouseLotStatus({ data: { lotId: approveLot.id, status: "approved", approvalDate: approveDate } });
     },
     onSuccess: () => {
       play("warehouse", "Approved — charges start now");
@@ -142,10 +119,7 @@ export function AutoGodown() {
   });
   const reject = useMutation({
     mutationFn: async (lot: WarehouseLot) => {
-      const { error } = await db.from("warehouse_lots")
-        .update({ status: "rejected", rejected_at: new Date().toISOString() })
-        .eq("id", lot.id);
-      if (error) throw error;
+      await updateWarehouseLotStatus({ data: { lotId: lot.id, status: "rejected" } });
     },
     onSuccess: () => { toast.success("Godown entry rejected"); invalidate(); },
     onError: (e: any) => toast.error(e.message),
@@ -179,11 +153,8 @@ export function AutoGodown() {
     onError: (e: any) => toast.error(e.message),
   });
   const sendReminder = async (lot: WarehouseLot) => {
-    const { data } = await db.from("farmers")
-      .select("mobile,whatsapp")
-      .eq("id", lot.farmer_id)
-      .maybeSingle();
-    const phone = ((data as any)?.whatsapp || (data as any)?.mobile || "").trim();
+    const data = await getFarmerContactForLot({ data: { farmerId: lot.farmer_id } });
+    const phone = ((data?.whatsapp as string | null) || (data?.mobile as string | null) || "").trim();
     if (!phone) { toast.error(`No WhatsApp/mobile number saved for ${lot.farmer_name}. Add it on the Farmers page.`); return; }
     const ok = openWhatsApp(phone, godownReminderMessage({
       farmer_name: lot.farmer_name,
@@ -202,9 +173,8 @@ export function AutoGodown() {
     return (
       <Card className="border-amber-500/40">
         <CardContent className="p-5 text-sm text-muted-foreground">
-          Automatic godown tables are not installed yet. Run{" "}
-          <code className="font-mono text-xs">supabase/manual/20260804_warehouse_automation.sql</code> in your
-          Supabase SQL editor to enable automatic warehousing.
+          Automatic godown tables are not available in the Neon database yet. Apply the warehouse migration to the Neon project.{" "}
+          <code className="font-mono text-xs">db/migrations/0003_warehouse_dispatch_functions.sql</code> to the Neon database to enable automatic warehousing.
         </CardContent>
       </Card>
     );
@@ -480,18 +450,7 @@ function LotDetailsDialog({ lot, onClose }: { lot: WarehouseLot | null; onClose:
     queryFn: async () => {
       const purchaseIds = Array.from(new Set((lot?.purchase_ids ?? []).filter(Boolean)));
       if (!purchaseIds.length) return [];
-      // Fast path: one focused query against the purchase IDs already stored on the lot.
-      // The previous helper could perform extra work per collection; the modal only needs
-      // these fields, so keep the request small and single-round-trip.
-      const { data, error } = await db
-        .from("purchases")
-        .select(
-          "id,order_no,receipt_no,purchase_date,raw_qty_kg,dry_qty_kg,dispatched_qty_kg,dispatch_status,collection_status,drying_date,polishing_date",
-        )
-        .in("id", purchaseIds);
-      if (error) throw error;
-      const byId = new Map((data ?? []).map((row: any) => [row.id, row]));
-      return purchaseIds.map((id) => byId.get(id)).filter(Boolean) as any[];
+      return getLotCollections({ data: { ids: purchaseIds } });
     },
   });
   return (
