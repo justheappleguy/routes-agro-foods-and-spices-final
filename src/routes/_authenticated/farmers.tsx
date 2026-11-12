@@ -1108,30 +1108,7 @@ function FarmerProfileDialog({
 }) {
   const { data, isLoading } = useQuery({
     queryKey: ["farmer-profile", farmer.id],
-    queryFn: async () => {
-      const [purchaseRes, returnRes] = await Promise.all([
-        supabase
-          .from("purchases")
-          .select("id, purchase_date, net_weight, rate, final_amount, total_sacks_used, dry_sacks_count, product:products(name)")
-          .eq("farmer_id", farmer.id)
-          .order("purchase_date", { ascending: false })
-          .order("created_at", { ascending: false }),
-        (supabase as any).from("sack_returns")
-          .select("sacks_returned")
-          .eq("farmer_id", farmer.id),
-      ]);
-      if (purchaseRes.error) throw purchaseRes.error;
-      if (returnRes.error) throw returnRes.error;
-      return {
-        purchases: (purchaseRes.data ?? []) as unknown as Array<{
-          id: string; purchase_date: string; net_weight: number; rate: number; final_amount: number;
-          total_sacks_used: number | null; dry_sacks_count: number | null;
-          product: { name: string } | null;
-        }>,
-        sacksReturned: (returnRes.data ?? []).reduce((sum: number, r: any) =>
-          sum + Math.max(0, Number(r.sacks_returned ?? 0)), 0),
-      };
-    },
+    queryFn: () => getFarmerProfile({ data: { farmerId: farmer.id } })
   });
 
   const stats = useMemo(() => {
