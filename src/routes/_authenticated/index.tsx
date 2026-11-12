@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
-import { supabase } from "@/integrations/supabase/client";
+import { getDashboardSnapshot, getDashboardPeriodData } from "@/lib/operations.functions";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -147,198 +147,31 @@ function Dashboard() {
    // Small live counter for godown entries waiting for approval.
 
    const { data: godown } = useQuery({
-
-     queryKey: ["godown-approvals"],
-
-     queryFn: async () => {
-
-       const { data, error } = await (supabase as any)
-
-         .from("warehouse_lots")
-
-         .select("status,total_weight,dispatched_weight");
-
-       if (error) return { waiting: 0, waitingKg: 0, storedKg: 0 };
-
-       const rows = (data ?? []) as Array<{ status: string; total_weight: number; dispatched_weight: number | null }>;
-
-       const rem = (r: any) => Math.max(0, Number(r.total_weight ?? 0) - Number(r.dispatched_weight ?? 0));
-
-       const waiting = rows.filter((r) => r.status === "waiting_approval");
-
-       return {
-
-         waiting: waiting.length,
-
-         waitingKg: waiting.reduce((s, r) => s + rem(r), 0),
-
-         storedKg: rows.filter((r) => r.status === "approved").reduce((s, r) => s + rem(r), 0),
-
-       };
-
-     },
-
-     retry: false,
-
-     refetchInterval: 60 * 60 * 1000,
-
-     refetchIntervalInBackground: true,
-
-     refetchOnWindowFocus: true,
-
-     refetchOnReconnect: true,
-
+     queryKey:["godown-approvals"],
+     queryFn:async()=>{
+       const rows=await getDashboardSnapshot({data:{from:range.from,to:range.to,today:todayIso(),monthStart:range.from,twelveMonthsAgo:range.from}});
+       const lots=rows.godown.data as Array<{status:string;total_weight:number;dispatched_weight:number|null}>;
+       const rem=(r:any)=>Math.max(0,Number(r.total_weight??0)-Number(r.dispatched_weight??0));
+       const waiting=lots.filter(r=>r.status==="waiting_approval");
+       return {waiting:waiting.length,waitingKg:waiting.reduce((sum,r)=>sum+rem(r),0),storedKg:lots.filter(r=>r.status==="approved").reduce((sum,r)=>sum+rem(r),0)};
+     },retry:false,refetchInterval:60*60*1000,refetchIntervalInBackground:true,refetchOnWindowFocus:true,refetchOnReconnect:true,
    });
 
    const { data: analytics, isLoading: aLoading } = useQuery({
-
-     queryKey: ["dashboard", "period", range.from, range.to],
-
-     queryFn: async () => {
-
-       const [purchases, sortRes, whRes] = await Promise.all([
-
-         supabase.from("purchases")
-
-           .select("purchase_date, gross_amount, raw_qty_kg, rate, dry_qty_kg, dispatch_status, amount_paid, pending_amount, farmer_id, additional_charges")
-
-           .gte("purchase_date", range.from).lte("purchase_date", range.to),
-
-         supabase.from("sorting")
-
-           .select("sort_date, amount, amount_paid, pending_amount, additional_charges, notes")
-
-           .gte("sort_date", range.from).lte("sort_date", range.to),
-
-         supabase.from("warehousing")
-
-           .select("entry_date, total_amount, warehouse_charge, amount_received, pending_amount")
-
-           .gte("entry_date", range.from).lte("entry_date", range.to),
-
-       ]);
-
-       const p = purchases.data ?? [];
-
-       const s = sortRes.data ?? [];
-
-       const w = whRes.data ?? [];
-
-       const totalCollection = p.reduce((sum, r) => sum + Number(r.gross_amount ?? 0), 0);
-
-       const totalSorting = s
-
-         .filter((r: any) => !/^\[GRADING\]/i.test(r.notes ?? ""))
-
-         .reduce((sum, r: any) => sum + Number(r.amount ?? 0), 0);
-
-       const totalGrading = s
-
-         .filter((r: any) => /^\[GRADING\]/i.test(r.notes ?? ""))
-
-         .reduce((sum, r: any) => sum + Number(r.amount ?? 0), 0);
-
-       const totalWarehouse = w.reduce((sum, r: any) => sum + Number(r.total_amount ?? r.warehouse_charge ?? 0), 0);
-
-       const totalQty = p.reduce((sum, r) => sum + Number(r.raw_qty_kg ?? 0), 0);
-
-       const totalDry = p.reduce((sum, r) => sum + Number(r.dry_qty_kg ?? 0), 0);
-
-       const avgWeight = p.length ? totalQty / p.length : 0;
-
-       // Raw / Dry ratio to match Drying page
-
-       const ratioRows = p.filter((r) => Number(r.raw_qty_kg ?? 0) > 0 && Number(r.dry_qty_kg ?? 0) > 0);
-
-       const avgRatio = ratioRows.length
-
-         ? ratioRows.reduce((sum, r) => sum + Number(r.raw_qty_kg) / Number(r.dry_qty_kg), 0) / ratioRows.length
-
-         : 0;
-
-       const totalFarmersPeriod = new Set(p.map((r) => r.farmer_id).filter(Boolean)).size;
-
-       const daysInRange = Math.max(1, Math.round((new Date(range.to).getTime() - new Date(range.from).getTime()) / 86400000) + 1);
-
-       const avgFarmers = totalFarmersPeriod / daysInRange;
-
-       const collectedAmount =
-
-         p.reduce((sum, r) => sum + Number(r.amount_paid ?? 0), 0)
-
-         + s.reduce((sum, r: any) => sum + Number(r.amount_paid ?? 0), 0)
-
-         + w.reduce((sum, r: any) => sum + Number(r.amount_received ?? 0), 0);
-
-       const pendingAmount =
-
-         p.reduce((sum, r) => sum + Number(r.pending_amount ?? 0), 0)
-
-         + s.reduce((sum, r: any) => sum + Number(r.pending_amount ?? 0), 0)
-
-         + w.reduce((sum, r: any) => sum + Number(r.pending_amount ?? 0), 0);
-
-       const overallAmount = totalCollection + totalSorting + totalGrading + totalWarehouse;
-
-       return {
-
-         totalCollection, totalSorting, totalGrading, totalWarehouse,
-
-         totalQty, totalDry, avgWeight, avgRatio,
-
-         totalFarmersPeriod, avgFarmers,
-
-         collectedAmount, pendingAmount, overallAmount, count: p.length,
-
-       };
-
-     },
-
+     queryKey:["dashboard","period",range.from,range.to],
+     queryFn:()=>getDashboardPeriodData({data:{from:range.from,to:range.to}}),
    });
 
    const { data, isLoading } = useQuery({
-
-     queryKey: ["dashboard", range.from, range.to],
-
-     queryFn: async () => {
-
-       const today = new Date();
-
-       const todayStr = todayIso();
-
-       const monthStart = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
-
-       const twelveMonthsAgo = isoDate(new Date(today.getFullYear(), today.getMonth() - 11, 1));
-
-       const [todays, monthly, farmers, all, recentP, recentS, recentW, warehouse, lifetime, stockRows, allSort, allWh] = await Promise.all([
-
-         supabase.from("purchases").select("id, farmer_id, gross_amount, net_weight, payment_status").eq("purchase_date", todayStr),
-
-         supabase.from("purchases").select("gross_amount, net_weight, purchase_date, payment_status").gte("purchase_date", monthStart),
-
-         supabase.from("farmers").select("id", { count: "exact", head: true }),
-
-         supabase.from("purchases").select("purchase_date, gross_amount, raw_qty_kg, amount_paid").gte("purchase_date", twelveMonthsAgo),
-
-         supabase.from("purchases").select("id, purchase_date, gross_amount, net_weight, payment_status, farmer:farmers(name)").order("created_at", { ascending: false }).limit(4),
-
-         supabase.from("sorting").select("id, sort_date, customer_name, amount, payment_status, notes").order("created_at", { ascending: false }).limit(4),
-
-         supabase.from("warehousing").select("id, entry_date, farmer_name, total_amount, warehouse_charge, payment_status").order("created_at", { ascending: false }).limit(4),
-
-         supabase.from("warehousing").select("net_weight, warehouse_charge, storage_days, status, entry_date")
-
-           .gte("entry_date", range.from).lte("entry_date", range.to),
-
-         supabase.from("purchases").select("raw_qty_kg, gross_amount, farmer_id"),
-
-         supabase.from("purchases").select("id, dry_qty_kg, dispatched_qty_kg, dispatch_status, farmer_id"),
-
-         supabase.from("sorting").select("sort_date, amount, amount_paid"),
-
-         supabase.from("warehousing").select("entry_date, total_amount, warehouse_charge, amount_received"),
-
-       ]);
+     queryKey:["dashboard",range.from,range.to],
+     queryFn:async()=>{
+       const today=new Date();const todayStr=todayIso();
+       const monthStart=isoDate(new Date(today.getFullYear(),today.getMonth(),1));
+       const twelveMonthsAgo=isoDate(new Date(today.getFullYear(),today.getMonth()-11,1));
+       const snapshot=await getDashboardSnapshot({data:{from:range.from,to:range.to,today:todayStr,monthStart,twelveMonthsAgo}});
+       const todays=snapshot.today,monthly=snapshot.monthly,farmers=snapshot.farmers,all=snapshot.all;
+       const recentP=snapshot.recentP,recentS=snapshot.recentS,recentW=snapshot.recentW,warehouse=snapshot.warehouse;
+       const lifetime=snapshot.lifetime,stockRows=snapshot.stockRows,allSort=snapshot.allSort,allWh=snapshot.allWh;
 
        const todaysList = todays.data ?? [];
 
