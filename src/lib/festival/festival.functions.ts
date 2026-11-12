@@ -1,65 +1,58 @@
 import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-
-const FESTIVAL_ADMIN_EMAIL = "preejithmohan98@gmail.com";
+import { getRequestHeaders } from "@tanstack/react-start/server";
 
 const HOLIDAY_SOURCE = (year: number) =>
   `https://date.nager.at/api/v3/PublicHolidays/${year}/IN`;
 
 function normalize(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
 type HolidayItem = { date?: string; name?: string; localName?: string };
 
+async function getAuthorizedDb(allowedRoles: string[] = ["admin", "owner", "staff", "accountant"]) {
+  const [{ auth }, { appPool }] = await Promise.all([
+    import("@/lib/auth.server"),
+    import("@/lib/db.server"),
+  ]);
+  const session = await auth.api.getSession({ headers: getRequestHeaders() });
+  if (!session) throw new Error("Unauthorized");
+  const result = await appPool.query<{ role: string }>(
+    "select role::text as role from public.user_roles where user_id = $1",
+    [session.user.id],
+  );
+  const roles = result.rows.map((row) => row.role);
+  if (!roles.some((role) => allowedRoles.includes(role))) throw new Error("Forbidden");
+  return { appPool, session, roles };
+}
+
 /**
- * Fetches the current year's Indian holiday dates from a public calendar
- * source and stores them. Rows flagged `is_manual_override` are preserved.
- *
- * Safe to call from any signed-in user (idempotent); it never deletes data,
- * and a failed fetch simply leaves the previously cached dates in place.
+ * Sync public Indian holiday dates into Neon. Existing manual overrides are
+ * never overwritten; a failed upstream request leaves cached dates intact.
  */
 export const syncFestivalCalendar = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: { year?: number; force?: boolean } | undefined) => ({
+  .validator((input: { year?: number; force?: boolean } | undefined) => ({
     year: input?.year,
     force: input?.force ?? false,
   }))
   .handler(async ({ data }) => {
+    const { appPool } = await getAuthorizedDb();
     const year = data.year ?? new Date().getUTCFullYear();
-    const { supabaseAdmin } = await import(
-      "@/integrations/supabase/client.server"
+    const settingsResult = await appPool.query(
+      "select festival_key, festival_name, match_aliases, fixed_month, fixed_day from public.festival_settings",
     );
-    const db = supabaseAdmin as any;
-
-    const { data: settings, error: settingsError } = await db
-      .from("festival_settings")
-      .select("festival_key, festival_name, match_aliases, fixed_month, fixed_day");
-
-    if (settingsError) throw new Error(settingsError.message);
-
-    const { data: existing } = await db
-      .from("festival_calendar")
-      .select("festival_key, is_manual_override")
-      .eq("year", year);
-
+    const existingResult = await appPool.query(
+      "select festival_key, is_manual_override from public.festival_calendar where year = $1",
+      [year],
+    );
     const overridden = new Set(
-      (existing ?? [])
-        .filter((row: any) => row.is_manual_override)
-        .map((row: any) => row.festival_key as string),
+      existingResult.rows.filter((row) => row.is_manual_override).map((row) => row.festival_key as string),
     );
 
     let holidays: HolidayItem[] = [];
     let sourceOk = true;
-
     try {
-      const response = await fetch(HOLIDAY_SOURCE(year), {
-        headers: { Accept: "application/json" },
-      });
+      const response = await fetch(HOLIDAY_SOURCE(year), { headers: { Accept: "application/json" } });
       if (!response.ok) throw new Error(`Holiday source ${response.status}`);
       holidays = (await response.json()) as HolidayItem[];
     } catch (error) {
@@ -67,113 +60,73 @@ export const syncFestivalCalendar = createServerFn({ method: "POST" })
       console.error("[festival-sync] holiday source unavailable:", error);
     }
 
-    const rows: Record<string, unknown>[] = [];
-
-    for (const setting of settings ?? []) {
-      const key = setting.festival_key as string;
+    let synced = 0;
+    for (const setting of settingsResult.rows) {
+      const key = String(setting.festival_key);
       if (overridden.has(key)) continue;
-
-      const aliases: string[] = (setting.match_aliases ?? []).map(normalize);
+      const aliases: string[] = (setting.match_aliases ?? []).map((value: string) => normalize(value));
       let matchedDate: string | null = null;
-
       if (sourceOk) {
         for (const holiday of holidays) {
-          const names = [holiday.name, holiday.localName]
-            .filter(Boolean)
-            .map((value) => normalize(String(value)));
-
-          const hit = names.some((name) =>
-            aliases.some(
-              (alias) =>
-                alias.length > 2 &&
-                (name === alias || name.includes(alias) || alias.includes(name)),
-            ),
-          );
-
+          const names = [holiday.name, holiday.localName].filter(Boolean).map((value) => normalize(String(value)));
+          const hit = names.some((name) => aliases.some((alias) =>
+            alias.length > 2 && (name === alias || name.includes(alias) || alias.includes(name)),
+          ));
           if (hit && holiday.date && /^\d{4}-\d{2}-\d{2}$/.test(holiday.date)) {
             matchedDate = holiday.date;
             break;
           }
         }
       }
-
-      // Fixed Gregorian festivals never need the online source.
       if (!matchedDate && setting.fixed_month && setting.fixed_day) {
-        matchedDate = `${year}-${String(setting.fixed_month).padStart(2, "0")}-${String(
-          setting.fixed_day,
-        ).padStart(2, "0")}`;
+        matchedDate = `${year}-${String(setting.fixed_month).padStart(2, "0")}-${String(setting.fixed_day).padStart(2, "0")}`;
       }
-
       if (!matchedDate) continue;
 
-      rows.push({
-        festival_key: key,
-        festival_name: setting.festival_name,
-        year,
-        festival_date: matchedDate,
-        source: sourceOk ? "nager.date" : "fixed",
-        is_manual_override: false,
-        last_synced_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
+      await appPool.query(
+        `insert into public.festival_calendar
+          (festival_key, festival_name, year, festival_date, source, is_manual_override, last_synced_at, updated_at)
+         values ($1,$2,$3,$4,$5,false,now(),now())
+         on conflict (festival_key, year) do update set
+          festival_name = excluded.festival_name,
+          festival_date = excluded.festival_date,
+          source = excluded.source,
+          is_manual_override = false,
+          last_synced_at = now(),
+          updated_at = now()
+         where public.festival_calendar.is_manual_override = false`,
+        [key, setting.festival_name, year, matchedDate, sourceOk ? "nager.date" : "fixed"],
+      );
+      synced++;
     }
-
-    if (rows.length > 0) {
-      const { error } = await db
-        .from("festival_calendar")
-        .upsert(rows, { onConflict: "festival_key,year" });
-
-      if (error) throw new Error(error.message);
-    }
-
-    return {
-      year,
-      sourceOk,
-      synced: rows.length,
-      preserved: overridden.size,
-    };
+    return { year, sourceOk, synced, preserved: overridden.size };
   });
 
-/** Admin-only write used by the Festival Settings page. */
+/** Admin-only manual festival date override. */
 export const saveFestivalDate = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator(
-    (input: {
-      festivalKey: string;
-      festivalName: string;
-      year: number;
-      festivalDate: string;
-    }) => input,
-  )
-  .handler(async ({ data, context }) => {
-    const email = String(
-      (context.claims as any)?.email ?? "",
-    ).toLowerCase();
-
-    if (email !== FESTIVAL_ADMIN_EMAIL) {
-      throw new Error("Forbidden");
+  .validator((input: {
+    festivalKey: string;
+    festivalName: string;
+    year: number;
+    festivalDate: string;
+  }) => input)
+  .handler(async ({ data }) => {
+    const { appPool } = await getAuthorizedDb(["admin", "owner"]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data.festivalDate)) {
+      throw new Error("Invalid festival date");
     }
-
-    const { supabaseAdmin } = await import(
-      "@/integrations/supabase/client.server"
+    await appPool.query(
+      `insert into public.festival_calendar
+        (festival_key, festival_name, year, festival_date, source, is_manual_override, last_synced_at, updated_at)
+       values ($1,$2,$3,$4,'manual',true,now(),now())
+       on conflict (festival_key, year) do update set
+        festival_name = excluded.festival_name,
+        festival_date = excluded.festival_date,
+        source = 'manual',
+        is_manual_override = true,
+        last_synced_at = now(),
+        updated_at = now()`,
+      [data.festivalKey, data.festivalName, data.year, data.festivalDate],
     );
-
-    const { error } = await (supabaseAdmin as any)
-      .from("festival_calendar")
-      .upsert(
-        {
-          festival_key: data.festivalKey,
-          festival_name: data.festivalName,
-          year: data.year,
-          festival_date: data.festivalDate,
-          source: "manual",
-          is_manual_override: true,
-          last_synced_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "festival_key,year" },
-      );
-
-    if (error) throw new Error(error.message);
     return { ok: true };
   });
