@@ -2,6 +2,18 @@
 
 These migrations are being prepared for the `backend-migration` branch only.
 
+## Better Auth application setup
+
+The branch now contains:
+- `src/lib/auth.ts`: Better Auth server instance, PostgreSQL pool isolated to the `auth` search path, UUID ID generation, email/password, and TanStack Start cookie plugin.
+- `src/lib/auth-client.ts`: React client.
+- `src/routes/api/auth/$.ts`: Better Auth HTTP handler.
+- `src/lib/auth.functions.ts`: server-side session and role lookup helpers.
+
+Before building/deploying, run `pnpm install` (or `npm install`) locally and commit the regenerated lockfile(s). Both `pnpm-lock.yaml` and `package-lock.json` are tracked; keep the lockfile for the package manager used by Vercel in sync. Then generate the Better Auth SQL with `npx auth@latest generate --config ./src/lib/auth.ts`, inspect it, and commit it under `db/migrations/0001_better_auth.sql`. Do not run the CLI against Neon production.
+
+Required server-only Vercel environment variables: `DATABASE_URL`, `BETTER_AUTH_SECRET` (at least 32 random characters), `BETTER_AUTH_URL`, and optionally `BETTER_AUTH_TRUSTED_ORIGINS` (comma-separated origins). Never use a `VITE_` prefix for these secrets.
+
 ## Required order
 
 1. Configure Better Auth to use PostgreSQL schema `auth`, UUID-formatted IDs (`advanced.database.generateId: "uuid"`), and the TanStack Start cookies plugin. Better Auth's default user table is `auth."user"` when its generated schema is placed in the `auth` namespace; it is not Supabase's `auth.users`.
