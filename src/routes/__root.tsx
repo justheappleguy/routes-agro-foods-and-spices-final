@@ -14,7 +14,6 @@ import appCss from "../styles.css?url";
 import { AuthProvider } from "../lib/auth-context";
 import { ThemeProvider } from "../lib/theme";
 import { FestivalProvider } from "../lib/festival-context";
-import { supabase } from "../integrations/supabase/client";
 import routesLogo from "../assets/routes-logo.png";
 import cardamomBackground from "../assets/cardamom-background.png";
 import { Toaster } from "sonner";
@@ -177,32 +176,6 @@ function RootShell({
   );
 }
 
-function AuthListener() {
-  const router = useRouter();
-  const { queryClient } = Route.useRouteContext();
-
-  useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (
-        event !== "SIGNED_IN" &&
-        event !== "SIGNED_OUT" &&
-        event !== "USER_UPDATED"
-      ) {
-        return;
-      }
-
-      router.invalidate();
-
-      if (event !== "SIGNED_OUT") {
-        queryClient.invalidateQueries();
-      }
-    });
-
-    return () => data.subscription.unsubscribe();
-  }, [router, queryClient]);
-
-  return null;
-}
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
@@ -212,7 +185,6 @@ function RootComponent() {
       <ThemeProvider>
         <FestivalProvider>
           <AuthProvider>
-            <AuthListener />
 
             {/* =====================================================
                 GLOBAL CARDAMOM BACKGROUND
