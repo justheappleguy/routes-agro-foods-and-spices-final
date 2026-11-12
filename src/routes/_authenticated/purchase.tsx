@@ -259,7 +259,7 @@ function PurchaseEntryPage() {
 
   const { data: godownPurchaseIds } = useQuery({
     queryKey: ["warehouse_lots", "approved-ids"],
-    queryFn: () => getRecentCollections({ data: { page: recentPage, pageSize: RECENT_PAGE_SIZE, search: recentSearch } }),rt { createFileRoute, useNavigate } from "@tanstack/react-router";
+    queryFn: () => getRecentCollections({ data: { page: recentPage, pageSize: RECENT_PAGE_SIZE, search: recentSearch } })
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
