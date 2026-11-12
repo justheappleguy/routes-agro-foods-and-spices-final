@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { getFestivalContextData } from "@/lib/festival/festival.functions";
+import { useAuth } from "@/lib/auth-context";
 import {
   resolveActiveFestivals,
   todayIso,
@@ -46,6 +47,7 @@ const SYNC_KEY = "routes.festival.synced";
 const OVERRIDE_KEY = "routes.festival.dateOverride";
 
 export function FestivalProvider({ children }: { children: ReactNode }) {
+  const { session, loading: authLoading } = useAuth();
   const [settings, setSettings] = useState<FestivalSetting[]>([]);
   const [calendar, setCalendar] = useState<FestivalCalendarRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,6 +95,13 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!session?.user?.id) {
+      setSettings([]);
+      setCalendar([]);
+      setLoading(false);
+      return;
+    }
     let mounted = true;
 
     (async () => {
@@ -135,7 +144,7 @@ export function FestivalProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, [load]);
+  }, [load, authLoading, session?.user?.id]);
 
   // Roll over the active day without reloading the app.
   useEffect(() => {
