@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { db } from "@/lib/db";
+import { listDryingRows, saveDryingRow } from "@/lib/operations.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -305,49 +304,22 @@ function DryingPage() {
     if (typeof window === "undefined") return;
     window.localStorage.removeItem(DRYING_DRAFT_KEY);
   };
-  const { data: rows = [], isLoading } = useQuery({
+  const { data: dryingData, isLoading } = useQuery({
     queryKey: ["purchases", "drying"],
-    queryFn: async () => {
-      // Supabase/PostgREST responses are capped. Fetch all records in batches
-      // so older collections remain available, not just the newest 200.
-      const batchSize = 1000;
-      const allRows: Row[] = [];
-
-      for (let from = 0; ; from += batchSize) {
-        const to = from + batchSize - 1;
-        const { data, error } = await db.from("purchases")
-          .select("id, order_no, receipt_no, purchase_date, raw_qty_kg, bags, sacks_count, dryer_no, drying_date, drying_time, polishing_date, polishing_time, dry_qty_kg, dry_sacks_count, total_sacks_used, drying_ratio, dispatch_status, collection_status, dispatched_qty_kg, dispatch_date, updated_at, farm_name_snapshot, farm:farms(name), farmer:farmers(name,mobile)")
-          .order("purchase_date", { ascending: false })
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to);
-
-        if (error) throw error;
-        const batch = (data ?? []) as unknown as Row[];
-        allRows.push(...batch);
-        if (batch.length < batchSize) break;
-      }
-
-      return allRows;
-    },
+    queryFn: () => listDryingRows(),
   });
+  const rows = (dryingData?.rows ?? []).map((r: any) => ({
+    ...r, farm: r.farm_name ? { name: r.farm_name } : null,
+    farmer: { name: r.farmer_name, mobile: r.farmer_mobile },
+  })) as Row[];
+  const godownPurchaseIds = new Set<string>(dryingData?.approvedIds ?? []);
+
   useRealtimeInvalidate(
     ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
     [["purchases"], ["warehouse_lots"]],
     { pollMs: 1_500 },
   );
-  const { data: godownPurchaseIds } = useQuery({
-    queryKey: ["warehouse_lots", "approved-ids"],
-    queryFn: async () => {
-      const { data } = await supabase.from("warehouse_lots" as any)
-        .select("purchase_ids").eq("status", "approved");
-      const ids = new Set<string>();
-      for (const lot of (data ?? []) as any[]) {
-        for (const id of lot.purchase_ids ?? []) ids.add(id);
-      }
-      return ids;
-    },
-  });
+
   const orderedRows = useMemo(() => {
     if (!preservedRowOrder?.length) return rows;
 
@@ -472,8 +444,7 @@ function DryingPage() {
         drying_ratio: dryingRatio,
         collection_status: "process_completed",
       };
-      const { error } = await db.from("purchases").update(payload).eq("id", editing.id);
-      if (error) throw error;
+      await saveDryingRow({ data: { id: editing.id, payload } });
     },
     onSuccess: async () => {
       toast.success("Drying record saved");
