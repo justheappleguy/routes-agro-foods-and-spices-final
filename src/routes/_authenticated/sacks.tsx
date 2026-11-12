@@ -81,7 +81,11 @@ function SackSummaryPage() {
     const ret = ledgerData.returns.map((r: any) => ({ ...r, farmer: { name: r.farmer_name } }));
     const pay = ledgerData.payments.map((r: any) => ({ ...r, farmer: { name: r.farmer_name } }));
     const txns: Txn[] = [];
-    const usedSacks = (r: any) => Number(r.dry_sacks_count ?? 0);
+    const totalSacks = (r: any) => Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0);
+    const ownSacks = (r: any) => Number(r.own_sacks_count ?? 0);
+    const usedSacks = (r: any) => r.routes_sacks_count != null
+      ? Number(r.routes_sacks_count)
+      : Math.max(0, totalSacks(r) - ownSacks(r));
     for (const r of pur) {
       const routes = usedSacks(r);
       if (routes > 0) txns.push({
@@ -107,11 +111,16 @@ function SackSummaryPage() {
       if(!row){row={farmer_id,farmer_name,total_sacks:0,own_sacks:0,routes_sacks_used:0,sack_cost:0,returned:0,balance:0,paid_sacks:0,amount_due:0};map.set(farmer_id,row);}
       return row as SackSummaryRow;
     };
-    for(const r of pur) ensure(r.farmer_id,r.farmer?.name??"—").routes_sacks_used+=usedSacks(r);
+    for(const r of pur) {
+      const row = ensure(r.farmer_id,r.farmer?.name??"—");
+      row.total_sacks += totalSacks(r);
+      row.own_sacks += ownSacks(r);
+      row.routes_sacks_used += usedSacks(r);
+    }
     for(const r of ret) ensure(r.farmer_id,r.farmer?.name??"—").returned+=Number(r.sacks_returned??0);
     for(const r of pay) ensure(r.farmer_id,r.farmer?.name??"—").paid_sacks+=Number(r.sacks_paid??0);
     const summary=[...map.values()].map(r=>{
-      r.total_sacks=r.routes_sacks_used;r.own_sacks=0;r.sack_cost=r.routes_sacks_used*SACK_RATE;
+      r.sack_cost=r.routes_sacks_used*SACK_RATE;
       r.balance=Math.max(0,r.routes_sacks_used-r.returned-r.paid_sacks);r.amount_due=r.balance*SACK_RATE;
       r.refund_due=Math.max(0,r.returned+r.paid_sacks-r.routes_sacks_used)*SACK_RATE;return r;
     }).sort((a,b)=>a.farmer_name.localeCompare(b.farmer_name));
