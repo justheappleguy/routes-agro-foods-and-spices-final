@@ -60,3 +60,76 @@ export const deleteCollectionPurchase = createServerFn({method:"POST"}).validato
  await appPool.query("delete from public.purchases where id=$1",[data.id]);
  return {ok:true};
 });
+
+
+/** Save collection rows and allocate historical farmer advances atomically in Neon. */
+export const saveCollectionPurchase = createServerFn({method:"POST"})
+ .validator((x:{payload:Record<string,unknown>;editingId?:string|null;requestedStatus:"paid"|"partial"|"pending";requestedAmountPaid:number;total:number})=>x)
+ .handler(async({data})=>{
+  const {appPool,userId}=await getDatabase();
+  const client=await appPool.connect();
+  try {
+   await client.query("begin");
+   const role=await client.query("select role::text as role from public.user_roles where user_id=$1",[userId]);
+   if(!role.rows.some((r:any)=>["admin","owner","staff"].includes(r.role))) throw new Error("You do not have permission to save collection entries");
+   const p={...data.payload};
+   const farmerId=String(p.farmer_id??"");
+   if(!farmerId) throw new Error("Farmer is required");
+   const farmer=await client.query("select previous_balance,previous_balance_original from public.farmers where id=$1 for update",[farmerId]);
+   if(!farmer.rowCount) throw new Error("Farmer not found");
+   let advanceAdjusted=0;
+   if(data.editingId){
+    const old=await client.query("select dry_qty_kg,farmer_id from public.purchases where id=$1 for update",[data.editingId]);
+    if(!old.rowCount || String(old.rows[0].farmer_id)!==farmerId) throw new Error("Collection entry not found for this farmer");
+    const dry=Number(old.rows[0].dry_qty_kg??0);
+    if(dry>0) p.drying_ratio=Number(p.raw_qty_kg??0)/dry;
+    delete p.advance_adjusted_amount;
+    p.updated_at=new Date().toISOString();
+   } else {
+    const farms=await client.query("select opening_balance,opening_balance_original from public.farms where farmer_id=$1",[farmerId]);
+    let opening=0;
+    if(farms.rows.length){
+      opening=farms.rows.reduce((s:number,r:any)=>s+Number(r.opening_balance_original!=null?r.opening_balance_original:r.opening_balance??0),0);
+    } else {
+      opening=Number(farmer.rows[0].previous_balance_original!=null?farmer.rows[0].previous_balance_original:farmer.rows[0].previous_balance??0);
+    }
+    const prior=await client.query(
+      "select coalesce(sum(greatest(coalesce(gross_amount,0),0)),0) as purchases from public.purchases where farmer_id=$1 and purchase_date <= $2",
+      [farmerId,p.purchase_date]);
+    const outgoing=await client.query(
+      "select coalesce(sum(greatest(coalesce(amount,0),0)),0) as payments from public.payments where farmer_id=$1 and direction='out' and payment_date <= $2",
+      [farmerId,p.purchase_date]);
+    const balance=opening+Number(prior.rows[0].purchases??0)-Number(outgoing.rows[0].payments??0);
+    advanceAdjusted=Math.min(Math.max(0,-balance),Math.max(0,Number(data.total)||0));
+    let cash=data.requestedStatus==="paid"?Number(data.total)||0:data.requestedStatus==="partial"?Number(data.requestedAmountPaid)||0:0;
+    if(data.requestedStatus==="partial" && cash<=0) throw new Error("Enter Amount Paid for partial payment");
+    cash=Math.min(cash,Math.max(0,(Number(data.total)||0)-advanceAdjusted));
+    const paid=Math.min(Number(data.total)||0,advanceAdjusted+cash);
+    const pending=Math.max(0,(Number(data.total)||0)-paid);
+    p.payment_status=pending<=0.005?"paid":paid>0?"partial":"pending";
+    p.amount_paid=paid;
+    p.pending_amount=pending;
+    p.advance_adjusted_amount=advanceAdjusted;
+    p.staff_id=userId;
+    p.collection_status="in_process";
+   }
+   const keys=Object.keys(p).filter(k=>p[k]!==undefined);
+   const values=keys.map(k=>p[k]);
+   let savedId:string;
+   if(data.editingId){
+    const assignments=keys.map((k,i)=>`${k}=$${i+1}`).join(",");
+    const result=await client.query(`update public.purchases set ${assignments} where id=$${keys.length+1} returning id`,[...values,data.editingId]);
+    if(!result.rowCount) throw new Error("Collection entry not found");
+    savedId=result.rows[0].id;
+   } else {
+    const result=await client.query(`insert into public.purchases (${keys.join(",")}) values (${keys.map((_,i)=>`$${i+1}`).join(",")}) returning id`,values);
+    savedId=result.rows[0].id;
+   }
+   await client.query("select public.sync_warehouse_lots()");
+   await client.query("commit");
+   return {id:savedId,advanceAdjusted};
+  } catch(e) {
+   await client.query("rollback");
+   throw e;
+  } finally {client.release();}
+ });
