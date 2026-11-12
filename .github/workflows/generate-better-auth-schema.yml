@@ -1,6 +1,14 @@
 name: Generate Better Auth migration
 
 on:
+  push:
+    branches:
+      - backend-migration
+    paths:
+      - '.github/workflows/generate-better-auth-schema.yml'
+      - 'src/lib/auth.ts'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
   workflow_dispatch:
 
 permissions:
@@ -33,7 +41,7 @@ jobs:
           NODE_ENV: development
         run: |
           test -n "$DATABASE_URL" || (echo "Missing NEON_MIGRATION_DATABASE_URL repository secret" && exit 1)
-          pnpm exec auth generate --config ./src/lib/auth.ts --output ./db/migrations/0001_better_auth.sql --yes
+          pnpm dlx auth@1.7.12 generate --config ./src/lib/auth.ts --output ./db/migrations/0001_better_auth.sql --yes
 
       - name: Commit generated migration
         run: |
