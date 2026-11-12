@@ -1,10 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeaders } from "@tanstack/react-start/server";
 
 async function getDatabase() {
-  const [{ auth }, { appPool }] = await Promise.all([
+  const [{ auth }, { appPool }, { getRequestHeaders }] = await Promise.all([
     import("@/lib/auth.server"),
     import("@/lib/db.server"),
+    import("@tanstack/react-start/server"),
   ]);
   const session = await auth.api.getSession({ headers: getRequestHeaders() });
   if (!session) throw new Error("Unauthorized");
