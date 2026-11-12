@@ -45,7 +45,12 @@ jobs:
 
       - name: Commit generated migration
         run: |
-          if git diff --quiet -- db/migrations/0001_better_auth.sql; then
+          if [ ! -s db/migrations/0001_better_auth.sql ]; then
+            echo "Expected generated SQL file is missing or empty."
+            find . -maxdepth 3 -name 'schema.sql' -o -name '0001_better_auth.sql'
+            exit 1
+          fi
+          if git diff --quiet -- db/migrations/0001_better_auth.sql && git ls-files --error-unmatch db/migrations/0001_better_auth.sql >/dev/null 2>&1; then
             echo "No generated schema changes."
             exit 0
           fi
