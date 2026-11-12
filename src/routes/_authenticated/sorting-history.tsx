@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { listSortingHistory, deleteSortingHistoryEntry } from "@/lib/operations.functions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,36 +44,18 @@ function SortingHistoryPage() {
   const [q, setQ] = useState("");
 
   const { data, isLoading } = useQuery({
-    queryKey: ["sorting", "history", { from, to, q }],
-    queryFn: async () => {
-      let query = supabase.from("sorting").select("*", { count: "exact" })
-        .order("sort_date", { ascending: false }).order("created_at", { ascending: false });
-      if (from) query = query.gte("sort_date", from);
-      if (to) query = query.lte("sort_date", to);
-      const rows: Row[] = [];
-      let total = 0;
-      for (let offset = 0; ; offset += CHUNK) {
-        const { data, error, count } = await query.range(offset, offset + CHUNK - 1);
-        if (error) throw error;
-        const batch = (data ?? []) as Row[];
-        rows.push(...batch);
-        total = count ?? rows.length;
-        if (batch.length < CHUNK || rows.length >= total) break;
-      }
-      const filtered = q.trim()
-        ? rows.filter((r) =>
-            r.customer_name.toLowerCase().includes(q.toLowerCase()) ||
-            (r.receipt_no ?? "").toLowerCase().includes(q.toLowerCase()),
-          )
-        : rows;
-      return { rows: filtered, total };
+    queryKey:["sorting","history",{from,to,q}],
+    queryFn:async()=>{
+      const result=await listSortingHistory({data:{from:from||undefined,to:to||undefined}});
+      const rows=result.rows as Row[];
+      const filtered=q.trim()?rows.filter(r=>r.customer_name.toLowerCase().includes(q.toLowerCase())||(r.receipt_no??"").toLowerCase().includes(q.toLowerCase())):rows;
+      return {rows:filtered,total:result.total};
     },
   });
 
   const del = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("sorting").delete().eq("id", id);
-      if (error) throw error;
+      await deleteSortingHistoryEntry({data:{id}});
     },
     onSuccess: () => {
       toast.success("Sorting record deleted");
