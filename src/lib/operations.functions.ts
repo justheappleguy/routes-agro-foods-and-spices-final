@@ -45,7 +45,7 @@ export const listSackLedger=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();
  const [farmers,purchases,returns,payments]=await Promise.all([
   appPool.query("select id,name from public.farmers order by name"),
-  appPool.query("select p.id,p.order_no,p.receipt_no,p.purchase_date,p.drying_date,p.farmer_id,p.total_sacks_used,p.dry_sacks_count,p.farm_name_snapshot,f.name as farmer_name from public.purchases p left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc limit 1000"),
+  appPool.query("select p.id,p.order_no,p.receipt_no,p.purchase_date,p.drying_date,p.farmer_id,p.total_sacks_used,p.dry_sacks_count,p.own_sacks_count,p.routes_sacks_count,p.farm_name_snapshot,f.name as farmer_name from public.purchases p left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc limit 1000"),
   appPool.query("select r.id,r.farmer_id,r.return_date,r.sacks_returned,r.notes,f.name as farmer_name from public.sack_returns r left join public.farmers f on f.id=r.farmer_id order by r.return_date desc limit 1000"),
   appPool.query("select p.id,p.farmer_id,p.payment_date,p.sacks_paid,p.rate_per_sack,p.amount,p.method,p.notes,f.name as farmer_name from public.sack_payments p left join public.farmers f on f.id=p.farmer_id order by p.payment_date desc limit 1000")
  ]);
