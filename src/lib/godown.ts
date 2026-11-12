@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { listWarehouseLots, getLotCollections, dispatchStockLot, dispatchPurchaseQuantity, releaseLotsForDispatch } from "@/lib/operations.functions";
 
 export type LotStatus = "hold" | "waiting_approval" | "approved" | "released" | "rejected";
 
@@ -75,36 +75,11 @@ export type LotCollection = {
 
 /** Collections that make up a hidden lot — used by the Details dialog. */
 export async function fetchLotCollections(lot: WarehouseLot): Promise<LotCollection[]> {
-  const ids = lot.purchase_ids ?? [];
-  if (!ids.length) return [];
-  const { data, error } = await db
-    .from("purchases")
-    .select("id, order_no, receipt_no, purchase_date, dry_qty_kg, dispatched_qty_kg, raw_qty_kg, total_sacks_used, drying_date, polishing_date, dispatch_status, collection_status")
-    .in("id", ids)
-    .order("purchase_date", { ascending: true });
-  if (error) throw error;
-  return (data ?? []) as LotCollection[];
+ const ids=lot.purchase_ids??[];if(!ids.length)return [];
+ return await getLotCollections({data:{ids}}) as LotCollection[];
 }
-
-/** Partially (or fully) dispatch stock out of a godown lot. */
-export async function dispatchFromLot(args: {
-  lotId: string;
-  weight: number;
-  date: string;
-  by: string;
-  dispatchType?: string;
-  remarks?: string | null;
-}) {
-  const { data, error } = await db.rpc("dispatch_from_lot", {
-    p_lot_id: args.lotId,
-    p_weight: args.weight,
-    p_date: args.date,
-    p_by: args.by,
-    p_dispatch_type: args.dispatchType ?? "collected_by_farmer",
-    p_remarks: args.remarks ?? null,
-  });
-  if (error) throw error;
-  return data as { dispatched: number; remaining: number; charge: number; days: number };
+export async function dispatchFromLot(args:{lotId:string;weight:number;date:string;by:string;dispatchType?:string;remarks?:string|null}) {
+ return await dispatchStockLot({data:{lotId:args.lotId,weight:args.weight,date:args.date,dispatchType:args.dispatchType,remarks:args.remarks??null}}) as {dispatched:number;remaining:number;charge:number;days:number};
 }
 
 /** Days remaining in the mandatory 15-day hold period. */
@@ -129,19 +104,7 @@ export const lotStatusTone: Record<LotStatus, string> = {
 
 /** Rebuilds hidden lots then returns every lot ordered newest first. */
 export async function fetchWarehouseLots(): Promise<WarehouseLot[]> {
-  await db.rpc("sync_warehouse_lots");
-
-  const result = await db
-    .from("warehouse_lots")
-    .select("*")
-    .order("last_collection_date", { ascending: false });
-
-  if (result.error) {
-    console.error(result.error);
-    throw result.error;
-  }
-
-  return (result.data ?? []) as WarehouseLot[];
+ return await listWarehouseLots() as WarehouseLot[];
 }
 
 /**
@@ -149,78 +112,12 @@ export async function fetchWarehouseLots(): Promise<WarehouseLot[]> {
  * Called when stock is dispatched from the Collection & Dispatch page so the
  * Warehouse page immediately moves that stock into the Released tab.
  */
-export async function releaseLotsForPurchases(
-  purchaseIds: string[],
-  releaseDate: string,
-  releasedBy: string,
-): Promise<number> {
-  if (!purchaseIds.length) return 0;
-
-  const { data, error } = await db
-    .from("warehouse_lots")
-    .select("*")
-    .in("status", ["hold", "waiting_approval", "approved"]);
-  if (error || !data) return 0;
-
-  const affected = (data as WarehouseLot[]).filter((lot) =>
-    (lot.purchase_ids ?? []).some((id) => purchaseIds.includes(id)),
-  );
-
-  for (const lot of affected) {
-    if (lot.status === "approved") {
-      const { error: rpcError } = await db.rpc("release_warehouse_lot", {
-        p_lot_id: lot.id,
-        p_release_date: releaseDate,
-        p_released_by: releasedBy,
-        p_remarks: "Released automatically on dispatch",
-      });
-      if (!rpcError) continue;
-    }
-    const days = lot.approval_date ? daysBetween(lot.approval_date, releaseDate) : 0;
-    const charge =
-      lot.status === "approved"
-        ? Math.round(
-            Number(lot.total_weight ?? 0) *
-              Number(lot.rate_per_kg_per_day ?? GODOWN_RATE) *
-              days *
-              100,
-          ) / 100
-        : 0;
-    const received = Number(lot.amount_received ?? 0);
-    await db
-      .from("warehouse_lots")
-      .update({
-        status: "released",
-        release_date: releaseDate,
-        released_by: releasedBy,
-        storage_days_final: days,
-        final_charge: charge,
-        pending_amount: Math.max(0, charge - received),
-        payment_status:
-          charge > 0 && received >= charge ? "paid" : received > 0 ? "partial" : "pending",
-        remarks: lot.remarks ?? "Released automatically on dispatch",
-      } as never)
-      .eq("id", lot.id);
-  }
-
-  return affected.length;
+export async function releaseLotsForPurchases(purchaseIds:string[],releaseDate:string,_releasedBy:string):Promise<number>{
+ if(!purchaseIds.length)return 0;
+ return await releaseLotsForDispatch({data:{purchaseIds,date:releaseDate}}) as number;
 }
 
 /** Dispatch a quantity out of one collection; keeps the godown lot in sync. */
-export async function dispatchPurchaseQty(args: {
-  purchaseId: string;
-  weight: number;
-  date: string;
-  by: string;
-  dispatchType?: string;
-}) {
-  const { data, error } = await db.rpc("dispatch_purchase_qty", {
-    p_purchase_id: args.purchaseId,
-    p_weight: args.weight,
-    p_date: args.date,
-    p_by: args.by,
-    p_dispatch_type: args.dispatchType ?? "collected_by_farmer",
-  });
-  if (error) throw error;
-  return data as { dispatched: number; remaining: number; charge: number };
+export async function dispatchPurchaseQty(args:{purchaseId:string;weight:number;date:string;by:string;dispatchType?:string}) {
+ return await dispatchPurchaseQuantity({data:{purchaseId:args.purchaseId,weight:args.weight,date:args.date,dispatchType:args.dispatchType}}) as {dispatched:number;remaining:number;charge:number};
 }
