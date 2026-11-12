@@ -21,6 +21,7 @@ const authDatabase = {
 };
 
 export const auth = betterAuth({
+  baseURL: process.env.BETTER_AUTH_URL,
   database: authDatabase,
   emailAndPassword: { enabled: true },
   advanced: {
