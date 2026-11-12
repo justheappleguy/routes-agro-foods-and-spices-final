@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { Pool } from "pg";
+import { PostgresDialect } from "kysely";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString && process.env.NODE_ENV === "production") {
@@ -11,11 +12,16 @@ if (!connectionString && process.env.NODE_ENV === "production") {
 const authPool = new Pool({
   connectionString,
   max: 1,
-  options: "-c search_path=auth",
 });
 
+const authDatabase = {
+  dialect: new PostgresDialect({ pool: authPool }),
+  type: "postgres" as const,
+  schemaName: "auth",
+};
+
 export const auth = betterAuth({
-  database: authPool,
+  database: authDatabase,
   emailAndPassword: { enabled: true },
   advanced: {
     database: {
