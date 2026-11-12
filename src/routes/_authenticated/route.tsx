@@ -2,7 +2,7 @@ import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-context";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { RoutesLogo } from "@/components/brand/Logo";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -38,7 +38,7 @@ function AuthenticatedLayout() {
             Please use an account with admin access.
           </p>
           <Button
-            onClick={async () => { await supabase.auth.signOut(); window.location.href = "/auth"; }}
+            onClick={async () => { await authClient.signOut(); window.location.href = "/auth"; }}
           >
             Sign out
           </Button>
