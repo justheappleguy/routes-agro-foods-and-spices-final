@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { getPaymentsSourceData } from "@/lib/operations.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/lib/db";
 import { lotCharge, lotStorageDays, type WarehouseLot } from "@/lib/godown";
@@ -280,18 +281,15 @@ function PaymentsPage() {
   );
   useDailyRollover();
 
-  const { data: farmers = [] } = useQuery({
-    queryKey: ["farmers", "min"],
-    queryFn: () => fetchAllRows<Farmer>((includeCount) =>
-      (supabase.from("farmers") as any)
-        .select(
-          "id,name,mobile,whatsapp,previous_balance,previous_balance_paid,previous_balance_date,previous_balance_note,previous_balance_original",
-          includeCount ? { count: "exact" } : undefined,
-        )
-        .order("name", { ascending: true })
-        .order("id", { ascending: true }),
-    ),
+  const { data: paymentsSource } = useQuery({
+    queryKey: ["payments", "source-data"],
+    queryFn: () => getPaymentsSourceData(),
+    staleTime: 5000,
   });
+
+
+  const farmers = paymentsSource?.farmers ?? [];
+
 
   type FarmBalanceRow = {
     id: string;
@@ -305,18 +303,8 @@ function PaymentsPage() {
     opening_balance_note?: string | null;
   };
 
-  const { data: farmBalances = [] } = useQuery({
-    queryKey: ["farms", "opening-balances"],
-    queryFn: () => fetchAllRows<FarmBalanceRow>((includeCount) =>
-      (supabase.from("farms") as any)
-        .select(
-          "id,farmer_id,name,location,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note",
-          includeCount ? { count: "exact" } : undefined,
-        )
-        .order("name", { ascending: true })
-        .order("id", { ascending: true }),
-    ),
-  });
+  const farmBalances = (paymentsSource?.farms ?? []) as FarmBalanceRow[];
+
 
   const farmsByFarmer = useMemo(() => {
     const map = new Map<string, FarmBalanceRow[]>();
@@ -354,45 +342,16 @@ function PaymentsPage() {
 
   const { data: receivables = [], isLoading: recLoading } = useQuery({
     queryKey: ["receivables", farmers, farmBalances],
+    enabled: !!paymentsSource,
     queryFn: async () => {
-      const [purchaseRows, sortingRows, warehouseRows, openingPaymentRows] = await Promise.all([
-        fetchAllRows<any>((includeCount) =>
-          (supabase.from("purchases") as any)
-            .select(
-              "id,purchase_date,order_no,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,farm_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,advance_adjusted_amount,farm:farms(name),farmer:farmers(name)",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("purchase_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          (supabase.from("sorting") as any)
-            .select(
-              "id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("sort_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          (supabase.from("warehousing") as any)
-            .select(
-              "id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("entry_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          supabase.from("payments")
-            .select(
-              "farmer_id,amount,reference_no,notes,direction",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .eq("direction", "out")
-            .order("id", { ascending: true }),
-        ),
-      ]);
+      if (!paymentsSource) return [];
+
+      const [purchaseRows, sortingRows, warehouseRows, openingPaymentRows] = [
+        paymentsSource.purchases
+        paymentsSource.sorting
+        paymentsSource.warehousing
+        paymentsSource.openingPayments
+      ];
       const purchases: Receivable[] = purchaseRows.map((r: any) => ({
         source: "collection" as const,
         id: r.id,
@@ -611,15 +570,7 @@ function PaymentsPage() {
       // Automatic warehouse records. Stock still in storage accrues a live
       // daily charge, so it appears here from the approval date onward and the
       // amount grows every day until the lot is released.
-      const lotRows = await fetchAllRows<any>((includeCount) =>
-        (db.from("warehouse_lots") as any)
-          .select(
-            "id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,status",
-            includeCount ? { count: "exact" } : undefined,
-          )
-          .in("status", ["approved", "released"])
-          .order("id", { ascending: true }),
-      );
+      const lotRows = paymentsSource.lots;
       const godown: Receivable[] = lotRows.map((r: any) => {
         const lot = r as WarehouseLot;
         const live = lot.status !== "released";
@@ -647,35 +598,9 @@ function PaymentsPage() {
 
       // Sack charges (₹40 per Routes sack used in Drying & Polishing).
       // Sacks the farmer returns are deducted before billing.
-      const [sackUseRows, sackReturnRows, sackPaymentRows] = await Promise.all([
-        fetchAllRows<any>((includeCount) =>
-          (db.from("purchases") as any)
-            .select(
-              "id,farmer_id,purchase_date,drying_date,total_sacks_used,dry_sacks_count,farm_name_snapshot,farmer:farmers(name)",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("purchase_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          (db.from("sack_returns") as any)
-            .select(
-              "id,farmer_id,return_date,sacks_returned",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("return_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          (db.from("sack_payments") as any)
-            .select(
-              "id,farmer_id,payment_date,sacks_paid,amount",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("payment_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-      ]);
+      const sackUseRows = paymentsSource.sackUse;
+      const sackReturnRows = paymentsSource.sackReturns;
+      const sackPaymentRows = paymentsSource.sackPayments;
       const sackMap = new Map<string, {
         name: string; farm: string | null; used: number; returned: number; paid: number; date: string;
       }>();
