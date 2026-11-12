@@ -2,8 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { getPaymentsSourceData } from "@/lib/operations.functions";
-import { supabase } from "@/integrations/supabase/client";
-import { db } from "@/lib/db";
+import { getPaymentsSourceData } from "@/lib/operations.functions";
 import { lotCharge, lotStorageDays, type WarehouseLot } from "@/lib/godown";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
@@ -598,7 +597,7 @@ function PaymentsPage() {
 
       // Sack charges (₹40 per Routes sack used in Drying & Polishing).
       // Sacks the farmer returns are deducted before billing.
-      const sackUseRows = paymentsSource.sackUse;
+      const sackUseRows = paymentsSource.sackUse.map((r:any)=>({...r,farmer:r.farmer_name?{name:r.farmer_name}:null}));
       const sackReturnRows = paymentsSource.sackReturns;
       const sackPaymentRows = paymentsSource.sackPayments;
       const sackMap = new Map<string, {
@@ -779,18 +778,9 @@ function PaymentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recLoading]);
 
-  const { data: ledgerRows = [], isLoading: ledgerLoading } = useQuery({
-    queryKey: ["payments", "ledger"],
-    queryFn: () => fetchAllRows<PaymentRow>((includeCount) =>
-      supabase.from("payments")
-        .select(
-          "*, farmer:farmers(name)",
-          includeCount ? { count: "exact" } : undefined,
-        )
-        .order("payment_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-    ),
-  });
+  const ledgerRows = (paymentsSource?.ledger ?? []).map((r:any)=>({...r,farmer:r.farmer_name?{name:r.farmer_name}:null})) as PaymentRow[];
+  const ledgerLoading = !paymentsSource;
+
 
   // Filter the complete ledger dataset locally, so older entries remain
   // discoverable and the date/name filters do not stop at the latest 200 rows.
@@ -814,21 +804,8 @@ function PaymentsPage() {
   }, [ledgerRows, ledgerNameFilter, ledgerFromDate, ledgerToDate]);
 
   // Lightweight aggregate feed for month / farmer maths (no joins, no extra columns).
-  const { data: paymentFacts = [] } = useQuery({
-    queryKey: ["payments", "facts"],
-    queryFn: () => fetchAllRows<{
-      id: string; payment_date: string; amount: number;
-      direction: "in" | "out"; farmer_id: string | null; party_name: string | null;
-    }>((includeCount) =>
-      supabase.from("payments")
-        .select(
-          "id,payment_date,amount,direction,farmer_id,party_name",
-          includeCount ? { count: "exact" } : undefined,
-        )
-        .order("payment_date", { ascending: false })
-        .order("id", { ascending: true }),
-    ),
-  });
+  const paymentFacts = paymentsSource?.paymentFacts ?? [];
+
 
   const selectedFarmer = useMemo(
     () => farmers.find((f) => f.id === farmerFilter) ?? null,
