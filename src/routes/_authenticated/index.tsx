@@ -377,7 +377,7 @@ function Dashboard() {
 
        }));
 
-       recent.sort((a, b) => b.date.localeCompare(a.date));
+       recent.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
        return {
 
