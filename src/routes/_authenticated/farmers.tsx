@@ -725,110 +725,30 @@ for (const farmer of farmers) {
 
   const save = useMutation({
     mutationFn: async (payload: FarmerDraft) => {
-      const normalizedName = String(payload.name ?? "").trim().toLowerCase();
-
-      if (!normalizedName) {
-        throw new Error("Farmer Name is required");
-      }
-
-      const { data: duplicateFarmers, error: duplicateCheckError } =
-        await supabase
-          .from("farmers")
-          .select("id, name")
-          .ilike("name", normalizedName);
-
-      if (duplicateCheckError) {
-        throw duplicateCheckError;
-      }
-
-      const hasDuplicateName = (duplicateFarmers ?? []).some(
-        (farmer) => farmer.id !== payload.id
-      );
-
-      if (hasDuplicateName) {
-        throw new Error(
-          `A farmer named "${String(payload.name).trim()}" already exists. Please use a different name.`,
-        );
-      }
-      
-      if (payload.default_rate_per_kg == null || Number(payload.default_rate_per_kg) < 0) {
-        throw new Error("Default Rate per Kg cannot be negative");
-      }
-      
       const { _farms = [], _farmsLoaded = false, ...rest } = payload;
-      const clean: any = { ...rest };
-      
-      Object.keys(clean).forEach((k) => {
-        if ((clean as any)[k] === "") (clean as any)[k] = null;
+      const farmer: Record<string, unknown> = { ...rest };
+      Object.keys(farmer).forEach((key) => {
+        if (farmer[key] === "") farmer[key] = null;
       });
-      
-      clean.default_rate_per_kg = clean.default_rate_per_kg === null ? null : Number(clean.default_rate_per_kg);
-      clean.collection_charge = clean.collection_charge === null ? null : Number(clean.collection_charge);
-      clean.previous_balance = clean.previous_balance === null ? 0 : Number(clean.previous_balance ?? 0);
-      clean.previous_balance_date = clean.previous_balance_date || null;
-      clean.previous_balance_note = clean.previous_balance_note || null;
-      
-      if (clean.id) delete clean.previous_balance_paid;
-      else clean.previous_balance_paid = Math.max(0, Number(clean.previous_balance_paid ?? 0));
+      farmer.default_rate_per_kg = farmer.default_rate_per_kg == null ? null : Number(farmer.default_rate_per_kg);
+      farmer.collection_charge = farmer.collection_charge == null ? null : Number(farmer.collection_charge);
+      farmer.previous_balance = farmer.previous_balance == null ? 0 : Number(farmer.previous_balance);
+      farmer.previous_balance_date = farmer.previous_balance_date || null;
+      farmer.previous_balance_note = farmer.previous_balance_note || null;
+      if (farmer.id) delete farmer.previous_balance_paid;
+      else farmer.previous_balance_paid = Math.max(0, Number(farmer.previous_balance_paid ?? 0));
 
-      let farmerId = clean.id as string | undefined;
-      if (farmerId) {
-        const { error } = await supabase.from("farmers").update(clean).eq("id", farmerId);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase.from("farmers").insert(clean).select("id").single();
-        if (error) throw error;
-        farmerId = (data as { id: string }).id;
-      }
-
-      if (payload.id && payload._farmsLoaded !== true) {
-        throw new Error("Farm data has not finished loading. Please wait a moment and try again.");
-      }
-
-      if (payload._farmsLoaded === true) {
-        const named = _farms.filter((f) => f.name.trim() !== "");
-        const { data: existing, error: existingError } = await supabase
-          .from("farms")
-          .select("id")
-          .eq("farmer_id", farmerId!);
-        if (existingError) throw existingError;
-
-        const keepIds = new Set(named.filter((f) => f.id).map((f) => f.id as string));
-        const removed = (existing ?? [])
-          .map((r: { id: string }) => r.id)
-          .filter((id) => !keepIds.has(id));
-
-        if (removed.length) {
-          const { error } = await supabase.from("farms").delete().in("id", removed);
-          if (error) throw error;
-        }
-
-        for (const f of named) {
-          const fields: any = {
-            name: f.name.trim(),
-            location: f.location || null,
-            transportation_fee:
-              f.transportation_fee == null
-                ? DEFAULT_TRANSPORT_FEE
-                : Number(f.transportation_fee),
-            opening_balance: parseSignedAmount(f.opening_balance),
-            opening_balance_paid: Math.max(0, Number(f.opening_balance_paid ?? 0)),
-            opening_balance_date: f.opening_balance_date || null,
-            opening_balance_note: f.opening_balance_note || null,
-          };
-          if (f.id) {
-            const { error } = await (supabase.from("farms") as any)
-              .update(fields)
-              .eq("id", f.id)
-              .eq("farmer_id", farmerId!);
-            if (error) throw error;
-          } else {
-            const { error } = await (supabase.from("farms") as any)
-              .insert({ farmer_id: farmerId!, ...fields });
-            if (error) throw error;
-          }
-        }
-      }
+      return saveFarmer({
+        data: {
+          farmer,
+          farms: _farms.map((farm) => ({
+            ...farm,
+            opening_balance: parseSignedAmount(farm.opening_balance),
+            opening_balance_paid: Math.max(0, Number(farm.opening_balance_paid ?? 0)),
+          })),
+          farmsLoaded: _farmsLoaded,
+        },
+      });
     },
     onSuccess: (_data, savedFarmer: FarmerDraft) => {
       toast.success("Farmer saved");
@@ -888,10 +808,7 @@ for (const farmer of farmers) {
   }, [dialogOpen, editing, formHydrated]);
 
   const del = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("farmers").delete().eq("id", id);
-      if (error) throw error;
-    },
+    mutationFn: async (id: string) => deleteFarmer({ data: { farmerId: id } }),
     onSuccess: () => {
       toast.success("Farmer deleted");
       qc.invalidateQueries({ queryKey: ["farmers"] });
