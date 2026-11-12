@@ -316,9 +316,9 @@ function SackSummaryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {isLoading && <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!isLoading && filteredSummary.length === 0 && (
-                <tr><td colSpan={10} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={11} className="p-10 text-center text-muted-foreground">
                   No sack activity yet. Sacks flow in automatically from Drying &amp; Polishing.
                 </td></tr>
               )}
