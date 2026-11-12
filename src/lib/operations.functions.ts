@@ -335,7 +335,8 @@ export const processPaymentTransaction=createServerFn({method:"POST"}).validator
     continue;
    }
    if(a.source==="sack"){
-    await c.query("insert into public.sack_payments(farmer_id,payment_date,sacks_paid,rate_per_sack,amount,method,notes,created_by) values($1,$2,$3,$4,$5,$6,$7,$8)",[a.farmer_id??null,payment.payment_date,Math.round(amount/40),40,amount,payment.method??null,payment.notes??"Sack charges payment",userId]);
+    const sack=await c.query("insert into public.sack_payments(farmer_id,payment_date,sacks_paid,rate_per_sack,amount,method,notes,created_by) values($1,$2,$3,$4,$5,$6,$7,$8) returning id",[a.farmer_id??null,payment.payment_date,Math.round(amount/40),40,amount,payment.method??null,payment.notes??"Sack charges payment",userId]);
+    a.sack_payment_id=sack.rows[0]?.id;
     continue;
    }
    const t=tableFor(a.source);
@@ -352,9 +353,9 @@ export const processPaymentTransaction=createServerFn({method:"POST"}).validator
    values.push(a.id);
    await c.query("update public."+t.table+" set "+fields.join(",")+",updated_at=now() where id=$"+values.length,values);
   }
-  if(data.mode==="farmer_summary"){
-   const marker="ROUTES_FARMER_SUMMARY_PAYMENT_V1:"+JSON.stringify({farmer_id:payment.farmer_id,allocations,advanceAmount:round(Number(data.advanceAmount??0))});
-   payment.notes=[String(payment.notes??"Farmer summary payment"),marker].join("\n");
+  if(data.mode==="farmer_summary"||data.mode==="bulk"||data.mode==="single"){
+   const marker="ROUTES_PAYMENT_ALLOCATION_V1:"+JSON.stringify({farmer_id:payment.farmer_id,allocations,advanceAmount:round(Number(data.advanceAmount??0)),mode:data.mode});
+   payment.notes=[String(payment.notes??"Payment allocation"),marker].join("\n");
   }
   const cashAmount=round(Number(payment.amount??0));
   if(cashAmount>0){
