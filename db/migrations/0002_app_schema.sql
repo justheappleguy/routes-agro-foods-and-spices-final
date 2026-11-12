@@ -1,5 +1,5 @@
 -- Routes Agro Foods and Spices: application schema for Neon PostgreSQL.
--- Apply ONLY after Better Auth has created auth.users with UUID primary keys.
+-- Apply ONLY after Better Auth has created auth."user" with UUID primary keys.
 -- This file intentionally contains no Supabase roles, RLS policies, JWT helpers,
 -- Storage, Realtime publication, Supabase auth triggers, or seeded credentials.
 -- Apply to the Neon migration-test branch first, never directly to production.
@@ -11,7 +11,7 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 CREATE TABLE IF NOT EXISTS public.profiles (
-  id text PRIMARY KEY REFERENCES auth."user"(id) ON DELETE CASCADE,
+  id uuid PRIMARY KEY REFERENCES auth."user"(id) ON DELETE CASCADE,
   full_name text, phone text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 CREATE TABLE IF NOT EXISTS public.user_roles (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id text NOT NULL REFERENCES auth."user"(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth."user"(id) ON DELETE CASCADE,
   role public.app_role NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(user_id, role)
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS public.farmers (
   bank_name text, account_number text, ifsc_code text, notes text,
   default_rate_per_kg numeric, collection_charge numeric NOT NULL DEFAULT 0,
   default_transport_fee numeric NOT NULL DEFAULT 1,
-  created_by text REFERENCES auth."user"(id) ON DELETE SET NULL,
+  created_by uuid REFERENCES auth."user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS public.purchases (
   additional_charges numeric(12,2) NOT NULL DEFAULT 0, additional_comments text,
   payment_status text NOT NULL DEFAULT 'pending',
   amount_paid numeric NOT NULL DEFAULT 0, pending_amount numeric NOT NULL DEFAULT 0,
-  remarks text, staff_id text REFERENCES auth."user"(id) ON DELETE SET NULL,
+  remarks text, staff_id uuid REFERENCES auth."user"(id) ON DELETE SET NULL,
   whatsapp_sent_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT purchases_payment_status_check CHECK(payment_status IN ('pending','partial','paid'))
