@@ -138,3 +138,34 @@ export const dispatchPurchaseOrders=createServerFn({method:"POST"}).validator((x
  await c.query("commit");return data.ids.length;
  }catch(e){await c.query("rollback");throw e;}finally{c.release();}
 });
+
+export const listWarehouseLots=createServerFn({method:"GET"}).handler(async()=>{
+ const {appPool}=await database();await appPool.query("select public.sync_warehouse_lots()");
+ const r=await appPool.query("select * from public.warehouse_lots order by last_collection_date desc");return r.rows;
+});
+export const getLotCollections=createServerFn({method:"GET"}).validator((x:{ids:string[]})=>x).handler(async({data})=>{
+ const {appPool}=await database();if(!data.ids.length)return [];
+ const r=await appPool.query("select id,order_no,receipt_no,purchase_date,dry_qty_kg,dispatched_qty_kg,raw_qty_kg,total_sacks_used,drying_date,polishing_date,dispatch_status,collection_status from public.purchases where id=any($1::uuid[]) order by purchase_date asc",[data.ids]);return r.rows;
+});
+export const dispatchStockLot=createServerFn({method:"POST"}).validator((x:{lotId:string;weight:number;date:string;dispatchType?:string;remarks?:string|null})=>x).handler(async({data})=>{
+ const {appPool,userId}=await database(true);const r=await appPool.query("select public.dispatch_from_lot($1,$2,$3,$4,$5,$6) as result",[data.lotId,data.weight,data.date,userId,data.dispatchType??"collected_by_farmer",data.remarks??null]);return r.rows[0]?.result;
+});
+export const dispatchPurchaseQuantity=createServerFn({method:"POST"}).validator((x:{purchaseId:string;weight:number;date:string;dispatchType?:string})=>x).handler(async({data})=>{
+ const {appPool,userId}=await database(true);const r=await appPool.query("select public.dispatch_purchase_qty($1,$2,$3,$4,$5) as result",[data.purchaseId,data.weight,data.date,userId,data.dispatchType??"collected_by_farmer"]);return r.rows[0]?.result;
+});
+export const releaseLotsForDispatch=createServerFn({method:"POST"}).validator((x:{purchaseIds:string[];date:string})=>x).handler(async({data})=>{
+ const {appPool,userId}=await database(true);if(!data.purchaseIds.length)return 0;const c=await appPool.connect();
+ try{await c.query("begin");const lots=await c.query("select * from public.warehouse_lots where status in ('hold','waiting_approval','approved') and purchase_ids && $1::uuid[] for update",[data.purchaseIds]);
+ for(const lot of lots.rows){
+  if(lot.status==="approved"){
+   const released=await c.query("select public.release_warehouse_lot($1,$2,$3,$4) as result",[lot.id,data.date,userId,"Released automatically on dispatch"]);
+   if(released.rows[0]?.result)continue;
+  }
+  const days=lot.approval_date?Math.max(0,Math.round((new Date(data.date).getTime()-new Date(lot.approval_date).getTime())/86400000)):0;
+  const charge=lot.status==="approved"?Math.round(Number(lot.total_weight??0)*Number(lot.rate_per_kg_per_day??0.1)*days*100)/100:0;
+  const received=Number(lot.amount_received??0);
+  await c.query("update public.warehouse_lots set status='released',release_date=$1,released_by=$2,storage_days_final=$3,final_charge=$4,pending_amount=$5,payment_status=$6,remarks=coalesce(remarks,'Released automatically on dispatch') where id=$7",[data.date,userId,days,charge,Math.max(0,charge-received),charge>0&&received>=charge?"paid":received>0?"partial":"pending",lot.id]);
+ }
+ await c.query("commit");return lots.rowCount??0;
+ }catch(e){await c.query("rollback");throw e;}finally{c.release();}
+});
