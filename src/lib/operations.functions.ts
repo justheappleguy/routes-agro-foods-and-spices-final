@@ -240,8 +240,18 @@ export const deleteSortingHistoryEntry=createServerFn({method:"POST"}).validator
 
 export const savePaymentLedgerEntry=createServerFn({method:"POST"}).validator((x:{id?:string|null;payload:Record<string,unknown>})=>x).handler(async({data})=>{
  const {appPool,userId}=await database(true);const allowed=["payment_date","kind","direction","farmer_id","party_name","amount","method","reference_no","notes"];const keys=allowed.filter(k=>Object.prototype.hasOwnProperty.call(data.payload,k));const vals=keys.map(k=>data.payload[k]);
- if(data.id){await appPool.query("update public.payments set "+keys.map((k,i)=>k+"=$"+(i+1)).join(",")+",updated_at=now() where id=$"+(keys.length+1),[...vals,data.id]);}
- else{keys.push("created_by");vals.push(userId);await appPool.query("insert into public.payments ("+keys.join(",")+") values ("+keys.map((_,i)=>"$"+(i+1)).join(",")+")",vals);}
+ if(data.id){
+  const existing=await appPool.query("select notes from public.payments where id=$1 for update",[data.id]);
+  if(!existing.rows[0])throw new Error("Payment entry not found");
+  const existingNotes=String(existing.rows[0].notes??"");
+  if(existingNotes.includes("ROUTES_PAYMENT_ALLOCATION_V1:")||existingNotes.includes("ROUTES_FARMER_SUMMARY_PAYMENT_V1:")){
+   throw new Error("This payment is linked to receivables. Delete it and record the corrected payment instead of editing its allocation.");
+  }
+  await appPool.query("update public.payments set "+keys.map((k,i)=>k+"=$"+(i+1)).join(",")+",updated_at=now() where id=$"+(keys.length+1),[...vals,data.id]);
+ }else{
+  keys.push("created_by");vals.push(userId);
+  await appPool.query("insert into public.payments ("+keys.join(",")+") values ("+keys.map((_,i)=>"$"+(i+1)).join(",")+")",vals);
+ }
  return {ok:true};
 });
 
