@@ -11,7 +11,7 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 CREATE TABLE IF NOT EXISTS public.profiles (
-  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  id text PRIMARY KEY REFERENCES auth."user"(id) ON DELETE CASCADE,
   full_name text, phone text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 CREATE TABLE IF NOT EXISTS public.user_roles (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id text NOT NULL REFERENCES auth."user"(id) ON DELETE CASCADE,
   role public.app_role NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(user_id, role)
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS public.farmers (
   bank_name text, account_number text, ifsc_code text, notes text,
   default_rate_per_kg numeric, collection_charge numeric NOT NULL DEFAULT 0,
   default_transport_fee numeric NOT NULL DEFAULT 1,
-  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_by text REFERENCES auth."user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS public.purchases (
   additional_charges numeric(12,2) NOT NULL DEFAULT 0, additional_comments text,
   payment_status text NOT NULL DEFAULT 'pending',
   amount_paid numeric NOT NULL DEFAULT 0, pending_amount numeric NOT NULL DEFAULT 0,
-  remarks text, staff_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  remarks text, staff_id text REFERENCES auth."user"(id) ON DELETE SET NULL,
   whatsapp_sent_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT purchases_payment_status_check CHECK(payment_status IN ('pending','partial','paid'))
@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS public.sorting (
   additional_charges numeric(12,2) NOT NULL DEFAULT 0, additional_comments text,
   amount_paid numeric NOT NULL DEFAULT 0, pending_amount numeric NOT NULL DEFAULT 0,
   payment_status text NOT NULL DEFAULT 'pending', notes text,
-  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_by text REFERENCES auth."user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS sorting_sort_date_idx ON public.sorting(sort_date DESC);
@@ -135,7 +135,7 @@ CREATE TABLE IF NOT EXISTS public.payments (
   sorting_id uuid REFERENCES public.sorting(id) ON DELETE SET NULL,
   amount numeric(14,2) NOT NULL, additional_charges numeric(12,2) NOT NULL DEFAULT 0,
   additional_comments text, method text, reference_no text, notes text,
-  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_by text REFERENCES auth."user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS payments_date_idx ON public.payments(payment_date DESC);
@@ -156,7 +156,7 @@ CREATE TABLE IF NOT EXISTS public.warehousing (
   amount_received numeric NOT NULL DEFAULT 0, pending_amount numeric NOT NULL DEFAULT 0,
   payment_status text NOT NULL DEFAULT 'pending', remarks text,
   status text NOT NULL DEFAULT 'in_storage',
-  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_by text REFERENCES auth."user"(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
 
