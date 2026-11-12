@@ -234,54 +234,9 @@ function PurchaseEntryPage() {
 
  const { data: recentResult = { rows: [], total: 0 }, isLoading: recentLoading } = useQuery({
   queryKey: ["purchases", "recent", recentPage, recentSearch],
-  queryFn: async () => {
-    const from = recentPage * RECENT_PAGE_SIZE;
-    const to = from + RECENT_PAGE_SIZE - 1;
-    const search = recentSearch.trim();
-
-    let farmerIds: string[] = [];
-
-    if (search) {
-      const { data: farmerMatches, error: farmerError } = await supabase
-        .from("farmers")
-        .select("id")
-        .ilike("name", `%${search}%`);
-
-      if (farmerError) throw farmerError;
-
-      farmerIds = (farmerMatches ?? []).map((f) => f.id);
-    }
-
-    let query = db.from("purchases")
-      .select(
-        "id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)",
-        { count: "exact" },
-      )
-      .order("created_at", { ascending: false });
-
-    if (search) {
-      const conditions = [
-        `order_no.ilike.%${search}%`,
-        `receipt_no.ilike.%${search}%`,
-        `farm_name_snapshot.ilike.%${search}%`,
-      ];
-
-      if (farmerIds.length > 0) {
-        conditions.push(`farmer_id.in.(${farmerIds.join(",")})`);
-      }
-
-      query = query.or(conditions.join(","));
-    }
-
-    const { data, error, count } = await query.range(from, to);
-
-    if (error) throw error;
-
-    return {
-      rows: (data ?? []) as any[],
-      total: count ?? (data?.length ?? 0),
-    };
-  },
+  queryFn: () => getRecentCollections({
+    data: { page: recentPage, pageSize: RECENT_PAGE_SIZE, search: recentSearch },
+  }),
 });
 
   const recentEntries = recentResult.rows;
