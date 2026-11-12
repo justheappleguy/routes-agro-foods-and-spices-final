@@ -244,3 +244,122 @@ export const savePaymentLedgerEntry=createServerFn({method:"POST"}).validator((x
  else{keys.push("created_by");vals.push(userId);await appPool.query("insert into public.payments ("+keys.join(",")+") values ("+keys.map((_,i)=>"$"+(i+1)).join(",")+")",vals);}
  return {ok:true};
 });
+
+
+/**
+ * Payment allocations are committed with their ledger rows in one PostgreSQL
+ * transaction. Only known receivable tables/columns are accepted from clients.
+ */
+export const processPaymentTransaction=createServerFn({method:"POST"}).validator((x:{
+ mode:"single"|"bulk"|"farmer_summary"|"delete";
+ payment?:Record<string,unknown>;
+ allocations?:Array<{source:string;id:string;farmer_id?:string|null;farm_id?:string|null;amount:number;total?:number;paid?:number;advanceAdjusted?:number;autoAdvanceApplied?:number}>;
+ advanceAmount?:number;
+ paymentId?:string;
+})=>x).handler(async({data})=>{
+ const {appPool,userId}=await database(true);
+ const c=await appPool.connect();
+ const round=(n:number)=>Math.round(n*100)/100;
+ const tableFor=(source:string)=>{
+  if(source==="godown")return {table:"warehouse_lots",paid:"amount_received",total:"final_charge"};
+  if(source==="warehouse")return {table:"warehousing",paid:"amount_received",total:"total_amount"};
+  if(source==="sorting"||source==="grading")return {table:"sorting",paid:"amount_paid",total:"amount"};
+  if(source==="collection"||source==="drying")return {table:"purchases",paid:"amount_paid",total:"gross_amount"};
+  throw new Error("Unsupported payment source");
+ };
+ try {
+  await c.query("begin");
+  if(data.mode==="delete"){
+   if(!data.paymentId)throw new Error("Payment entry not found");
+   const found=await c.query("select * from public.payments where id=$1 for update",[data.paymentId]);
+   const payment=found.rows[0];if(!payment)throw new Error("Payment entry not found");
+   const marker="ROUTES_FARMER_SUMMARY_PAYMENT_V1:";
+   const notes=String(payment.notes??"");
+   if(payment.direction==="out"&&notes.includes(marker)){
+    const raw=notes.slice(notes.indexOf(marker)+marker.length).trim();
+    let parsed:any;try{parsed=JSON.parse(raw);}catch{throw new Error("Could not read Farmer Summary payment allocation data");}
+    for(const a of parsed.allocations??[]){
+     const amount=Math.max(0,Number(a.amount??0));if(amount<=0.005)continue;
+     if(a.source==="previous_balance"){
+      const farmId=a.farm_id??(String(a.id).startsWith("opening-farm-")?String(a.id).slice(13):null);
+      if(farmId)await c.query("update public.farms set opening_balance_paid=greatest(0,coalesce(opening_balance_paid,0)-$1) where id=$2",[amount,farmId]);
+      else if(parsed.farmer_id??payment.farmer_id)await c.query("update public.farmers set previous_balance_paid=greatest(0,coalesce(previous_balance_paid,0)-$1) where id=$2",[amount,parsed.farmer_id??payment.farmer_id]);
+      continue;
+     }
+     if(a.source==="sack"){
+      await c.query("delete from public.sack_payments where farmer_id=$1 and payment_date=$2 and amount=$3 and notes=$4",[payment.farmer_id,payment.payment_date,amount,"Sack charges payment"]);
+      continue;
+     }
+     const t=tableFor(a.source);
+     const row=await c.query("select "+t.paid+","+t.total+" from public."+t.table+" where id=$1 for update",[a.id]);
+     if(!row.rows[0])continue;
+     const paid=Math.max(0,Number(row.rows[0][t.paid]??0)-amount);
+     const pending=Math.max(0,Number(row.rows[0][t.total]??0)-paid);
+     await c.query("update public."+t.table+" set "+t.paid+"=$1,pending_amount=$2,payment_status=$3 where id=$4",[paid,pending,pending<=0.005?"paid":paid>0.005?"partial":"pending",a.id]);
+    }
+   } else if(payment.direction==="out"&&payment.farmer_id&&String(payment.reference_no??"").toLowerCase()==="opening balance"){
+    await c.query("update public.farmers set previous_balance_paid=greatest(0,coalesce(previous_balance_paid,0)-$1) where id=$2",[Number(payment.amount??0),payment.farmer_id]);
+   } else if(payment.direction==="out"&&payment.farmer_id&&payment.reference_no){
+    const p=await c.query("select id,gross_amount,amount_paid from public.purchases where farmer_id=$1 and (receipt_no=$2 or order_no=$2) order by case when receipt_no=$2 then 0 else 1 end limit 1 for update",[payment.farmer_id,payment.reference_no]);
+    if(p.rows[0]){
+     const paid=Math.max(0,Number(p.rows[0].amount_paid??0)-Number(payment.amount??0));
+     const pending=Math.max(0,Number(p.rows[0].gross_amount??0)-paid);
+     await c.query("update public.purchases set amount_paid=$1,pending_amount=$2,payment_status=$3 where id=$4",[paid,pending,pending<=0.005?"paid":paid>0.005?"partial":"pending",p.rows[0].id]);
+    }
+   }
+   await c.query("delete from public.payments where id=$1",[data.paymentId]);
+   await c.query("commit");return {ok:true};
+  }
+  const payment=data.payment??{};
+  const allocations=data.allocations??[];
+  if(!allocations.length)throw new Error("No payment allocations supplied");
+  for(const a of allocations){
+   const amount=round(Number(a.amount));if(!Number.isFinite(amount)||amount<=0)throw new Error("Invalid payment allocation");
+   if(a.source==="previous_balance"){
+    if(!a.farmer_id)throw new Error("Previous balance is not linked to a farmer");
+    if(a.farm_id){
+     const row=await c.query("select opening_balance,opening_balance_paid from public.farms where id=$1 for update",[a.farm_id]);
+     if(!row.rows[0])throw new Error("Farm not found");
+     const total=Math.max(0,Number(a.total??row.rows[0].opening_balance??0));
+     const paid=Math.min(total,round(Number(row.rows[0].opening_balance_paid??a.paid??0)+amount));
+     await c.query("update public.farms set opening_balance_paid=$1 where id=$2",[paid,a.farm_id]);
+    }else{
+     const row=await c.query("select previous_balance,previous_balance_paid from public.farmers where id=$1 for update",[a.farmer_id]);
+     if(!row.rows[0])throw new Error("Farmer not found");
+     const total=Math.max(0,Number(a.total??row.rows[0].previous_balance??0));
+     const paid=Math.min(total,round(Number(row.rows[0].previous_balance_paid??a.paid??0)+amount));
+     await c.query("update public.farmers set previous_balance_paid=$1 where id=$2",[paid,a.farmer_id]);
+    }
+    continue;
+   }
+   if(a.source==="sack"){
+    await c.query("insert into public.sack_payments(farmer_id,payment_date,sacks_paid,rate_per_sack,amount,method,notes,created_by) values($1,$2,$3,$4,$5,$6,$7,$8)",[a.farmer_id??null,payment.payment_date,Math.round(amount/40),40,amount,payment.method??null,payment.notes??"Sack charges payment",userId]);
+    continue;
+   }
+   const t=tableFor(a.source);
+   const row=await c.query("select "+t.paid+","+t.total+" from public."+t.table+" where id=$1 for update",[a.id]);
+   if(!row.rows[0])throw new Error("Receivable not found: "+a.id);
+   const total=Math.max(0,Number(a.total??row.rows[0][t.total]??0));
+   const oldPaid=Math.max(0,Number(row.rows[0][t.paid]??a.paid??0));
+   const advance=a.source==="collection"?Math.max(0,Number(a.autoAdvanceApplied??0)):0;
+   const paid=Math.min(total,round(oldPaid+advance+amount));
+   const pending=round(Math.max(0,total-paid));
+   const fields=[t.paid+"=$1","pending_amount=$2","payment_status=$3"];
+   const values:any[]=[paid,pending,pending<=0.005?"paid":paid>0.005?"partial":"pending"];
+   if(a.source==="collection"&&Number(a.advanceAdjusted??0)>0){values.push(Math.min(total,Math.max(0,Number(a.advanceAdjusted))));fields.push("advance_adjusted_amount=$"+values.length);}
+   values.push(a.id);
+   await c.query("update public."+t.table+" set "+fields.join(",")+",updated_at=now() where id=$"+values.length,values);
+  }
+  if(data.mode==="farmer_summary"){
+   const marker="ROUTES_FARMER_SUMMARY_PAYMENT_V1:"+JSON.stringify({farmer_id:payment.farmer_id,allocations,advanceAmount:round(Number(data.advanceAmount??0))});
+   payment.notes=[String(payment.notes??"Farmer summary payment"),marker].join("\n");
+  }
+  const cashAmount=round(Number(payment.amount??0));
+  if(cashAmount>0){
+   await c.query("insert into public.payments(payment_date,kind,direction,farmer_id,party_name,amount,method,reference_no,notes,created_by) values($1,$2,'out',$3,$4,$5,$6,$7,$8,$9)",[
+    payment.payment_date,payment.kind??"collection",payment.farmer_id??null,payment.party_name??null,cashAmount,payment.method??null,payment.reference_no??null,payment.notes??null,userId
+   ]);
+  }
+  await c.query("commit");return {ok:true,recordedCount:allocations.length,amount:cashAmount};
+ }catch(e){await c.query("rollback");throw e;}finally{c.release();}
+});
