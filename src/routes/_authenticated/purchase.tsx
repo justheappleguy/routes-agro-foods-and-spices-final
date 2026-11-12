@@ -1,8 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { db } from "@/lib/db";
+import {
+  listCollectionFarmers, listCollectionFarms, getCurrentCollectionFarmer,
+  getApprovedWarehousePurchaseIds, getRecentCollections,
+} from "@/lib/purchase.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -168,23 +170,13 @@ function PurchaseEntryPage() {
 
   const { data: farmers = [], isLoading: farmersLoading } = useQuery({
     queryKey: ["farmers", "all"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("farmers")
-        .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge").order("name");
-      if (error) throw error;
-      return data as Farmer[];
-    },
+    queryFn: () => listCollectionFarmers() as Promise<Farmer[]>,
   });
 
   const { data: farms = [] } = useQuery({
     queryKey: ["farms", farmer?.id],
     enabled: !!farmer?.id,
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("farms") as any)
-        .select("id,name,location,transportation_fee").eq("farmer_id", farmer!.id).order("name");
-      if (error) throw error;
-      return data as { id: string; name: string; location: string | null; transportation_fee: number | null }[];
-    },
+    queryFn: () => listCollectionFarms({ data: { farmerId: farmer!.id } }),
   });
 
   // A farmer with zero or one farm is treated as a single default farm — no picker.
@@ -312,15 +304,313 @@ function PurchaseEntryPage() {
 
   const { data: godownPurchaseIds } = useQuery({
     queryKey: ["warehouse_lots", "approved-ids"],
-    queryFn: async () => {
-      const { data } = await supabase.from("warehouse_lots" as any)
-        .select("purchase_ids").eq("status", "approved");
-      const ids = new Set<string>();
-      for (const lot of (data ?? []) as any[]) {
-        for (const id of lot.purchase_ids ?? []) ids.add(id);
+    queryFn: () => getRecentCollections({ data: { page: recentPage, pageSize: RECENT_PAGE_SIZE, search: recentSearch } }),rt { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import {
+  listCollectionFarmers, listCollectionFarms, getCurrentCollectionFarmer,
+  getApprovedWarehousePurchaseIds, getRecentCollections,
+} from "@/lib/purchase.functions";
+import { useAuth } from "@/lib/auth-context";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Search, Save, MessageCircle, Check, Plus, Pencil, Trash2, Users, ArrowLeft, Sparkles, Eye } from "lucide-react";
+import { StatusBadge, computeCollectionStatus, dispatchDatesLabel } from "@/lib/order-status";
+import { toast } from "sonner";
+import { inr, kg, fmtDate, todayIso } from "@/lib/format";
+import { timeAgo } from "@/lib/time-ago";
+import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
+import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
+import { historicalOpeningBalance } from "@/lib/advance-accounting";
+import { cn } from "@/lib/utils";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
+
+export const Route = createFileRoute("/_authenticated/purchase")({
+  component: PurchaseEntryPage,
+});
+
+type Farmer = {
+  id: string;
+  name: string;
+  mobile: string;
+  whatsapp: string | null;
+  district: string | null;
+  default_rate_per_kg?: number | null;
+};
+
+
+async function fetchAllChunked<T = any>(buildQuery: (from: number, to: number) => any): Promise<T[]> {
+  const chunkSize = 1000;
+  const rows: T[] = [];
+  for (let from = 0; ; from += chunkSize) {
+    const to = from + chunkSize - 1;
+    const { data, error } = await buildQuery(from, to);
+    if (error) throw error;
+    const batch = (data ?? []) as T[];
+    rows.push(...batch);
+    if (batch.length < chunkSize) break;
+  }
+  return rows;
+}
+
+const num = (v: string | number | undefined) => {
+  const n = Number(v ?? 0);
+  return isNaN(n) ? 0 : n;
+};
+
+const DEFAULT_TRANSPORT_RATE = 1;
+
+const emptyForm = {
+  purchase_date: todayIso(),
+  farm_id: "",
+  bags: "",
+  raw_qty_kg: "",
+  rate: "0",
+  used_transportation: "no",
+  transport_rate: String(DEFAULT_TRANSPORT_RATE),
+  payment_status: "pending" as PaymentStatus,
+  amount_paid: "",
+  additional_charges: "",
+  additional_comments: "",
+  remarks: "",
+};
+
+
+
+type CollectionDisplayStatus =
+  | "in_process"
+  | "process_completed"
+  | "waiting_for_dispatch"
+  | "dispatched";
+
+const getCollectionDisplayStatus = (
+  row: any,
+  isInGodown: boolean,
+): CollectionDisplayStatus => {
+  if (row?.dispatch_status === "dispatched") return "dispatched";
+
+  const dryingCompleted = Boolean(
+    row?.drying_date &&
+    row?.polishing_date &&
+    row?.dry_qty_kg != null &&
+    Number(row.dry_qty_kg) > 0,
+  );
+
+  if (dryingCompleted && isInGodown) return "waiting_for_dispatch";
+  if (dryingCompleted) return "process_completed";
+
+  return "in_process";
+};
+
+const COLLECTION_DISPLAY_STATUS_LABEL: Record<CollectionDisplayStatus, string> = {
+  in_process: "In Process, Waiting for Drying & Polishing",
+  process_completed: "Process Completed",
+  waiting_for_dispatch: "Waiting for Dispatch",
+  dispatched: "Dispatched",
+};
+
+const COLLECTION_DISPLAY_STATUS_CLASS: Record<CollectionDisplayStatus, string> = {
+  in_process:
+    "bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20",
+  process_completed:
+    "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20",
+  waiting_for_dispatch:
+    "bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20",
+  dispatched:
+    "bg-brand/10 text-brand border border-brand/20",
+};
+
+const CollectionDisplayBadge = ({
+  status,
+}: {
+  status: CollectionDisplayStatus;
+}) => (
+  <span
+    className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] leading-3 font-medium whitespace-nowrap ${COLLECTION_DISPLAY_STATUS_CLASS[status]}`}
+  >
+    {COLLECTION_DISPLAY_STATUS_LABEL[status]}
+  </span>
+);
+
+function PurchaseEntryPage() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { user, canWrite } = useAuth();
+
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<"farmer" | "details">("farmer");
+  const [farmer, setFarmer] = useState<Farmer | null>(null);
+  const [farmerSearch, setFarmerSearch] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({ ...emptyForm, purchase_date: todayIso() });
+  const [viewing, setViewing] = useState<any | null>(null);
+  const [recentPage, setRecentPage] = useState(0);
+  const [recentSearch, setRecentSearch] = useState("");
+  useEffect(() => {
+  setRecentPage(0);
+}, [recentSearch]);
+
+  const RECENT_PAGE_SIZE = 50;
+
+  // Transportation confirmation before saving
+  const [transportDialogOpen, setTransportDialogOpen] = useState(false);
+  const [transportChoice, setTransportChoice] = useState<"yes" | "no">("no");
+  const [transportRateDraft, setTransportRateDraft] = useState(
+    String(DEFAULT_TRANSPORT_RATE),
+  );
+  const [pendingSaveAction, setPendingSaveAction] = useState<
+    "save" | "send" | "preview" | null
+  >(null);
+  const [transportApplyToken, setTransportApplyToken] = useState(0);
+
+  const { data: farmers = [], isLoading: farmersLoading } = useQuery({
+    queryKey: ["farmers", "all"],
+    queryFn: () => listCollectionFarmers() as Promise<Farmer[]>,
+  });
+
+  const { data: farms = [] } = useQuery({
+    queryKey: ["farms", farmer?.id],
+    enabled: !!farmer?.id,
+    queryFn: () => listCollectionFarms({ data: { farmerId: farmer!.id } }),
+  });
+
+  // A farmer with zero or one farm is treated as a single default farm — no picker.
+  const multiFarm = farms.length > 1;
+  const selectedFarm = useMemo(
+    () => farms.find((f) => f.id === form.farm_id) ?? (farms.length === 1 ? farms[0] : null),
+    [farms, form.farm_id],
+  );
+
+  const filteredFarmers = useMemo(() => {
+    const s = farmerSearch.trim().toLowerCase();
+    if (!s) return farmers;
+    return farmers.filter((f) =>
+      f.name.toLowerCase().includes(s) ||
+      f.mobile.includes(s) ||
+      (f.whatsapp ?? "").toLowerCase().includes(s) ||
+      (f.district ?? "").toLowerCase().includes(s),
+    );
+  }, [farmers, farmerSearch]);
+
+  const calc = useMemo(() => {
+    const qty = num(form.raw_qty_kg);
+    const rate = num(form.rate);
+    const subtotal = qty * rate;
+    const extras = num(form.additional_charges);
+    const transportRate = num(form.transport_rate);
+    // Transportation Charge = Raw Quantity × Rate per kg
+    const transport = form.used_transportation === "yes" ? qty * transportRate : 0;
+    const total = subtotal + extras + transport;
+    let paid = 0;
+    if (form.payment_status === "paid") paid = total;
+    else if (form.payment_status === "partial") paid = Math.min(num(form.amount_paid), total);
+    const pending = Math.max(0, total - paid);
+    return { subtotal, extras, transportRate, transport, total, paid, pending };
+  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges, form.used_transportation, form.transport_rate]);
+
+  useEffect(() => {
+    if (form.payment_status === "paid") {
+      const t = num(form.raw_qty_kg) * num(form.rate);
+      setForm((s) => ({ ...s, amount_paid: t ? t.toFixed(2) : "" }));
+    } else if (form.payment_status === "pending") {
+      setForm((s) => ({ ...s, amount_paid: "" }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.payment_status]);
+
+  // Farm-specific transportation rate auto-loads (still editable).
+  useEffect(() => {
+    if (editingId) return;
+    const fee = selectedFarm?.transportation_fee ?? DEFAULT_TRANSPORT_RATE;
+    setForm((s) => ({ ...s, transport_rate: String(fee) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedFarm?.id, farms.length]);
+
+
+ const { data: recentResult = { rows: [], total: 0 }, isLoading: recentLoading } = useQuery({
+  queryKey: ["purchases", "recent", recentPage, recentSearch],
+  queryFn: async () => {
+    const from = recentPage * RECENT_PAGE_SIZE;
+    const to = from + RECENT_PAGE_SIZE - 1;
+    const search = recentSearch.trim();
+
+    let farmerIds: string[] = [];
+
+    if (search) {
+      const { data: farmerMatches, error: farmerError } = await supabase
+        .from("farmers")
+        .select("id")
+        .ilike("name", `%${search}%`);
+
+      if (farmerError) throw farmerError;
+
+      farmerIds = (farmerMatches ?? []).map((f) => f.id);
+    }
+
+    let query = db.from("purchases")
+      .select(
+        "id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)",
+        { count: "exact" },
+      )
+      .order("created_at", { ascending: false });
+
+    if (search) {
+      const conditions = [
+        `order_no.ilike.%${search}%`,
+        `receipt_no.ilike.%${search}%`,
+        `farm_name_snapshot.ilike.%${search}%`,
+      ];
+
+      if (farmerIds.length > 0) {
+        conditions.push(`farmer_id.in.(${farmerIds.join(",")})`);
       }
-      return ids;
-    },
+
+      query = query.or(conditions.join(","));
+    }
+
+    const { data, error, count } = await query.range(from, to);
+
+    if (error) throw error;
+
+    return {
+      rows: (data ?? []) as any[],
+      total: count ?? (data?.length ?? 0),
+    };
+  },
+});
+
+  const recentEntries = recentResult.rows;
+  const recentTotal = recentResult.total;
+  const recentPageCount = Math.max(1, Math.ceil(recentTotal / RECENT_PAGE_SIZE));
+  const recentStart = recentTotal === 0 ? 0 : recentPage * RECENT_PAGE_SIZE + 1;
+  const recentEnd = Math.min((recentPage + 1) * RECENT_PAGE_SIZE, recentTotal);
+
+  useEffect(() => {
+    if (recentPage > 0 && recentPage >= recentPageCount) {
+      setRecentPage(recentPageCount - 1);
+    }
+  }, [recentPage, recentPageCount]);
+
+  useRealtimeInvalidate(
+    ["purchases", "warehouse_lots", "warehouse_lot_dispatches"],
+    [["purchases"], ["warehouse_lots"]],
+    { pollMs: 1_500 },
+  );
+
+  const { data: godownPurchaseIds } = useQuery({
+    queryKey: ["warehouse_lots", "approved-ids"],
+    queryFn: async () => new Set<string>(await getApprovedWarehousePurchaseIds()),
   });
 
   const save = useMutation({
@@ -766,13 +1056,8 @@ function PurchaseEntryPage() {
       }));
 
       try {
-        const { data: latestFarmer, error } = await supabase
-          .from("farmers")
-          .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge")
-          .eq("id", selectedFarmer.id)
-          .single();
-
-        if (error) throw error;
+        const latestFarmer = await getCurrentCollectionFarmer({ data: { farmerId: selectedFarmer.id } });
+        if (!latestFarmer) throw new Error("Farmer not found");
 
         const latestDefaultRate = latestFarmer?.default_rate_per_kg ?? 0;
 
