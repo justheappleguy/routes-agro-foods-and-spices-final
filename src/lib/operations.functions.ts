@@ -253,7 +253,7 @@ export const savePaymentLedgerEntry=createServerFn({method:"POST"}).validator((x
 export const processPaymentTransaction=createServerFn({method:"POST"}).validator((x:{
  mode:"single"|"bulk"|"farmer_summary"|"delete";
  payment?:Record<string,unknown>;
- allocations?:Array<{source:string;id:string;farmer_id?:string|null;farm_id?:string|null;amount:number;total?:number;paid?:number;advanceAdjusted?:number;autoAdvanceApplied?:number}>;
+ allocations?:Array<{source:string;id:string;farmer_id?:string|null;farm_id?:string|null;amount:number;total?:number;paid?:number;advanceAdjusted?:number;autoAdvanceApplied?:number;sack_payment_id?:string}>;
  advanceAmount?:number;
  paymentId?:string;
 })=>x).handler(async({data})=>{
