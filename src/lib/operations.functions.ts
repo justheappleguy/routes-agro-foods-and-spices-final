@@ -75,3 +75,32 @@ export const saveDryingRow=createServerFn({method:"POST"}).validator((x:{id:stri
  const r=await appPool.query("update public.purchases set "+keys.map((k,i)=>k+"=$"+(i+1)).join(",")+",updated_at=now() where id=$"+(keys.length+1)+" returning id",[...vals,data.id]);
  if(!r.rowCount)throw new Error("Collection not found");await appPool.query("select public.sync_warehouse_lots()");return {ok:true};
 });
+
+export const listSortingData=createServerFn({method:"GET"}).handler(async()=>{
+ const {appPool}=await database();
+ const [rows,farmers]=await Promise.all([
+  appPool.query("select * from public.sorting order by sort_date desc,updated_at desc limit 50"),
+  appPool.query("select id,name,mobile,whatsapp from public.farmers order by name")
+ ]);
+ return {rows:rows.rows,farmers:farmers.rows};
+});
+export const nextSortingReceipt=createServerFn({method:"GET"}).validator((x:{kind:"sorting"|"grading";date:string})=>x).handler(async({data})=>{
+ const {appPool}=await database();const m=data.date.match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)throw new Error("Select a valid date");
+ const prefix=(data.kind==="grading"?"G":"S")+m[3]+m[2]+m[1].slice(-2);
+ const r=await appPool.query("select receipt_no from public.sorting where receipt_no like $1",[prefix+"%"]);
+ let max=0;for(const row of r.rows){const suffix=String(row.receipt_no??"").slice(prefix.length);if(/^\d+$/.test(suffix))max=Math.max(max,Number(suffix));}
+ return prefix+String(max+1).padStart(3,"0");
+});
+export const saveSortingEntry=createServerFn({method:"POST"}).validator((x:{id?:string|null;payload:Record<string,unknown>})=>x).handler(async({data})=>{
+ const {appPool,userId}=await database(true);const c=await appPool.connect();
+ try{
+  await c.query("begin");const p=data.payload;const receipt=String(p.receipt_no??"");if(!receipt)throw new Error("Receipt number is required");
+  const duplicate=await c.query("select id from public.sorting where receipt_no=$1",[receipt]);
+  if(duplicate.rows.some((r:any)=>String(r.id)!==String(data.id??"")))throw new Error("This Receipt No already exists. Please try saving again.");
+  const cols=["receipt_no","sort_date","customer_name","customer_phone","quantity_kg","start_time","end_time","rate_per_kg","amount","sacks_used_and_paid","notes","payment_status","amount_paid","pending_amount","additional_charges","additional_comments"];
+  const keys=cols.filter(k=>Object.prototype.hasOwnProperty.call(p,k));const vals=keys.map(k=>p[k]);
+  if(data.id){await c.query("update public.sorting set "+keys.map((k,i)=>k+"=$"+(i+1)).join(",")+",updated_at=now() where id=$"+(keys.length+1),[...vals,data.id]);}
+  else{keys.push("created_by");vals.push(userId);await c.query("insert into public.sorting ("+keys.join(",")+") values ("+keys.map((_,i)=>"$"+(i+1)).join(",")+")",vals);}
+  await c.query("commit");return {ok:true};
+ }catch(e){await c.query("rollback");throw e;}finally{c.release();}
+});
