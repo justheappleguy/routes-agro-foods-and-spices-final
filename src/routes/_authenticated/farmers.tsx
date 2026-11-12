@@ -95,29 +95,6 @@ const parseSignedAmount = (value: number | string | null | undefined): number =>
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-/**
- * Fetch every row in stable, 1,000-row pages so Supabase's configured
- * maximum response size cannot silently omit older farmers' transactions.
- */
-async function fetchAllChunked<T = any>(
-  buildQuery: (from: number, to: number) => any,
-): Promise<T[]> {
-  const chunkSize = 1000;
-  const rows: T[] = [];
-
-  for (let from = 0; ; from += chunkSize) {
-    const to = from + chunkSize - 1;
-    const { data, error } = await buildQuery(from, to);
-    if (error) throw error;
-
-    const batch = (data ?? []) as T[];
-    rows.push(...batch);
-    if (batch.length < chunkSize) break;
-  }
-
-  return rows;
-}
-
 const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
   farm_location: "", address: "", bank_name: "", account_number: "", ifsc_code: "", notes: "",
