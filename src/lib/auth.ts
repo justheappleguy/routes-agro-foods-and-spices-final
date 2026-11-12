@@ -15,6 +15,26 @@ const authPool = new Pool({
   options: "-c search_path=auth",
 });
 
+// Supabase Auth stored passwords as bcrypt hashes. Better Auth defaults to scrypt,
+// so its default verifier rejects otherwise-valid migrated Supabase credentials.
+// Use PostgreSQL pgcrypto's bcrypt implementation for both legacy and new passwords.
+const password = {
+  hash: async (plainText: string) => {
+    const result = await authPool.query<{ hash: string }>(
+      "select public.crypt($1, public.gen_salt('bf', 12)) as hash",
+      [plainText],
+    );
+    return result.rows[0].hash;
+  },
+  verify: async ({ password: plainText, hash }: { password: string; hash: string }) => {
+    const result = await authPool.query<{ valid: boolean }>(
+      "select public.crypt($1, $2) = $2 as valid",
+      [plainText, hash],
+    );
+    return result.rows[0]?.valid === true;
+  },
+};
+
 export const auth = betterAuth({
   // Vercel creates a different hostname for each preview deployment. Use an
   // explicit allowlist for this project rather than pinning auth to one preview URL.
@@ -29,7 +49,10 @@ export const auth = betterAuth({
     fallback: "https://operations.routesagro.in",
   },
   database: authPool,
-  emailAndPassword: { enabled: true },
+  emailAndPassword: {
+    enabled: true,
+    password,
+  },
   advanced: {
     database: {
       generateId: "uuid",
