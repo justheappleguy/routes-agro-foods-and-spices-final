@@ -210,95 +210,208 @@ export const getPaymentsSourceData=createServerFn({method:"GET"}).handler(async(
  };
 });
 
-export const getDashboardSnapshot=createServerFn({method:"GET"}).validator((x:{from:string;to:string;today:string;monthStart:string;twelveMonthsAgo:string})=>x).handler(async({data})=>{
- const {appPool}=await database();
- const q=async(sql:string,params:any[]=[]) => (await appPool.query(sql,params)).rows;
- const [today,monthly,farmers,all,recentP,recentS,recentW,warehouse,lifetime,stockRows,allSort,allWh,periodAndGodown]=await Promise.all([
-  q("select id,farmer_id,gross_amount,net_weight,payment_status from public.purchases where purchase_date=$1",[data.today]),
-  q("select gross_amount,net_weight,purchase_date,payment_status from public.purchases where purchase_date >= $1",[data.monthStart]),
-  q("select id from public.farmers"),
-  q("select purchase_date,gross_amount,raw_qty_kg,amount_paid from public.purchases where purchase_date >= $1",[data.twelveMonthsAgo]),
-  q("select p.id,p.purchase_date,p.gross_amount,p.net_weight,p.payment_status,f.name as farmer_name from public.purchases p left join public.farmers f on f.id=p.farmer_id order by p.created_at desc limit 4"),
-  q("select id,sort_date,customer_name,amount,payment_status,notes from public.sorting order by created_at desc limit 4"),
-  q("select id,entry_date,farmer_name,total_amount,warehouse_charge,payment_status from public.warehousing order by created_at desc limit 4"),
-  q("select net_weight,warehouse_charge,storage_days,status,entry_date from public.warehousing where entry_date >= $1 and entry_date <= $2",[data.from,data.to]),
-  q("select raw_qty_kg,gross_amount,farmer_id from public.purchases"),
-  q("select id,dry_qty_kg,dispatched_qty_kg,dispatch_status,farmer_id from public.purchases"),
-  q("select sort_date,amount,amount_paid from public.sorting"),
-  q("select entry_date,total_amount,warehouse_charge,amount_received from public.warehousing"),
-  q(`
-   with p as (
-    select gross_amount,raw_qty_kg,dry_qty_kg,farmer_id,amount_paid,pending_amount
-    from public.purchases where purchase_date >= $1 and purchase_date <= $2
+export const getDashboardSnapshot=createServerFn({method:"GET"})
+ .validator((x:{from:string;to:string;today:string;monthStart:string;twelveMonthsAgo:string})=>x)
+ .handler(async({data})=>{
+  const {appPool}=await database();
+  const result=await appPool.query(\`
+   with
+   today_stats as (
+    select count(*)::int as count,
+           count(distinct farmer_id)::int as farmers,
+           coalesce(sum(gross_amount),0)::float8 as value
+    from public.purchases where purchase_date=$1
    ),
-   s as (
-    select amount,amount_paid,pending_amount,notes
-    from public.sorting where sort_date >= $1 and sort_date <= $2
+   month_stats as (
+    select coalesce(sum(gross_amount),0)::float8 as value,
+           coalesce(sum(net_weight),0)::float8 as weight
+    from public.purchases where purchase_date >= $2
    ),
-   w as (
-    select total_amount,warehouse_charge,amount_received,pending_amount
-    from public.warehousing where entry_date >= $1 and entry_date <= $2
+   farmer_stats as (
+    select count(*)::int as count from public.farmers
    ),
-   g as (
+   chart_rows as (
+    select date_trunc('month',purchase_date::date)::date as month_date,
+           coalesce(sum(gross_amount),0)::float8 as revenue,
+           coalesce(sum(amount_paid),0)::float8 as received,
+           coalesce(sum(raw_qty_kg),0)::float8 as kg
+    from public.purchases where purchase_date >= $3 group by 1
+    union all
+    select date_trunc('month',sort_date::date)::date,
+           coalesce(sum(amount),0)::float8,
+           coalesce(sum(amount_paid),0)::float8,
+           0::float8
+    from public.sorting where sort_date >= $3 group by 1
+    union all
+    select date_trunc('month',entry_date::date)::date,
+           coalesce(sum(coalesce(total_amount,warehouse_charge,0)),0)::float8,
+           coalesce(sum(amount_received),0)::float8,
+           0::float8
+    from public.warehousing where entry_date >= $3 group by 1
+   ),
+   monthly_chart as (
+    select to_char(month_date,'YYYY-MM') as month_key,
+           sum(revenue)::float8 as revenue,
+           sum(received)::float8 as received,
+           sum(kg)::float8 as kg
+    from chart_rows group by month_date
+   ),
+   warehouse_stats as (
     select
-     count(*) filter (where status='waiting_approval')::int as waiting,
-     coalesce(sum(greatest(0,coalesce(total_weight,0)-coalesce(dispatched_weight,0))) filter (where status='waiting_approval'),0)::float8 as waiting_kg,
-     coalesce(sum(greatest(0,coalesce(total_weight,0)-coalesce(dispatched_weight,0))) filter (where status='approved'),0)::float8 as stored_kg
+      coalesce(sum(net_weight) filter(where status='in_storage'),0)::float8 as stock,
+      coalesce(sum(warehouse_charge),0)::float8 as charges,
+      count(*) filter(where status='in_storage')::int as active,
+      coalesce(round(avg(storage_days)),0)::int as avg_days
+    from public.warehousing where entry_date >= $4 and entry_date <= $5
+   ),
+   lifetime_stats as (
+    select coalesce(sum(raw_qty_kg),0)::float8 as kg,
+           coalesce(sum(gross_amount),0)::float8 as collection_amount,
+           count(*)::int as collection_count,
+           count(distinct farmer_id)::int as farmers
+    from public.purchases
+   ),
+   lifetime_sorting as (
+    select coalesce(sum(amount),0)::float8 as amount from public.sorting
+   ),
+   lifetime_warehouse as (
+    select coalesce(sum(coalesce(total_amount,warehouse_charge,0)),0)::float8 as amount
+    from public.warehousing
+   ),
+   stock_stats as (
+    select
+      coalesce(sum(greatest(0,coalesce(dry_qty_kg,0)-coalesce(dispatched_qty_kg,0))),0)::float8 as kg,
+      count(*)::int as count,
+      count(distinct farmer_id)::int as farmers
+    from public.purchases
+    where dry_qty_kg is not null
+      and coalesce(dispatch_status,'') <> 'dispatched'
+      and coalesce(dry_qty_kg,0)-coalesce(dispatched_qty_kg,0)>0
+   ),
+   recent_purchase as (
+    select p.id,p.purchase_date,p.gross_amount,p.net_weight,p.payment_status,
+           f.name as farmer_name,p.created_at
+    from public.purchases p
+    left join public.farmers f on f.id=p.farmer_id
+    order by p.created_at desc limit 4
+   ),
+   recent_sorting as (
+    select id,sort_date,customer_name,amount,payment_status,notes,created_at
+    from public.sorting order by created_at desc limit 4
+   ),
+   recent_warehouse as (
+    select id,entry_date,farmer_name,total_amount,warehouse_charge,payment_status,created_at
+    from public.warehousing order by created_at desc limit 4
+   ),
+   period_purchases as (
+    select gross_amount,raw_qty_kg,dry_qty_kg,farmer_id,amount_paid,pending_amount
+    from public.purchases where purchase_date >= $6 and purchase_date <= $7
+   ),
+   period_sorting as (
+    select amount,amount_paid,pending_amount,notes
+    from public.sorting where sort_date >= $6 and sort_date <= $7
+   ),
+   period_warehouse as (
+    select total_amount,warehouse_charge,amount_received,pending_amount
+    from public.warehousing where entry_date >= $6 and entry_date <= $7
+   ),
+   godown_stats as (
+    select
+     count(*) filter(where status='waiting_approval')::int as waiting,
+     coalesce(sum(greatest(0,coalesce(total_weight,0)-coalesce(dispatched_weight,0))) filter(where status='waiting_approval'),0)::float8 as waiting_kg,
+     coalesce(sum(greatest(0,coalesce(total_weight,0)-coalesce(dispatched_weight,0))) filter(where status='approved'),0)::float8 as stored_kg
     from public.warehouse_lots where status in ('waiting_approval','approved')
+   ),
+   period_stats as (
+    select
+     (select count(*)::int from period_purchases) as row_count,
+     coalesce((select sum(gross_amount) from period_purchases),0)::float8 as total_collection,
+     coalesce((select sum(amount) from period_sorting where coalesce(notes,'') not ilike '[GRADING]%'),0)::float8 as total_sorting,
+     coalesce((select sum(amount) from period_sorting where coalesce(notes,'') ilike '[GRADING]%'),0)::float8 as total_grading,
+     coalesce((select sum(coalesce(total_amount,warehouse_charge,0)) from period_warehouse),0)::float8 as total_warehouse,
+     coalesce((select sum(raw_qty_kg) from period_purchases),0)::float8 as total_qty,
+     coalesce((select sum(dry_qty_kg) from period_purchases),0)::float8 as total_dry,
+     coalesce((select sum(raw_qty_kg)/nullif(count(*),0) from period_purchases),0)::float8 as avg_weight,
+     coalesce((select avg(raw_qty_kg/dry_qty_kg) from period_purchases where raw_qty_kg>0 and dry_qty_kg>0),0)::float8 as avg_ratio,
+     (select count(distinct farmer_id)::int from period_purchases where farmer_id is not null) as total_farmers_period,
+     (
+      coalesce((select sum(amount_paid) from period_purchases),0)+
+      coalesce((select sum(amount_paid) from period_sorting),0)+
+      coalesce((select sum(amount_received) from period_warehouse),0)
+     )::float8 as collected_amount,
+     (
+      coalesce((select sum(pending_amount) from period_purchases),0)+
+      coalesce((select sum(pending_amount) from period_sorting),0)+
+      coalesce((select sum(pending_amount) from period_warehouse),0)
+     )::float8 as pending_amount
    )
    select
-    (select count(*)::int from p) as row_count,
-    coalesce((select sum(gross_amount) from p),0)::float8 as total_collection,
-    coalesce((select sum(amount) from s where coalesce(notes,'') not ilike '[GRADING]%'),0)::float8 as total_sorting,
-    coalesce((select sum(amount) from s where coalesce(notes,'') ilike '[GRADING]%'),0)::float8 as total_grading,
-    coalesce((select sum(coalesce(total_amount,warehouse_charge,0)) from w),0)::float8 as total_warehouse,
-    coalesce((select sum(raw_qty_kg) from p),0)::float8 as total_qty,
-    coalesce((select sum(dry_qty_kg) from p),0)::float8 as total_dry,
-    coalesce((select sum(raw_qty_kg)/nullif(count(*),0) from p),0)::float8 as avg_weight,
-    coalesce((select avg(raw_qty_kg/dry_qty_kg) from p where raw_qty_kg>0 and dry_qty_kg>0),0)::float8 as avg_ratio,
-    (select count(distinct farmer_id)::int from p where farmer_id is not null) as total_farmers_period,
-    (
-     coalesce((select sum(amount_paid) from p),0)+
-     coalesce((select sum(amount_paid) from s),0)+
-     coalesce((select sum(amount_received) from w),0)
-    )::float8 as collected_amount,
-    (
-     coalesce((select sum(pending_amount) from p),0)+
-     coalesce((select sum(pending_amount) from s),0)+
-     coalesce((select sum(pending_amount) from w),0)
-    )::float8 as pending_amount,
-    g.waiting,g.waiting_kg,g.stored_kg
-   from g
-  `,[data.from,data.to])
- ]);
- const wrap=(rows:any[])=>({data:rows,error:null});
- const summary=periodAndGodown[0]??{};
- const fromMs=Date.parse(data.from+"T00:00:00Z");
- const toMs=Date.parse(data.to+"T00:00:00Z");
- const daysInRange=Number.isFinite(fromMs)&&Number.isFinite(toMs)?Math.max(1,Math.round((toMs-fromMs)/86400000)+1):1;
- const analytics={
-  totalCollection:Number(summary.total_collection??0),
-  totalSorting:Number(summary.total_sorting??0),
-  totalGrading:Number(summary.total_grading??0),
-  totalWarehouse:Number(summary.total_warehouse??0),
-  totalQty:Number(summary.total_qty??0),
-  totalDry:Number(summary.total_dry??0),
-  avgWeight:Number(summary.avg_weight??0),
-  avgRatio:Number(summary.avg_ratio??0),
-  totalFarmersPeriod:Number(summary.total_farmers_period??0),
-  avgFarmers:Number(summary.total_farmers_period??0)/daysInRange,
-  collectedAmount:Number(summary.collected_amount??0),
-  pendingAmount:Number(summary.pending_amount??0),
-  overallAmount:Number(summary.total_collection??0)+Number(summary.total_sorting??0)+Number(summary.total_grading??0)+Number(summary.total_warehouse??0),
-  count:Number(summary.row_count??0),
- };
- const godown={
-  waiting:Number(summary.waiting??0),
-  waitingKg:Number(summary.waiting_kg??0),
-  storedKg:Number(summary.stored_kg??0),
- };
- return {today:wrap(today),monthly:wrap(monthly),farmers:{count:farmers.length,error:null},all:wrap(all),recentP:wrap(recentP.map(r=>({...r,farmer:{name:r.farmer_name}}))),recentS:wrap(recentS),recentW:wrap(recentW),warehouse:wrap(warehouse),lifetime:wrap(lifetime),stockRows:wrap(stockRows),allSort:wrap(allSort),allWh:wrap(allWh),analytics,godown};
-});
+    (select to_jsonb(t) from today_stats t) as today,
+    (select to_jsonb(t) from month_stats t) as monthly,
+    (select to_jsonb(t) from farmer_stats t) as farmers,
+    coalesce((select jsonb_agg(jsonb_build_object('month_key',month_key,'revenue',revenue,'received',received,'kg',kg) order by month_key) from monthly_chart),'[]'::jsonb) as monthly_chart,
+    (select to_jsonb(t) from warehouse_stats t) as warehouse,
+    (select to_jsonb(t) from lifetime_stats t) as lifetime,
+    (select to_jsonb(t) from lifetime_sorting t) as lifetime_sorting,
+    (select to_jsonb(t) from lifetime_warehouse t) as lifetime_warehouse,
+    (select to_jsonb(t) from stock_stats t) as stock,
+    coalesce((select jsonb_agg(jsonb_build_object(
+      'id',id,'purchase_date',purchase_date,'gross_amount',gross_amount,'net_weight',net_weight,
+      'payment_status',payment_status,'farmer',jsonb_build_object('name',farmer_name)
+     ) order by created_at desc) from recent_purchase),'[]'::jsonb) as recent_p,
+    coalesce((select jsonb_agg(to_jsonb(t) order by created_at desc) from recent_sorting t),'[]'::jsonb) as recent_s,
+    coalesce((select jsonb_agg(to_jsonb(t) order by created_at desc) from recent_warehouse t),'[]'::jsonb) as recent_w,
+    (select to_jsonb(t) from period_stats t) as period,
+    (select to_jsonb(t) from godown_stats t) as godown
+  \`,[
+   data.today,data.monthStart,data.twelveMonthsAgo,data.from,data.to,data.from,data.to
+  ]);
+  const row=result.rows[0]??{};
+  const period=row.period??{};
+  const fromMs=Date.parse(data.from+"T00:00:00Z");
+  const toMs=Date.parse(data.to+"T00:00:00Z");
+  const daysInRange=Number.isFinite(fromMs)&&Number.isFinite(toMs)
+   ?Math.max(1,Math.round((toMs-fromMs)/86400000)+1):1;
+  const analytics={
+   totalCollection:Number(period.total_collection??0),
+   totalSorting:Number(period.total_sorting??0),
+   totalGrading:Number(period.total_grading??0),
+   totalWarehouse:Number(period.total_warehouse??0),
+   totalQty:Number(period.total_qty??0),
+   totalDry:Number(period.total_dry??0),
+   avgWeight:Number(period.avg_weight??0),
+   avgRatio:Number(period.avg_ratio??0),
+   totalFarmersPeriod:Number(period.total_farmers_period??0),
+   avgFarmers:Number(period.total_farmers_period??0)/daysInRange,
+   collectedAmount:Number(period.collected_amount??0),
+   pendingAmount:Number(period.pending_amount??0),
+   overallAmount:Number(period.total_collection??0)+Number(period.total_sorting??0)+Number(period.total_grading??0)+Number(period.total_warehouse??0),
+   count:Number(period.row_count??0),
+  };
+  const godown={
+   waiting:Number(row.godown?.waiting??0),
+   waitingKg:Number(row.godown?.waiting_kg??0),
+   storedKg:Number(row.godown?.stored_kg??0),
+  };
+  return {
+   today:row.today??{count:0,farmers:0,value:0},
+   monthly:row.monthly??{value:0,weight:0},
+   farmers:row.farmers??{count:0},
+   monthlyChart:row.monthly_chart??[],
+   warehouse:row.warehouse??{stock:0,charges:0,active:0,avg_days:0},
+   lifetime:{
+    kg:Number(row.lifetime?.kg??0),
+    amount:Number(row.lifetime?.collection_amount??0)+Number(row.lifetime_sorting?.amount??0)+Number(row.lifetime_warehouse?.amount??0),
+    farmers:Number(row.lifetime?.farmers??0),
+    count:Number(row.lifetime?.collection_count??0),
+   },
+   stock:row.stock??{kg:0,count:0,farmers:0},
+   recentP:row.recent_p??[],
+   recentS:row.recent_s??[],
+   recentW:row.recent_w??[],
+   analytics,godown,
+  };
+ });
 export const getDashboardGodownSummary=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();
  const result=await appPool.query(`
