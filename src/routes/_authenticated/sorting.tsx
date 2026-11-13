@@ -154,6 +154,7 @@ function SortingPage() {
   const { data: sortingData, isLoading } = useQuery({
     queryKey: ["sorting", "recent"],
     queryFn: () => listSortingData(),
+    staleTime: 30_000,
   });
   const rows = (sortingData?.rows ?? []) as unknown as Row[];
   const farmerList = (sortingData?.farmers ?? []) as Farmer[];
