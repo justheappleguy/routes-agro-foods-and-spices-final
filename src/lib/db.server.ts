@@ -10,4 +10,4 @@ if (!connectionString && process.env.NODE_ENV === "production") {
   throw new Error("DATABASE_URL is required for application database access");
 }
 
-export const appPool = new Pool({ connectionString, max: 3 });
+export const appPool = new Pool({ connectionString, max: 8, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000 });
