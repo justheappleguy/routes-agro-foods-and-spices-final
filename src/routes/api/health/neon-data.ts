@@ -4,6 +4,8 @@ import { getRequestHeaders } from "@tanstack/react-start/server";
 /**
  * Authenticated, aggregate-only diagnostic for the Neon migration preview.
  * Returns counts and query status only; never exposes business or personal rows.
+ * The backend-migration preview uses an isolated Neon QA branch, not the
+ * populated migration branch or the production Supabase database.
  */
 export const Route = createFileRoute("/api/health/neon-data")({
   server: {
