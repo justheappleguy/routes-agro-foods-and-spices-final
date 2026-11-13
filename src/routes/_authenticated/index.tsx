@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
-import { getDashboardSnapshot, getDashboardPeriodData, getDashboardGodownSummary } from "@/lib/operations.functions";
+import { getDashboardSnapshot } from "@/lib/operations.functions";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -143,21 +143,6 @@ function Dashboard() {
      { pollMs: 60 * 60 * 1000 },
 
    );
-
-   // Small live counter for godown entries waiting for approval.
-
-   const { data: godown } = useQuery({
-     queryKey:["godown-approvals"],
-     queryFn:async()=>{
-       return await getDashboardGodownSummary();
-     },retry:false,staleTime:60_000,refetchInterval:60*60*1000,refetchIntervalInBackground:true,refetchOnWindowFocus:true,refetchOnReconnect:true,
-   });
-
-   const { data: analytics, isLoading: aLoading } = useQuery({
-     queryKey:["dashboard","period",range.from,range.to],
-     queryFn:()=>getDashboardPeriodData({data:{from:range.from,to:range.to}}),
-     staleTime:30_000,
-   });
 
    const { data, isLoading } = useQuery({
      queryKey:["dashboard",range.from,range.to],
@@ -400,12 +385,19 @@ function Dashboard() {
 
          recent: recent.slice(0, 8),
 
+         analytics: snapshot.analytics,
+         godown: snapshot.godown,
+
        };
 
      },
      staleTime:30_000,
 
    });
+
+   const analytics = data?.analytics;
+   const aLoading = isLoading;
+   const godown = data?.godown;
 
    const TINTS = ["stat-tint-brand", "stat-tint-sky", "stat-tint-violet", "stat-tint-amber", "stat-tint-rose"];
 
