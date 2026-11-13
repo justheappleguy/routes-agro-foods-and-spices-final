@@ -162,7 +162,7 @@ function Dashboard() {
        const monthlyChartKg:any[]=[];
        for(let i=11;i>=0;i--){
          const d=new Date(today.getFullYear(),today.getMonth()-i,1);
-         const key=\`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}\`;
+         const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
          const label=d.toLocaleDateString("en-IN",{month:"short",year:"2-digit"});
          const row=monthRows.get(key)??{};
          orderedMonths.push(key);
@@ -172,7 +172,7 @@ function Dashboard() {
        const recent:any[]=[
          ...(snapshot.recentP??[]).map((r:any)=>({
            id:r.id,source:"collection",title:r.farmer?.name??"—",
-           sub:\`${fmtDate(r.purchase_date)} · Collection\`,
+           sub:`${fmtDate(r.purchase_date)} · Collection`,
            amount:Number(r.gross_amount??0),status:r.payment_status??"pending",
            date:r.purchase_date,to:"/history"
          })),
@@ -180,14 +180,14 @@ function Dashboard() {
            const isGrading=/^\[GRADING\]/i.test(r.notes??"");
            return {
              id:r.id,source:isGrading?"grading":"sorting",title:r.customer_name??"—",
-             sub:\`${fmtDate(r.sort_date)} · ${isGrading?"Grading":"Sorting"}\`,
+             sub:`${fmtDate(r.sort_date)} · ${isGrading?"Grading":"Sorting"}`,
              amount:Number(r.amount??0),status:r.payment_status??"pending",
              date:r.sort_date,to:"/sorting-history"
            };
          }),
          ...(snapshot.recentW??[]).map((r:any)=>({
            id:r.id,source:"warehouse",title:r.farmer_name??"—",
-           sub:\`${fmtDate(r.entry_date)} · Warehousing\`,
+           sub:`${fmtDate(r.entry_date)} · Warehousing`,
            amount:Number(r.total_amount??r.warehouse_charge??0),
            status:r.payment_status??"pending",date:r.entry_date,to:"/warehouse-history"
          }))
