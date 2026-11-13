@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { Pool } from "pg";
+import { PostgresDialect } from "kysely";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString && process.env.NODE_ENV === "production") {
@@ -11,8 +12,6 @@ if (!connectionString && process.env.NODE_ENV === "production") {
 const authPool = new Pool({
   connectionString,
   max: 1,
-  // Better Auth uses unqualified table names; route those to the isolated auth schema.
-  options: "-c search_path=auth",
 });
 
 // Supabase Auth stored passwords as bcrypt hashes. Better Auth defaults to scrypt,
@@ -48,7 +47,11 @@ export const auth = betterAuth({
     ],
     fallback: "https://operations.routesagro.in",
   },
-  database: authPool,
+  database: {
+    dialect: new PostgresDialect({ pool: authPool }),
+    type: "postgres",
+    schemaName: "auth",
+  },
   emailAndPassword: {
     enabled: true,
     password,
