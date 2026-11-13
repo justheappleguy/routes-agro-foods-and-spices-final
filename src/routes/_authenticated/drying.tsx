@@ -307,6 +307,7 @@ function DryingPage() {
   const { data: dryingData, isLoading } = useQuery({
     queryKey: ["purchases", "drying"],
     queryFn: () => listDryingRows(),
+    staleTime: 30_000,
   });
   const rows = (dryingData?.rows ?? []).map((r: any) => ({
     ...r, farm: r.farm_name ? { name: r.farm_name } : null,
