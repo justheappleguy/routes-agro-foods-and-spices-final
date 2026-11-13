@@ -229,14 +229,14 @@ function PaymentsPage() {
   useRealtimeInvalidate(
     ["purchases", "payments", "sorting", "warehousing", "warehouse_lots", "sack_returns", "sack_payments"],
     [["receivables"], ["payments"], ["farmers"], ["dashboard"]],
-    { pollMs: 2_000 },
+    { pollMs: 60_000 },
   );
   useDailyRollover();
 
   const { data: paymentsSource } = useQuery({
     queryKey: ["payments", "source-data"],
     queryFn: () => getPaymentsSourceData(),
-    staleTime: 5000,
+    staleTime: 30_000,
   });
 
 
