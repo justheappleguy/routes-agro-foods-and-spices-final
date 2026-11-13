@@ -147,249 +147,75 @@ function Dashboard() {
    const { data, isLoading } = useQuery({
      queryKey:["dashboard",range.from,range.to],
      queryFn:async()=>{
-       const today=new Date();const todayStr=todayIso();
+       const today=new Date();
+       const todayStr=todayIso();
        const monthStart=isoDate(new Date(today.getFullYear(),today.getMonth(),1));
        const twelveMonthsAgo=isoDate(new Date(today.getFullYear(),today.getMonth()-11,1));
-       const snapshot=await getDashboardSnapshot({data:{from:range.from,to:range.to,today:todayStr,monthStart,twelveMonthsAgo}});
-       const todays=snapshot.today,monthly=snapshot.monthly,farmers=snapshot.farmers,all=snapshot.all;
-       const recentP=snapshot.recentP,recentS=snapshot.recentS,recentW=snapshot.recentW,warehouse=snapshot.warehouse;
-       const lifetime=snapshot.lifetime,stockRows=snapshot.stockRows,allSort=snapshot.allSort,allWh=snapshot.allWh;
-
-       const todaysList = todays.data ?? [];
-
-       const monthlyList = monthly.data ?? [];
-
-       const allList = all.data ?? [];
-
-       // Build 12-month buckets (value + payment received)
-
-       const monthsRev = new Map<string, number>();
-
-       const monthsPaid = new Map<string, number>();
-
-       const monthsKg = new Map<string, number>();
-
-       const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-
-       const monthLabel = (d: Date) => d.toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
-
-       const orderedKeys: string[] = [];
-
-       const keyToLabel: Record<string, string> = {};
-
-       for (let i = 11; i >= 0; i--) {
-
-         const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
-
-         const key = monthKey(d);
-
-         orderedKeys.push(key);
-
-         keyToLabel[key] = monthLabel(d);
-
-         monthsRev.set(key, 0);
-
-         monthsPaid.set(key, 0);
-
-         monthsKg.set(key, 0);
-
-       }
-
-       allList.forEach((row: any) => {
-
-         const d = new Date(row.purchase_date);
-
-         const key = monthKey(d);
-
-         if (monthsRev.has(key)) {
-
-           monthsRev.set(key, (monthsRev.get(key) ?? 0) + Number(row.gross_amount ?? 0));
-
-           monthsPaid.set(key, (monthsPaid.get(key) ?? 0) + Number(row.amount_paid ?? 0));
-
-           monthsKg.set(key, (monthsKg.get(key) ?? 0) + Number(row.raw_qty_kg ?? 0));
-
-         }
-
+       const snapshot=await getDashboardSnapshot({
+         data:{from:range.from,to:range.to,today:todayStr,monthStart,twelveMonthsAgo}
        });
-
-       (allSort.data ?? []).forEach((row: any) => {
-
-         const d = new Date(row.sort_date);
-
-         const key = monthKey(d);
-
-         if (monthsRev.has(key)) {
-
-           monthsRev.set(key, (monthsRev.get(key) ?? 0) + Number(row.amount ?? 0));
-
-           monthsPaid.set(key, (monthsPaid.get(key) ?? 0) + Number(row.amount_paid ?? 0));
-
-         }
-
-       });
-
-       (allWh.data ?? []).forEach((row: any) => {
-
-         const d = new Date(row.entry_date);
-
-         const key = monthKey(d);
-
-         if (monthsRev.has(key)) {
-
-           monthsRev.set(key, (monthsRev.get(key) ?? 0) + Number(row.total_amount ?? row.warehouse_charge ?? 0));
-
-           monthsPaid.set(key, (monthsPaid.get(key) ?? 0) + Number(row.amount_received ?? 0));
-
-         }
-
-       });
-
-       const monthlyChart = orderedKeys.map((k) => ({
-
-         month: keyToLabel[k],
-
-         revenue: monthsRev.get(k) ?? 0,
-
-         received: monthsPaid.get(k) ?? 0,
-
-       }));
-
-       const monthlyChartKg = orderedKeys.map((k) => ({ month: keyToLabel[k], value: monthsKg.get(k) ?? 0 }));
-
-       const whList = (warehouse.data ?? []) as Array<{ net_weight: number; warehouse_charge: number; storage_days: number; status: string }>;
-
-       const whActive = whList.filter((r) => r.status === "in_storage");
-
-       const whStock = whActive.reduce((s, r) => s + Number(r.net_weight ?? 0), 0);
-
-       const whCharges = whList.reduce((s, r) => s + Number(r.warehouse_charge ?? 0), 0);
-
-       const whAvgDays = whList.length ? Math.round(whList.reduce((s, r) => s + Number(r.storage_days ?? 0), 0) / whList.length) : 0;
-
-       const lifeList = (lifetime.data ?? []) as Array<{ raw_qty_kg: number | null; gross_amount: number | null; farmer_id: string | null }>;
-
-       const lifetimeKg = lifeList.reduce((s, r) => s + Number(r.raw_qty_kg ?? 0), 0);
-
-       const lifetimeCollection = lifeList.reduce((s, r) => s + Number(r.gross_amount ?? 0), 0);
-
-       const lifetimeSortGrade = (allSort.data ?? []).reduce((s: number, r: any) => s + Number(r.amount ?? 0), 0);
-
-       const lifetimeWarehouse = (allWh.data ?? []).reduce((s: number, r: any) => s + Number(r.total_amount ?? r.warehouse_charge ?? 0), 0);
-
-       const lifetimeAmount = lifetimeCollection + lifetimeSortGrade + lifetimeWarehouse;
-
-       const lifetimeFarmers = new Set(lifeList.map((r) => r.farmer_id).filter(Boolean)).size;
-
-       // Godown Stock Summary — completed processes (dry qty set) not yet dispatched.
-
-       const stockList = (stockRows.data ?? []) as unknown as Array<{ dry_qty_kg: number | null; dispatched_qty_kg: number | null; dispatch_status: string | null; farmer_id: string | null }>;
-
-       // Remaining stock only — partially dispatched collections count what is left.
-
-       const stockAvailable = stockList.filter(
-
-         (r) => r.dry_qty_kg != null && r.dispatch_status !== "dispatched" &&
-
-           Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0) > 0,
-
+       const monthRows=new Map<string,any>(
+         (snapshot.monthlyChart??[]).map((row:any)=>[row.month_key,row])
        );
-
-       const stockKg = stockAvailable.reduce((s, r) => s + Math.max(0, Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0)), 0);
-
-       const stockFarmers = new Set(stockAvailable.map((r) => r.farmer_id).filter(Boolean)).size;
-
-       // Unified recent activity with source + link
-
-       type ActivityItem = {
-
-         id: string; source: "collection" | "sorting" | "grading" | "warehouse";
-
-         title: string; sub: string; amount: number; status: string; date: string; to: string;
-
-       };
-
-       const recent: ActivityItem[] = [];
-
-       (recentP.data ?? []).forEach((r: any) => recent.push({
-
-         id: r.id, source: "collection",
-
-         title: r.farmer?.name ?? "—",
-
-         sub: `${fmtDate(r.purchase_date)} · Collection`,
-
-         amount: Number(r.gross_amount ?? 0), status: r.payment_status ?? "pending",
-
-         date: r.purchase_date, to: "/history",
-
-       }));
-
-       (recentS.data ?? []).forEach((r: any) => {
-
-         const isGrading = /^\[GRADING\]/i.test(r.notes ?? "");
-
-         recent.push({
-
-           id: r.id, source: isGrading ? "grading" : "sorting",
-
-           title: r.customer_name ?? "—",
-
-           sub: `${fmtDate(r.sort_date)} · ${isGrading ? "Grading" : "Sorting"}`,
-
-           amount: Number(r.amount ?? 0), status: r.payment_status ?? "pending",
-
-           date: r.sort_date, to: "/sorting-history",
-
-         });
-
-       });
-
-       (recentW.data ?? []).forEach((r: any) => recent.push({
-
-         id: r.id, source: "warehouse",
-
-         title: r.farmer_name ?? "—",
-
-         sub: `${fmtDate(r.entry_date)} · Warehousing`,
-
-         amount: Number(r.total_amount ?? r.warehouse_charge ?? 0), status: r.payment_status ?? "pending",
-
-         date: r.entry_date, to: "/warehouse-history",
-
-       }));
-
-       recent.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-
+       const orderedMonths:string[]=[];
+       const monthlyChart:any[]=[];
+       const monthlyChartKg:any[]=[];
+       for(let i=11;i>=0;i--){
+         const d=new Date(today.getFullYear(),today.getMonth()-i,1);
+         const key=\`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}\`;
+         const label=d.toLocaleDateString("en-IN",{month:"short",year:"2-digit"});
+         const row=monthRows.get(key)??{};
+         orderedMonths.push(key);
+         monthlyChart.push({month:label,revenue:Number(row.revenue??0),received:Number(row.received??0)});
+         monthlyChartKg.push({month:label,value:Number(row.kg??0)});
+       }
+       const recent:any[]=[
+         ...(snapshot.recentP??[]).map((r:any)=>({
+           id:r.id,source:"collection",title:r.farmer?.name??"—",
+           sub:\`${fmtDate(r.purchase_date)} · Collection\`,
+           amount:Number(r.gross_amount??0),status:r.payment_status??"pending",
+           date:r.purchase_date,to:"/history"
+         })),
+         ...(snapshot.recentS??[]).map((r:any)=>{
+           const isGrading=/^\[GRADING\]/i.test(r.notes??"");
+           return {
+             id:r.id,source:isGrading?"grading":"sorting",title:r.customer_name??"—",
+             sub:\`${fmtDate(r.sort_date)} · ${isGrading?"Grading":"Sorting"}\`,
+             amount:Number(r.amount??0),status:r.payment_status??"pending",
+             date:r.sort_date,to:"/sorting-history"
+           };
+         }),
+         ...(snapshot.recentW??[]).map((r:any)=>({
+           id:r.id,source:"warehouse",title:r.farmer_name??"—",
+           sub:\`${fmtDate(r.entry_date)} · Warehousing\`,
+           amount:Number(r.total_amount??r.warehouse_charge??0),
+           status:r.payment_status??"pending",date:r.entry_date,to:"/warehouse-history"
+         }))
+       ];
+       recent.sort((a,b)=>new Date(b.date).getTime()-new Date(a.date).getTime());
        return {
-
-         todayCount: todaysList.length,
-
-         todayFarmers: new Set(todaysList.map((r) => r.farmer_id)).size,
-
-         todayValue: todaysList.reduce((s, r) => s + Number(r.gross_amount), 0),
-
-         monthlyValue: monthlyList.reduce((s, r) => s + Number(r.gross_amount), 0),
-
-         totalFarmers: farmers.count ?? 0,
-
-         totalWeight: monthlyList.reduce((s, r) => s + Number(r.net_weight), 0),
-
-         monthlyChart, monthlyChartKg,
-
-         whStock, whCharges, whActive: whActive.length, whAvgDays,
-
-         lifetimeKg, lifetimeAmount, lifetimeFarmers, lifetimeCount: lifeList.length,
-
-         stockKg, stockFarmers, stockCount: stockAvailable.length,
-
-         recent: recent.slice(0, 8),
-
-         analytics: snapshot.analytics,
-         godown: snapshot.godown,
-
+         todayCount:Number(snapshot.today.count??0),
+         todayFarmers:Number(snapshot.today.farmers??0),
+         todayValue:Number(snapshot.today.value??0),
+         monthlyValue:Number(snapshot.monthly.value??0),
+         totalFarmers:Number(snapshot.farmers.count??0),
+         totalWeight:Number(snapshot.monthly.weight??0),
+         monthlyChart,monthlyChartKg,
+         whStock:Number(snapshot.warehouse.stock??0),
+         whCharges:Number(snapshot.warehouse.charges??0),
+         whActive:Number(snapshot.warehouse.active??0),
+         whAvgDays:Number(snapshot.warehouse.avg_days??0),
+         lifetimeKg:Number(snapshot.lifetime.kg??0),
+         lifetimeAmount:Number(snapshot.lifetime.amount??0),
+         lifetimeFarmers:Number(snapshot.lifetime.farmers??0),
+         lifetimeCount:Number(snapshot.lifetime.count??0),
+         stockKg:Number(snapshot.stock.kg??0),
+         stockFarmers:Number(snapshot.stock.farmers??0),
+         stockCount:Number(snapshot.stock.count??0),
+         recent:recent.slice(0,8),
+         analytics:snapshot.analytics,
+         godown:snapshot.godown
        };
-
      },
      staleTime:30_000,
 
