@@ -214,7 +214,7 @@ export const getDashboardSnapshot=createServerFn({method:"GET"})
  .validator((x:{from:string;to:string;today:string;monthStart:string;twelveMonthsAgo:string})=>x)
  .handler(async({data})=>{
   const {appPool}=await database();
-  const result=await appPool.query(\`
+  const result=await appPool.query(`
    with
    today_stats as (
     select count(*)::int as count,
@@ -363,7 +363,7 @@ export const getDashboardSnapshot=createServerFn({method:"GET"})
     coalesce((select jsonb_agg(to_jsonb(t) order by created_at desc) from recent_warehouse t),'[]'::jsonb) as recent_w,
     (select to_jsonb(t) from period_stats t) as period,
     (select to_jsonb(t) from godown_stats t) as godown
-  \`,[
+  `,[
    data.today,data.monthStart,data.twelveMonthsAgo,data.from,data.to,data.from,data.to
   ]);
   const row=result.rows[0]??{};
