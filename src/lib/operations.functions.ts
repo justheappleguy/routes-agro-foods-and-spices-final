@@ -254,7 +254,7 @@ export const getDashboardSnapshot=createServerFn({method:"GET"}).validator((x:{f
     coalesce((select sum(coalesce(total_amount,warehouse_charge,0)) from w),0)::float8 as total_warehouse,
     coalesce((select sum(raw_qty_kg) from p),0)::float8 as total_qty,
     coalesce((select sum(dry_qty_kg) from p),0)::float8 as total_dry,
-    coalesce((select avg(raw_qty_kg) from p),0)::float8 as avg_weight,
+    coalesce((select sum(raw_qty_kg)/nullif(count(*),0) from p),0)::float8 as avg_weight,
     coalesce((select avg(raw_qty_kg/dry_qty_kg) from p where raw_qty_kg>0 and dry_qty_kg>0),0)::float8 as avg_ratio,
     (select count(distinct farmer_id)::int from p where farmer_id is not null) as total_farmers_period,
     (
