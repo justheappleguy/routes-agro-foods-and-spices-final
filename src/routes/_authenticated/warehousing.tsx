@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { listWarehouseEntries, saveWarehouseEntry, deleteWarehouseEntry } from "@/lib/operations.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -137,23 +137,13 @@ function WarehousingPage() {
     window.localStorage.removeItem(WAREHOUSING_DRAFT_KEY);
   };
 
-  const { data: rows = [], isLoading } = useQuery({
+  const { data: warehouseData, isLoading } = useQuery({
     queryKey: ["warehousing"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("warehousing").select("*")
-        .order("entry_date", { ascending: false }).order("created_at", { ascending: false }).limit(200);
-      if (error) throw error;
-      return (data ?? []) as unknown as Row[];
-    },
+    queryFn: () => listWarehouseEntries(),
   });
+  const rows = (warehouseData?.rows ?? []) as unknown as Row[];
+  const farmerList = warehouseData?.farmers ?? [];
 
-  const { data: farmerList = [] } = useQuery({
-    queryKey: ["farmers", "names"],
-    queryFn: async () => {
-      const { data } = await supabase.from("farmers").select("id,name,mobile,whatsapp").order("name");
-      return data ?? [];
-    },
-  });
 
   // Auto-fill farmer name when phone matches a saved farmer
   useEffect(() => {
@@ -238,11 +228,9 @@ function WarehousingPage() {
       };
 
       if (form.id) {
-        const { error } = await supabase.from("warehousing").update(payload).eq("id", form.id);
-        if (error) throw error;
+        await saveWarehouseEntry({ data: { id: form.id, payload } });
       } else {
-        const { error } = await supabase.from("warehousing").insert({ ...payload, created_by: user?.id });
-        if (error) throw error;
+        await saveWarehouseEntry({ data: { payload } });
       }
     },
     onSuccess: () => {
@@ -278,8 +266,7 @@ function WarehousingPage() {
 
   const del = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("warehousing").delete().eq("id", id);
-      if (error) throw error;
+      await deleteWarehouseEntry({ data: { id } });
     },
     onSuccess: () => {
       toast.success("Entry deleted");

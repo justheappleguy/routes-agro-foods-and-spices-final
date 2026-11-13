@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { listSortingData, nextSortingReceipt, saveSortingEntry } from "@/lib/operations.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,37 +53,7 @@ const defaultRateForKind = (kind: "sorting" | "grading") =>
  * S/G + DDMMYY + a three-digit sequence (for example, S041126001).
  * The sequence is independent for Sorting and Grading on each date.
  */
-const generateNextSortingReceiptNo = async (
-  kind: "sorting" | "grading",
-  sortDate: string,
-): Promise<string> => {
-  const match = String(sortDate ?? "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) throw new Error("Select a valid date before generating the receipt number.");
 
-  const [, year, month, day] = match;
-  const dateToken = `${day}${month}${year.slice(-2)}`;
-  const prefix = `${kind === "grading" ? "G" : "S"}${dateToken}`;
-
-  const { data, error } = await supabase
-    .from("sorting")
-    .select("receipt_no")
-    .like("receipt_no", `${prefix}%`)
-    .range(0, 999);
-
-  if (error) throw error;
-
-  let highestSequence = 0;
-  for (const row of data ?? []) {
-    const receiptNo = String((row as { receipt_no?: string | null }).receipt_no ?? "");
-    if (!receiptNo.startsWith(prefix)) continue;
-    const suffix = receiptNo.slice(prefix.length);
-    if (/^\d+$/.test(suffix)) {
-      highestSequence = Math.max(highestSequence, Number(suffix));
-    }
-  }
-
-  return `${prefix}${String(highestSequence + 1).padStart(3, "0")}`;
-};
 const isGrading = (notes: string | null | undefined) =>
   (notes ?? "").trim().startsWith(GRADING_TAG);
 const stripTag = (notes: string | null | undefined) =>
@@ -181,31 +151,13 @@ function SortingPage() {
     if (typeof window === "undefined") return;
     window.localStorage.removeItem(SORTING_DRAFT_KEY);
   };
-  const { data: rows = [], isLoading } = useQuery({
+  const { data: sortingData, isLoading } = useQuery({
     queryKey: ["sorting", "recent"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("sorting")
-        .select("*")
-        .order("sort_date", { ascending: false })
-        .order("updated_at", { ascending: false })
-        .limit(50);
-      if (error) throw error;
-      return (data ?? []) as unknown as Row[];
-    },
+    queryFn: () => listSortingData(),
   });
-  // Existing farmers list
-  const { data: farmerList = [] } = useQuery({
-    queryKey: ["farmers", "min-phone"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("farmers")
-        .select("id,name,mobile,whatsapp")
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as Farmer[];
-    },
-  });
+  const rows = (sortingData?.rows ?? []) as unknown as Row[];
+  const farmerList = (sortingData?.farmers ?? []) as Farmer[];
+
   // Filtered farmers for searchable dropdown
   const filteredFarmers = useMemo(() => {
     const search = farmerSearch.trim().toLowerCase();
@@ -294,7 +246,7 @@ function SortingPage() {
     const requestedKind = form.kind;
     const requestedDate = form.sort_date;
 
-    generateNextSortingReceiptNo(requestedKind, requestedDate)
+    nextSortingReceipt({data:{kind:requestedKind,date:requestedDate}})
       .then((receiptNo) => {
         if (!active) return;
         setForm((current) => {
@@ -345,7 +297,7 @@ function SortingPage() {
       // Existing records retain their original receipt number when edited.
       let receiptNo = form.id
         ? form.receipt_no.trim()
-        : await generateNextSortingReceiptNo(form.kind, form.sort_date);
+        : await nextSortingReceipt({data:{kind:form.kind,date:form.sort_date}});
       if (!receiptNo) throw new Error("Receipt number could not be generated.");
       if (extras > 0 && !form.additional_comments.trim()) {
         throw new Error(
@@ -364,26 +316,6 @@ function SortingPage() {
             "Amount Paid cannot exceed total amount",
           );
         }
-      }
-      // Verify uniqueness. If another user created the same number moments ago,
-      // generate the next sequence and verify it once more before inserting.
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const { data: existing, error: existingError } = await supabase
-          .from("sorting")
-          .select("id")
-          .eq("receipt_no", receiptNo)
-          .limit(1);
-        if (existingError) throw existingError;
-
-        const conflict = Boolean(
-          existing?.length && existing[0].id !== form.id,
-        );
-        if (!conflict) break;
-
-        if (form.id || attempt === 1) {
-          throw new Error("This Receipt No already exists. Please try saving again.");
-        }
-        receiptNo = await generateNextSortingReceiptNo(form.kind, form.sort_date);
       }
       const payload = {
         receipt_no: receiptNo,
@@ -418,21 +350,9 @@ function SortingPage() {
           form.additional_comments || null,
         created_by: user?.id ?? null,
       };
-      if (form.id) {
-        const { error } = await supabase
-          .from("sorting")
-          .update(payload)
-          .eq("id", form.id);
-        if (error) throw error;
-        return { id: form.id, receiptNo };
-      }
-      const { data, error } = await supabase
-        .from("sorting")
-        .insert(payload)
-        .select("id")
-        .single();
-      if (error) throw error;
-      return { id: data.id as string, receiptNo };
+      await saveSortingEntry({ data: { id: form.id || null, payload } });
+      return { id: form.id || "", receiptNo };
+
     },
     onSuccess: () => {
       toast.success(

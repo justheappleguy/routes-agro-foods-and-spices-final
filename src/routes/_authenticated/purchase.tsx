@@ -1,8 +1,17 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { db } from "@/lib/db";
+import {
+  listCollectionFarmers,
+  listCollectionFarms,
+  getApprovedWarehousePurchaseIds,
+  getRecentCollections,
+  getCurrentCollectionFarmer,
+  getSavedCollectionDetails,
+  syncCollectionWarehouseLots,
+  deleteCollectionPurchase,
+  saveCollectionPurchase,
+} from "@/lib/purchase.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +33,6 @@ import { inr, kg, fmtDate, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { openWhatsApp, collectionMessage } from "@/lib/whatsapp";
 import { paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
-import { historicalOpeningBalance } from "@/lib/advance-accounting";
 import { cn } from "@/lib/utils";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 
@@ -41,20 +49,6 @@ type Farmer = {
   default_rate_per_kg?: number | null;
 };
 
-
-async function fetchAllChunked<T = any>(buildQuery: (from: number, to: number) => any): Promise<T[]> {
-  const chunkSize = 1000;
-  const rows: T[] = [];
-  for (let from = 0; ; from += chunkSize) {
-    const to = from + chunkSize - 1;
-    const { data, error } = await buildQuery(from, to);
-    if (error) throw error;
-    const batch = (data ?? []) as T[];
-    rows.push(...batch);
-    if (batch.length < chunkSize) break;
-  }
-  return rows;
-}
 
 const num = (v: string | number | undefined) => {
   const n = Number(v ?? 0);
@@ -168,23 +162,13 @@ function PurchaseEntryPage() {
 
   const { data: farmers = [], isLoading: farmersLoading } = useQuery({
     queryKey: ["farmers", "all"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("farmers")
-        .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge").order("name");
-      if (error) throw error;
-      return data as Farmer[];
-    },
+    queryFn: () => listCollectionFarmers() as Promise<Farmer[]>,
   });
 
   const { data: farms = [] } = useQuery({
     queryKey: ["farms", farmer?.id],
     enabled: !!farmer?.id,
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("farms") as any)
-        .select("id,name,location,transportation_fee").eq("farmer_id", farmer!.id).order("name");
-      if (error) throw error;
-      return data as { id: string; name: string; location: string | null; transportation_fee: number | null }[];
-    },
+    queryFn: () => listCollectionFarms({ data: { farmerId: farmer!.id } }),
   });
 
   // A farmer with zero or one farm is treated as a single default farm — no picker.
@@ -242,54 +226,9 @@ function PurchaseEntryPage() {
 
  const { data: recentResult = { rows: [], total: 0 }, isLoading: recentLoading } = useQuery({
   queryKey: ["purchases", "recent", recentPage, recentSearch],
-  queryFn: async () => {
-    const from = recentPage * RECENT_PAGE_SIZE;
-    const to = from + RECENT_PAGE_SIZE - 1;
-    const search = recentSearch.trim();
-
-    let farmerIds: string[] = [];
-
-    if (search) {
-      const { data: farmerMatches, error: farmerError } = await supabase
-        .from("farmers")
-        .select("id")
-        .ilike("name", `%${search}%`);
-
-      if (farmerError) throw farmerError;
-
-      farmerIds = (farmerMatches ?? []).map((f) => f.id);
-    }
-
-    let query = db.from("purchases")
-      .select(
-        "id,order_no,receipt_no,purchase_date,bags,sacks_count,total_sacks_used,dry_sacks_count,raw_qty_kg,rate,gross_amount,amount_paid,pending_amount,payment_status,used_transportation,dispatch_status,dispatch_type,dispatch_date,dry_qty_kg,dispatched_qty_kg,polishing_date,drying_date,collection_status,additional_charges,additional_comments,remarks,farmer_id,farm_id,farm_name_snapshot,transportation_rate_used,transportation_amount,collection_charge,transport_fee_per_kg,updated_at,farm:farms(name,location),farmer:farmers(id,name,mobile,whatsapp,district)",
-        { count: "exact" },
-      )
-      .order("created_at", { ascending: false });
-
-    if (search) {
-      const conditions = [
-        `order_no.ilike.%${search}%`,
-        `receipt_no.ilike.%${search}%`,
-        `farm_name_snapshot.ilike.%${search}%`,
-      ];
-
-      if (farmerIds.length > 0) {
-        conditions.push(`farmer_id.in.(${farmerIds.join(",")})`);
-      }
-
-      query = query.or(conditions.join(","));
-    }
-
-    const { data, error, count } = await query.range(from, to);
-
-    if (error) throw error;
-
-    return {
-      rows: (data ?? []) as any[],
-      total: count ?? (data?.length ?? 0),
-    };
-  },
+  queryFn: () => getRecentCollections({
+    data: { page: recentPage, pageSize: RECENT_PAGE_SIZE, search: recentSearch },
+  }),
 });
 
   const recentEntries = recentResult.rows;
@@ -312,15 +251,7 @@ function PurchaseEntryPage() {
 
   const { data: godownPurchaseIds } = useQuery({
     queryKey: ["warehouse_lots", "approved-ids"],
-    queryFn: async () => {
-      const { data } = await supabase.from("warehouse_lots" as any)
-        .select("purchase_ids").eq("status", "approved");
-      const ids = new Set<string>();
-      for (const lot of (data ?? []) as any[]) {
-        for (const id of lot.purchase_ids ?? []) ids.add(id);
-      }
-      return ids;
-    },
+    queryFn: async () => new Set<string>(await getApprovedWarehousePurchaseIds()),
   });
 
   const save = useMutation({
@@ -332,184 +263,32 @@ function PurchaseEntryPage() {
       const bags = Number(form.bags);
       if (!Number.isFinite(bags) || bags < 0) throw new Error("Enter a valid No. of Bags");
       if (multiFarm && !form.farm_id) throw new Error("Select the farm for this collection");
-      if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) {
-        throw new Error("Please enter remarks for the additional charges.");
+      if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) throw new Error("Please enter remarks for the additional charges.");
+      if (form.payment_status === "partial") {
+        const paid = num(form.amount_paid);
+        if (!paid || paid <= 0) throw new Error("Enter Amount Paid for partial payment");
+        if (paid > calc.total) throw new Error("Amount Paid cannot exceed total amount");
       }
-
-      // Existing behaviour for editing is preserved. Advance is consumed only
-      // when a NEW stock/purchase record is created.
-      let paidForPurchase = calc.paid;
-      let pendingForPurchase = calc.pending;
-      let statusForPurchase: PaymentStatus = editingId ? form.payment_status : "pending";
-      let advanceAdjusted = 0;
-
-      if (editingId) {
-        if (form.payment_status === "partial") {
-          const paid = num(form.amount_paid);
-          if (!paid || paid <= 0) throw new Error("Enter Amount Paid for partial payment");
-          if (paid > calc.total) throw new Error("Amount Paid cannot exceed total amount");
-        }
-      } else {
-        /*
-         * IMPORTANT: A negative farmer balance means the farmer has already
-         * received an advance. New stock must consume that advance first.
-         *
-         * We calculate the farmer's balance BEFORE this purchase is inserted,
-         * using the same accounting convention as the Farmers page:
-         * previous/opening balance + earlier purchases - earlier payments.
-         */
-        const [{ data: farmerRow, error: farmerError }, { data: farmRows, error: farmError }] = await Promise.all([
-          supabase.from("farmers").select("previous_balance,previous_balance_original").eq("id", farmer.id).single(),
-          (supabase.from("farms") as any)
-            .select("opening_balance,opening_balance_original,opening_balance_paid")
-            .eq("farmer_id", farmer.id),
-        ]);
-
-        if (farmerError) throw farmerError;
-        if (farmError) throw farmError;
-
-        const [priorPurchases, priorPayments] = await Promise.all([
-          fetchAllChunked<any>((from, to) =>
-            supabase.from("purchases")
-              .select("gross_amount")
-              .eq("farmer_id", farmer.id)
-              .lte("purchase_date", form.purchase_date)
-              .range(from, to),
-          ),
-          fetchAllChunked<any>((from, to) =>
-            supabase.from("payments")
-              .select("amount,direction,payment_date")
-              .eq("farmer_id", farmer.id)
-              .eq("direction", "out")
-              .lte("payment_date", form.purchase_date)
-              .range(from, to),
-          ),
-        ]);
-
-        const originalPrevious = historicalOpeningBalance({
-          farmerPreviousOriginal:
-            (farmerRow as any)?.previous_balance_original != null
-              ? Number((farmerRow as any).previous_balance_original)
-              : Number((farmerRow as any)?.previous_balance ?? 0),
-          farmerPreviousFallback: Number((farmerRow as any)?.previous_balance ?? 0),
-          farms: farmRows ?? [],
-        });
-
-        const purchaseTotalBefore = priorPurchases.reduce(
-          (sum: number, row: any) => sum + Math.max(0, Number(row.gross_amount ?? 0)),
-          0,
-        );
-
-        const paymentsOutBefore = priorPayments.reduce(
-          (sum: number, row: any) => sum + Math.max(0, Number(row.amount ?? 0)),
-          0,
-        );
-
-        const balanceBeforePurchase =
-          originalPrevious +
-          purchaseTotalBefore -
-          paymentsOutBefore;
-
-        const availableAdvance = Math.max(0, -balanceBeforePurchase);
-        advanceAdjusted = Math.min(availableAdvance, calc.total);
-
-        // Cash entered by the user is applied AFTER the existing advance.
-        let requestedCash = 0;
-        if (form.payment_status === "paid") {
-          requestedCash = calc.total;
-        } else if (form.payment_status === "partial") {
-          requestedCash = num(form.amount_paid);
-          if (!requestedCash || requestedCash <= 0) {
-            throw new Error("Enter Amount Paid for partial payment");
-          }
-        }
-
-        const cashApplied = Math.min(
-          requestedCash,
-          Math.max(0, calc.total - advanceAdjusted),
-        );
-
-        paidForPurchase = Math.min(
-          calc.total,
-          advanceAdjusted + cashApplied,
-        );
-        pendingForPurchase = Math.max(
-          0,
-          calc.total - paidForPurchase,
-        );
-
-        statusForPurchase =
-          pendingForPurchase <= 0.005
-            ? "paid"
-            : paidForPurchase > 0
-              ? "partial"
-              : "pending";
-
-        if (advanceAdjusted > 0) {
-          toast.info(
-            `₹${advanceAdjusted.toFixed(2)} adjusted from previous balance / advance. Previous Balance remains unchanged.`,
-          );
-        }
-      }
-
       const payload: any = {
-        purchase_date: form.purchase_date,
-        farmer_id: farmer.id,
+        purchase_date: form.purchase_date, farmer_id: farmer.id,
         farm_id: form.farm_id || (farms.length === 1 ? farms[0].id : null),
-        // Snapshot so history stays accurate if the farm is renamed later.
         farm_name_snapshot: multiFarm ? (selectedFarm?.name ?? null) : null,
-        product_id: null,
-        bags: Math.round(bags),
-        gross_weight: qty,
-        net_weight: qty,
-        rate: num(form.rate),
-        gross_amount: calc.total,
-        final_amount: calc.total,
+        product_id: null, bags: Math.round(bags), gross_weight: qty, net_weight: qty,
+        rate: num(form.rate), gross_amount: calc.total, final_amount: calc.total,
         used_transportation: form.used_transportation === "yes",
-        collection_charge: calc.transport,
-        transportation_amount: calc.transport,
-        transportation_rate_used: calc.transportRate,
-        transport_fee_per_kg: calc.transportRate,
-
-        // For a NEW purchase, advance-adjusted value is included in amount_paid.
-        // No separate payment ledger row is created, preventing double counting.
-        payment_status: statusForPurchase,
-        amount_paid: paidForPurchase,
-        pending_amount: pendingForPurchase,
-        advance_adjusted_amount: editingId ? undefined : advanceAdjusted,
-        additional_charges: calc.extras,
-        additional_comments: form.additional_comments || null,
-        remarks: form.remarks || null,
-        raw_qty_kg: qty,
+        collection_charge: calc.transport, transportation_amount: calc.transport,
+        transportation_rate_used: calc.transportRate, transport_fee_per_kg: calc.transportRate,
+        payment_status: form.payment_status, amount_paid: editingId ? calc.paid : 0,
+        pending_amount: editingId ? calc.pending : calc.total,
+        additional_charges: calc.extras, additional_comments: form.additional_comments || null,
+        remarks: form.remarks || null, raw_qty_kg: qty,
       };
-
-      if (editingId) {
-        delete payload.advance_adjusted_amount;
-
-        // Keep the saved drying ratio consistent when the collection's raw kg
-        // changes after drying/polishing has already been completed. Dry kg is
-        // the actual processed weight, so it is preserved rather than guessed.
-        const { data: existingPurchase, error: existingPurchaseError } =
-          await (db.from("purchases") as any)
-            .select("dry_qty_kg")
-            .eq("id", editingId)
-            .single();
-        if (existingPurchaseError) throw existingPurchaseError;
-        const existingDryQty = Number(existingPurchase?.dry_qty_kg ?? 0);
-        if (existingDryQty > 0) {
-          payload.drying_ratio = qty / existingDryQty;
-        }
-
-        const { data, error } = await db.from("purchases").update(payload).eq("id", editingId).select("id").single();
-        if (error) throw error;
-        return data.id as string;
-      }
-
-      payload.staff_id = user?.id;
-      payload.collection_status = "in_process";
-      const { data, error } = await db.from("purchases").insert(payload).select("id").single();
-      if (error) throw error;
-      return data.id as string;
+      const result = await saveCollectionPurchase({data:{
+        payload, editingId, requestedStatus:form.payment_status,
+        requestedAmountPaid:num(form.amount_paid), total:calc.total,
+      }});
+      if (result.advanceAdjusted > 0) toast.info(`₹${Number(result.advanceAdjusted).toFixed(2)} adjusted from previous balance / advance. Previous Balance remains unchanged.`);
+      return result.id;
     },
     onSuccess: async (id: string) => {
       const wasEditing = Boolean(editingId);
@@ -520,11 +299,7 @@ function PurchaseEntryPage() {
       // approved/released lots and their finalized warehouse accounting.
       if (wasEditing) {
         try {
-          const { error: syncError } = await (supabase as any).rpc("sync_warehouse_lots");
-          if (syncError) {
-            warehouseSyncFailed = true;
-            console.error("[Collection Entry] Warehouse lot recalculation failed:", syncError);
-          }
+          await syncCollectionWarehouseLots();
         } catch (syncError) {
           warehouseSyncFailed = true;
           console.error("[Collection Entry] Warehouse lot recalculation failed:", syncError);
@@ -560,8 +335,7 @@ function PurchaseEntryPage() {
 
   const del = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("purchases").delete().eq("id", id);
-      if (error) throw error;
+      await deleteCollectionPurchase({ data: { id } });
     },
     onSuccess: () => {
       toast.success("Entry deleted");
@@ -602,8 +376,7 @@ function PurchaseEntryPage() {
     try {
       const f = farmer, d = form, c = calc;
       const id = await save.mutateAsync();
-      const { data: saved } = await db.from("purchases")
-        .select("order_no,receipt_no,drying_ratio").eq("id", id).single();
+      const saved = await getSavedCollectionDetails({ data: { id } });
       sendWhatsApp(f, d, c, {
         order_no: saved?.order_no ?? saved?.receipt_no ?? null,
         drying_ratio: saved?.drying_ratio ?? null,
@@ -766,13 +539,10 @@ function PurchaseEntryPage() {
       }));
 
       try {
-        const { data: latestFarmer, error } = await supabase
-          .from("farmers")
-          .select("id,name,mobile,whatsapp,district,default_rate_per_kg,collection_charge")
-          .eq("id", selectedFarmer.id)
-          .single();
-
-        if (error) throw error;
+        const latestFarmer = await getCurrentCollectionFarmer({
+          data: { farmerId: selectedFarmer.id },
+        });
+        if (!latestFarmer) throw new Error("Farmer not found");
 
         const latestDefaultRate = latestFarmer?.default_rate_per_kg ?? 0;
 

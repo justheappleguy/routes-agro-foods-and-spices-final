@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { listPurchaseHistory, listFarmerExportOptions, listFarmerExportFarms, listFarmerExportRows, listActiveWarehousePurchaseIds, dispatchPurchaseOrders } from "@/lib/operations.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -250,154 +250,32 @@ function HistoryPage() {
 
 
   const { data, isLoading } = useQuery({
-    queryKey: ["purchases", "history", { from, to, dispatchFilter, transportFilter }],
-    queryFn: async () => {
-      const BASE =
-        "id, farmer_id, order_no, receipt_no, purchase_date, bags, sacks_count, dry_sacks_count, total_sacks_used, farm_id, farm_name_snapshot, net_weight, rate, gross_amount, additional_charges, collection_charge, transportation_amount, transport_fee_per_kg, transportation_rate_used, used_transportation, remarks, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, drying_ratio, drying_date, polishing_date, dryer_no, dispatch_status, dispatch_type, dispatch_date, collection_status, payment_status, amount_paid, advance_adjusted_amount, pending_amount, updated_at, farmer:farmers(name,mobile), farm:farms(name)";
-      const WITH_DATES = `${BASE}, first_dispatch_date, last_dispatch_date`;
-
-      const build = (columns: string, includeCount = false) => {
-        let query = supabase.from("purchases")
-          .select(columns, includeCount ? { count: "exact" } : undefined)
-          .order("purchase_date", { ascending: false })
-          .order("created_at", { ascending: false });
-        if (from) query = query.gte("purchase_date", from);
-        if (to) query = query.lte("purchase_date", to);
-        if (dispatchFilter === "purchased_by_routes") {
-          query = query.eq("dispatch_type", "purchased_by_routes");
-        } else if (dispatchFilter !== "all") {
-          query = query.eq("dispatch_status", dispatchFilter);
-        }
-        if (transportFilter === "yes") query = query.eq("used_transportation", true);
-        if (transportFilter === "no") query = query.eq("used_transportation", false);
-        return query;
-      };
-
-      // Fetch the first chunk to learn the exact row count, then fetch the
-      // remaining chunks concurrently. The previous sequential loop added one
-      // network round-trip per 1,000 purchases and made initial loading slow.
-      const loadAll = async (columns: string) => {
-        const first = await build(columns, true).range(0, CHUNK - 1);
-        if (first.error) throw first.error;
-
-        const firstBatch = (first.data ?? []) as unknown as Row[];
-        const total = first.count ?? firstBatch.length;
-        if (firstBatch.length < CHUNK || firstBatch.length >= total) {
-          return { all: firstBatch, total };
-        }
-
-        const offsets: number[] = [];
-        for (let offset = CHUNK; offset < total; offset += CHUNK) offsets.push(offset);
-
-        const all = [...firstBatch];
-        const CONCURRENT_CHUNKS = 4;
-        for (let i = 0; i < offsets.length; i += CONCURRENT_CHUNKS) {
-          const pageResults = await Promise.all(
-            offsets.slice(i, i + CONCURRENT_CHUNKS).map((offset) =>
-              build(columns).range(offset, offset + CHUNK - 1),
-            ),
-          );
-          for (const result of pageResults) {
-            if (result.error) throw result.error;
-            all.push(...((result.data ?? []) as unknown as Row[]));
-          }
-        }
-        return { all, total };
-      };
-
-      let loaded: { all: Row[]; total: number };
-      try {
-        loaded = await loadAll(WITH_DATES);
-      } catch (error: any) {
-        // Only retry with the legacy columns when the optional dispatch-date
-        // fields are missing. Do not double-load on ordinary network errors.
-        const message = String(error?.message ?? error).toLowerCase();
-        const missingDispatchDateColumns =
-          message.includes("first_dispatch_date") || message.includes("last_dispatch_date");
-        if (!missingDispatchDateColumns) throw error;
-        loaded = await loadAll(BASE);
-      }
-      // Apply every active filter again to the fetched rows before rendering.
-      // This keeps the visible result set correct even when cached/server data
-      // contains records outside the current filter selection.
-      let rows = [...loaded.all];
-      const total = loaded.total;
-      const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase();
-
-      // Date inputs and Supabase date columns use YYYY-MM-DD. Comparing the
-      // date-only strings avoids timezone shifts and excludes older records.
-      if (from || to) {
-        rows = rows.filter((r) => {
-          const date = String(r.purchase_date ?? "").slice(0, 10);
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-          return (!from || date >= from) && (!to || date <= to);
-        });
-      }
-
-      // Check both names independently: a legacy snapshot may differ from
-      // the current linked farm name on the purchase record.
-      if (dispatchFilter === "purchased_by_routes") {
-        rows = rows.filter((r) => r.dispatch_type === "purchased_by_routes");
-      } else if (dispatchFilter !== "all") {
-        rows = rows.filter((r) => String(r.dispatch_status ?? "") === dispatchFilter);
-      }
-      if (transportFilter === "yes") {
-        rows = rows.filter((r) => r.used_transportation === true);
-      } else if (transportFilter === "no") {
-        rows = rows.filter((r) => r.used_transportation === false);
-      }
-      return { rows, total };
-    },
-    staleTime: 15_000,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: 1,
+    queryKey:["purchases","history",{from,to,dispatchFilter,transportFilter}],
+    queryFn:async()=>{
+      const result=await listPurchaseHistory({data:{from:from||undefined,to:to||undefined,dispatchFilter,transportFilter}});
+      const rows=result.rows.map((r:any)=>({...r,farmer:r.farmer_name?{name:r.farmer_name,mobile:r.farmer_mobile}:null,farm:r.farm_name?{name:r.farm_name}:null})) as unknown as Row[];
+      return {rows,total:result.total};
+    },staleTime:15000,refetchOnWindowFocus:false,refetchOnReconnect:false,retry:1,
   });
 
   const { data: farmerOptions = [] } = useQuery({
-    queryKey: ["farmers", "export-options"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("farmers").select("id,name").order("name");
-      if (error) throw error;
-      return data as Array<{ id: string; name: string }>;
-    },
+    queryKey:["farmers","export-options"],queryFn:()=>listFarmerExportOptions(),
   });
 
   const { data: exportFarms = [] } = useQuery({
-    queryKey: ["farms", "export-options", exportFarmerId],
-    enabled: !!exportFarmerId,
-    queryFn: async () => {
-      const { data, error } = await supabase.from("farms").select("id,name").eq("farmer_id", exportFarmerId).order("name");
-      if (error) throw error;
-      return data as Array<{ id: string; name: string }>;
-    },
+    queryKey:["farms","export-options",exportFarmerId],enabled:!!exportFarmerId,
+    queryFn:()=>listFarmerExportFarms({data:{farmerId:exportFarmerId}}),
   });
 
   const { data: farmerExportRows = [], isFetching: farmerExportLoading } = useQuery({
-    queryKey: ["purchases", "farmer-export", exportFarmerId, exportFarmId, exportFrom, exportTo, exportStatus],
-    enabled: !!exportFarmerId,
-    queryFn: async () => {
-      let query = supabase.from("purchases")
-        .select("purchase_date, raw_qty_kg, dry_qty_kg, dispatched_qty_kg, dispatch_status, dispatch_date, drying_ratio, rate, gross_amount, additional_charges, payment_status, farm:farms(name)")
-        .eq("farmer_id", exportFarmerId)
-        .order("purchase_date", { ascending: true });
-      if (exportFarmId !== "all") query = query.eq("farm_id", exportFarmId);
-      if (exportFrom) query = query.gte("purchase_date", exportFrom);
-      if (exportTo) query = query.lte("purchase_date", exportTo);
-      if (exportStatus !== "all") query = query.eq("payment_status", exportStatus);
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data ?? []).map((r: any): FarmerExportRow => ({
-        date: fmtDate(r.purchase_date),
-        farm: r.farm?.name ?? "—",
-        raw_qty_kg: Number(r.raw_qty_kg ?? 0),
-        dry_qty_kg: Number(r.dry_qty_kg ?? 0),
-        remaining_kg: remainingStockOf(r),
-        dispatch_status: DISPATCH_STATUS_LABELS[dispatchStateOf(r)],
-        
-        drying_ratio: Number(r.drying_ratio ?? 0),
-        payment_status: paymentStatusLabel(r.payment_status),
-        amount: Number(r.gross_amount ?? 0) + Number(r.additional_charges ?? 0),
+    queryKey:["purchases","farmer-export",exportFarmerId,exportFarmId,exportFrom,exportTo,exportStatus],enabled:!!exportFarmerId,
+    queryFn:async()=>{
+      const result=await listFarmerExportRows({data:{farmerId:exportFarmerId,farmId:exportFarmId,from:exportFrom||undefined,to:exportTo||undefined,status:exportStatus}});
+      return result.map((r:any):FarmerExportRow=>({
+        date:fmtDate(r.purchase_date),farm:r.farm_name??"—",raw_qty_kg:Number(r.raw_qty_kg??0),
+        dry_qty_kg:Number(r.dry_qty_kg??0),remaining_kg:remainingStockOf(r),
+        dispatch_status:DISPATCH_STATUS_LABELS[dispatchStateOf(r)],drying_ratio:Number(r.drying_ratio??0),
+        payment_status:paymentStatusLabel(r.payment_status),amount:Number(r.gross_amount??0)+Number(r.additional_charges??0),
       }));
     },
   });
@@ -439,23 +317,12 @@ function HistoryPage() {
     { pollMs: 15_000 },
   );
 
-  const { data: godownPurchaseIds } = useQuery({
-    queryKey: ["warehouse_lots", "in-warehouse-ids"],
-    queryFn: async () => {
-      // Anything still sitting in the warehouse — hold period, waiting for
-      // approval or approved — counts as "in godown" for the collection list.
-      const { data } = await supabase.from("warehouse_lots" as any)
-        .select("purchase_ids,total_weight,dispatched_weight,status")
-        .in("status", ["hold", "waiting_approval", "approved"]);
-      const set = new Set<string>();
-      for (const lot of (data ?? []) as any[]) {
-        const remaining = Number(lot.total_weight ?? 0) - Number(lot.dispatched_weight ?? 0);
-        if (remaining <= 0.001) continue;
-        for (const id of lot.purchase_ids ?? []) set.add(id);
-      }
-      return set;
-    },
+  const { data: godownPurchaseIdList = [] } = useQuery({
+    queryKey:["warehouse_lots","in-warehouse-ids"],
+    queryFn:()=>listActiveWarehousePurchaseIds(),
   });
+  const godownPurchaseIds = new Set<string>(godownPurchaseIdList);
+
 
   const remainingOf = remainingStockOf;
 
@@ -578,14 +445,7 @@ function HistoryPage() {
       if (!ids.length) throw new Error("No dispatchable orders selected");
       if (!bulkDate) throw new Error("Select the dispatch date");
       if (selectedFarmerCount > 1) throw new Error("Bulk Dispatch can only be created for one farmer at a time.");
-      const { error } = await supabase.from("purchases").update({
-        dispatch_status: "dispatched",
-        dispatch_type: bulkType,
-        dispatch_date: bulkDate,
-        dispatched_by: user?.id ?? null,
-        collection_status: "dispatched",
-      }).in("id", ids);
-      if (error) throw error;
+      await dispatchPurchaseOrders({data:{ids,date:bulkDate,type:bulkType}});
       await releaseLotsForPurchases(ids, bulkDate, user?.email ?? "system");
       return ids.length;
     },

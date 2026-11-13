@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { db } from "@/lib/db";
+import { listSackLedger, createSackRecord, deleteSackRecord } from "@/lib/operations.functions";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,105 +70,62 @@ function SackSummaryPage() {
     [["sacks"]],
   );
 
-  const { data: farmers = [] } = useQuery({
-    queryKey: ["sacks", "farmers"],
-    queryFn: async () => {
-      const { data, error } = await db.from("farmers").select("id,name").order("name");
-      if (error) throw error;
-      return (data ?? []) as Array<{ id: string; name: string }>;
-    },
-  });
-
-  const { data, isLoading } = useQuery({
+  const { data: ledgerData, isLoading } = useQuery({
     queryKey: ["sacks", "ledger"],
-    queryFn: async () => {
-      const [pur, ret, pay] = await Promise.all([
-        db.from("purchases")
-          .select("id, order_no, receipt_no, purchase_date, drying_date, farmer_id, total_sacks_used, dry_sacks_count, farm_name_snapshot, farmer:farmers(name)")
-          .order("purchase_date", { ascending: false }).limit(1000),
-        db.from("sack_returns")
-          .select("id, farmer_id, return_date, sacks_returned, notes, farmer:farmers(name)")
-          .order("return_date", { ascending: false }).limit(1000),
-        db.from("sack_payments")
-          .select("id, farmer_id, payment_date, sacks_paid, rate_per_sack, amount, method, notes, farmer:farmers(name)")
-          .order("payment_date", { ascending: false }).limit(1000),
-      ]);
-      if (pur.error) throw pur.error;
-      if (ret.error) throw ret.error;
-      if (pay.error) throw pay.error;
-
-      const txns: Txn[] = [];
-      // Sacks come only from the processed count captured in Drying & Polishing.
-     const usedSacks = (r: any) =>
-  Number(r.dry_sacks_count ?? 0);
-      for (const r of (pur.data ?? []) as any[]) {
-        const routes = usedSacks(r);
-        const ref = r.order_no ?? r.receipt_no ?? null;
-        if (routes > 0) {
-          txns.push({
-            id: `routes-${r.id}`, date: r.drying_date ?? r.purchase_date, farmer_id: r.farmer_id,
-            farmer: r.farmer?.name ?? "—", type: "Drying (Sacks Used)", reference: ref,
-            routes, returned: 0, amount: null, notes: r.farm_name_snapshot ?? null,
-          });
-        }
-      }
-      for (const r of (ret.data ?? []) as any[]) {
-        txns.push({
-          id: r.id, date: r.return_date, farmer_id: r.farmer_id, farmer: r.farmer?.name ?? "—",
-          type: "Return", reference: null, routes: 0, returned: Number(r.sacks_returned ?? 0),
-          amount: null, notes: r.notes ?? null, deletable: "return",
-        });
-      }
-      for (const r of (pay.data ?? []) as any[]) {
-        txns.push({
-          id: r.id, date: r.payment_date, farmer_id: r.farmer_id, farmer: r.farmer?.name ?? "—",
-          type: "Payment", reference: r.method ?? null, routes: 0, returned: 0,
-          amount: Number(r.amount ?? 0), notes: r.notes ?? null, deletable: "payment",
-        });
-      }
-      txns.sort((a, b) => b.date.localeCompare(a.date));
-
-      const map = new Map<string, SackSummaryRow>();
-      const ensure = (farmer_id: string, farmer_name: string) => {
-        let row = map.get(farmer_id);
-        if (!row) {
-          row = {
-            farmer_id, farmer_name, total_sacks: 0, own_sacks: 0, routes_sacks_used: 0, sack_cost: 0,
-            returned: 0, balance: 0, paid_sacks: 0, amount_due: 0,
-          };
-          map.set(farmer_id, row);
-        }
-        return row as SackSummaryRow;
-      };
-      for (const r of (pur.data ?? []) as any[]) {
-        const row = ensure(r.farmer_id, r.farmer?.name ?? "—");
-        row.routes_sacks_used += usedSacks(r);
-      }
-      for (const r of (ret.data ?? []) as any[]) {
-        ensure(r.farmer_id, r.farmer?.name ?? "—").returned += Number(r.sacks_returned ?? 0);
-      }
-      for (const r of (pay.data ?? []) as any[]) {
-        const row = ensure(r.farmer_id, r.farmer?.name ?? "—");
-        row.paid_sacks += Number(r.sacks_paid ?? 0);
-      }
-      const summary = [...map.values()].map((r) => {
-        r.total_sacks = r.routes_sacks_used;
-        r.own_sacks = 0;
-        r.sack_cost = r.routes_sacks_used * SACK_RATE;
-        // Sacks the farmer must still return: physically returned sacks AND
-        // sacks already billed/paid for both settle the obligation, so a fully
-        // billed farmer shows 0 to return.
-        r.balance = Math.max(0, r.routes_sacks_used - r.returned - r.paid_sacks);
-        r.amount_due = r.balance * SACK_RATE;
-        // Returned after billing → that money is owed back to the farmer and is
-        // deducted from what he owes the company on the Payments page.
-        r.refund_due = Math.max(0, r.returned + r.paid_sacks - r.routes_sacks_used) * SACK_RATE;
-        return r;
-      }).sort((a, b) => a.farmer_name.localeCompare(b.farmer_name));
-
-      return { summary, txns };
-    },
+    queryFn: () => listSackLedger(),
   });
+  const farmers = ledgerData?.farmers ?? [];
+  const data = useMemo(() => {
+    if (!ledgerData) return undefined;
+    const pur = ledgerData.purchases.map((r: any) => ({ ...r, farmer: { name: r.farmer_name } }));
+    const ret = ledgerData.returns.map((r: any) => ({ ...r, farmer: { name: r.farmer_name } }));
+    const pay = ledgerData.payments.map((r: any) => ({ ...r, farmer: { name: r.farmer_name } }));
+    const txns: Txn[] = [];
+    const totalSacks = (r: any) => Number(r.total_sacks_used ?? r.dry_sacks_count ?? 0);
+    const ownSacks = (r: any) => Number(r.own_sacks_count ?? 0);
+    const usedSacks = (r: any) => r.routes_sacks_count != null
+      ? Number(r.routes_sacks_count)
+      : Math.max(0, totalSacks(r) - ownSacks(r));
+    for (const r of pur) {
+      const routes = usedSacks(r);
+      if (routes > 0) txns.push({
+        id: `routes-${r.id}`, date: r.drying_date ?? r.purchase_date, farmer_id: r.farmer_id,
+        farmer: r.farmer?.name ?? "—", type: "Drying (Sacks Used)", reference: r.order_no ?? r.receipt_no ?? null,
+        routes, returned: 0, amount: null, notes: r.farm_name_snapshot ?? null,
+      });
+    }
+    for (const r of ret) txns.push({
+      id:r.id,date:r.return_date,farmer_id:r.farmer_id,farmer:r.farmer?.name??"—",
+      type:"Return",reference:null,routes:0,returned:Number(r.sacks_returned??0),
+      amount:null,notes:r.notes??null,deletable:"return",
+    });
+    for (const r of pay) txns.push({
+      id:r.id,date:r.payment_date,farmer_id:r.farmer_id,farmer:r.farmer?.name??"—",
+      type:"Payment",reference:r.method??null,routes:0,returned:0,
+      amount:Number(r.amount??0),notes:r.notes??null,deletable:"payment",
+    });
+    txns.sort((a,b)=>b.date.localeCompare(a.date));
+    const map=new Map<string,SackSummaryRow>();
+    const ensure=(farmer_id:string,farmer_name:string)=>{
+      let row=map.get(farmer_id);
+      if(!row){row={farmer_id,farmer_name,total_sacks:0,own_sacks:0,routes_sacks_used:0,sack_cost:0,returned:0,balance:0,paid_sacks:0,amount_due:0};map.set(farmer_id,row);}
+      return row as SackSummaryRow;
+    };
+    for(const r of pur) {
+      const row = ensure(r.farmer_id,r.farmer?.name??"—");
+      row.total_sacks += totalSacks(r);
+      row.own_sacks += ownSacks(r);
+      row.routes_sacks_used += usedSacks(r);
+    }
+    for(const r of ret) ensure(r.farmer_id,r.farmer?.name??"—").returned+=Number(r.sacks_returned??0);
+    for(const r of pay) ensure(r.farmer_id,r.farmer?.name??"—").paid_sacks+=Number(r.sacks_paid??0);
+    const summary=[...map.values()].map(r=>{
+      r.sack_cost=r.routes_sacks_used*SACK_RATE;
+      r.balance=Math.max(0,r.routes_sacks_used-r.returned-r.paid_sacks);r.amount_due=r.balance*SACK_RATE;
+      r.refund_due=Math.max(0,r.returned+r.paid_sacks-r.routes_sacks_used)*SACK_RATE;return r;
+    }).sort((a,b)=>a.farmer_name.localeCompare(b.farmer_name));
+    return {summary,txns};
+  },[ledgerData]);
 
   const summary = data?.summary ?? [];
   const txns = data?.txns ?? [];
@@ -195,6 +152,7 @@ function SackSummaryPage() {
     total: filteredSummary.reduce((s, r) => s + r.total_sacks, 0),
     cost: filteredSummary.reduce((s, r) => s + r.sack_cost, 0),
     used: filteredSummary.reduce((s, r) => s + r.routes_sacks_used, 0),
+    own: filteredSummary.reduce((s, r) => s + r.own_sacks, 0),
     returned: filteredSummary.reduce((s, r) => s + r.returned, 0),
     balance: filteredSummary.reduce((s, r) => s + r.balance, 0),
     paid: filteredSummary.reduce((s, r) => s + r.paid_sacks, 0),
@@ -215,14 +173,12 @@ function SackSummaryPage() {
       const outstanding = row ? row.routes_sacks_used - row.returned : Number.MAX_SAFE_INTEGER;
       if (row && sacks > outstanding) throw new Error(`This farmer only holds ${Math.max(0, outstanding)} Routes sack(s)`);
       if (!returnForm.return_date) throw new Error("Select the return date");
-      const { error } = await db.from("sack_returns").insert({
+      await createSackRecord({ data: { kind: "return", payload: {
         farmer_id: returnForm.farmer_id,
         return_date: returnForm.return_date,
         sacks_returned: sacks,
         notes: returnForm.notes || null,
-        created_by: user?.id ?? null,
-      });
-      if (error) throw error;
+        } } });
     },
     onSuccess: () => {
       toast.success("Sack return recorded");
@@ -239,7 +195,7 @@ function SackSummaryPage() {
       if (!payForm.farmer_id) throw new Error("Select a farmer");
       if (!sacks || sacks <= 0) throw new Error("Enter the number of Routes sacks being billed");
       if (!payForm.payment_date) throw new Error("Select the payment date");
-      const { error } = await db.from("sack_payments").insert({
+      await createSackRecord({ data: { kind: "payment", payload: {
         farmer_id: payForm.farmer_id,
         payment_date: payForm.payment_date,
         sacks_paid: sacks,
@@ -247,9 +203,7 @@ function SackSummaryPage() {
         amount: sacks * SACK_RATE,
         method: payForm.method || null,
         notes: payForm.notes || null,
-        created_by: user?.id ?? null,
-      });
-      if (error) throw error;
+        } } });
     },
     onSuccess: () => {
       toast.success("Sack payment recorded");
@@ -262,9 +216,7 @@ function SackSummaryPage() {
 
   const removeTxn = useMutation({
     mutationFn: async (t: Txn) => {
-      const table = t.deletable === "return" ? "sack_returns" : "sack_payments";
-      const { error } = await db.from(table).delete().eq("id", t.id);
-      if (error) throw error;
+      await deleteSackRecord({ data: { kind: t.deletable === "return" ? "return" : "payment", id: t.id } });
     },
     onSuccess: () => { toast.success("Entry removed"); refresh(); },
     onError: (e: any) => toast.error(e.message),
@@ -345,7 +297,7 @@ function SackSummaryPage() {
       </Card>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label="Total Sacks Used" value={String(totals.used)} />
+        <Stat label="Total Sacks Used" value={String(totals.total)} />
         <Stat label="Total Sack Cost" value={inr(totals.cost)} />
         <Stat label="Sacks Returned" value={String(totals.returned)} />
         <Stat label="Amount Due" value={inr(totals.due)} />
@@ -359,20 +311,22 @@ function SackSummaryPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/30 text-left">
               <tr>
-                <H>Farmer</H><H right>Total Sacks Used</H><H right>Rate / Sack</H><H right>Total Sack Cost</H>
+                <H>Farmer</H><H right>Total Sacks</H><H right>Farmer Own Sacks</H><H right>Routes Sacks Used</H><H right>Rate / Sack</H><H right>Total Sack Cost</H>
                 <H right>Returned</H><H right>To Return</H><H right>Billed</H><H right>Amount Due</H><H right>Refund Due</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {isLoading && <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!isLoading && filteredSummary.length === 0 && (
-                <tr><td colSpan={9} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={11} className="p-10 text-center text-muted-foreground">
                   No sack activity yet. Sacks flow in automatically from Drying &amp; Polishing.
                 </td></tr>
               )}
               {filteredSummary.map((r) => (
                 <tr key={r.farmer_id} className="hover:bg-muted/30">
                   <td className="px-3 py-3 font-medium">{r.farmer_name}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.total_sacks}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.own_sacks}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{r.routes_sacks_used}</td>
                   <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{inr(SACK_RATE)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(r.sack_cost)}</td>
@@ -386,6 +340,8 @@ function SackSummaryPage() {
               {filteredSummary.length > 0 && (
                 <tr className="bg-muted/30 font-semibold">
                   <td className="px-3 py-3">Total</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.total}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{totals.own}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{totals.used}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(SACK_RATE)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{inr(totals.cost)}</td>

@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { db } from "@/lib/db";
+import { getPaymentsSourceData, savePaymentLedgerEntry, processPaymentTransaction } from "@/lib/operations.functions";
 import { lotCharge, lotStorageDays, type WarehouseLot } from "@/lib/godown";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
@@ -105,52 +104,6 @@ type PaymentRow = {
 const PAYMENTS_LEDGER_DRAFT_KEY = "routes-payments-ledger-draft-v1";
 const PAYMENTS_PAY_DRAFT_KEY = "routes-payments-pay-draft-v1";
 const PAYMENTS_BULK_DRAFT_KEY = "routes-payments-bulk-draft-v1";
-
-// Supabase/PostgREST can cap each response at the project's configured Max Rows
-// value even when a larger .limit() is requested. Fetch every page explicitly so
-// receivables and their supporting calculations never silently omit older rows.
-const FETCH_PAGE_SIZE = 1000;
-const FETCH_PAGE_CONCURRENCY = 4;
-
-async function fetchAllRows<T = any>(
-  buildQuery: (includeCount: boolean) => any,
-): Promise<T[]> {
-  const first = await buildQuery(true).range(0, FETCH_PAGE_SIZE - 1);
-  if (first.error) throw first.error;
-
-  const firstRows = (first.data ?? []) as T[];
-  const total = Number(first.count ?? firstRows.length);
-  if (firstRows.length >= total) return firstRows;
-  if (firstRows.length === 0 && total > 0) {
-    throw new Error("Supabase reported records but returned an empty first page.");
-  }
-
-  // If the project has a Max Rows setting below 1,000, use the actual first-page
-  // size as the offset step. This prevents gaps between pages in that setup too.
-  const pageSize = Math.min(FETCH_PAGE_SIZE, firstRows.length);
-  const offsets: number[] = [];
-  for (let offset = pageSize; offset < total; offset += pageSize) {
-    offsets.push(offset);
-  }
-
-  const all = [...firstRows];
-  for (let i = 0; i < offsets.length; i += FETCH_PAGE_CONCURRENCY) {
-    const pageResults = await Promise.all(
-      offsets.slice(i, i + FETCH_PAGE_CONCURRENCY).map((offset) =>
-        buildQuery(false).range(offset, offset + pageSize - 1),
-      ),
-    );
-    for (const result of pageResults) {
-      if (result.error) throw result.error;
-      all.push(...((result.data ?? []) as T[]));
-    }
-  }
-
-  if (all.length < total) {
-    throw new Error(`Could not load all records (${all.length} of ${total}). Please refresh and try again.`);
-  }
-  return all;
-}
 
 const emptyLedger = {
   id: "" as string,
@@ -280,18 +233,15 @@ function PaymentsPage() {
   );
   useDailyRollover();
 
-  const { data: farmers = [] } = useQuery({
-    queryKey: ["farmers", "min"],
-    queryFn: () => fetchAllRows<Farmer>((includeCount) =>
-      (supabase.from("farmers") as any)
-        .select(
-          "id,name,mobile,whatsapp,previous_balance,previous_balance_paid,previous_balance_date,previous_balance_note,previous_balance_original",
-          includeCount ? { count: "exact" } : undefined,
-        )
-        .order("name", { ascending: true })
-        .order("id", { ascending: true }),
-    ),
+  const { data: paymentsSource } = useQuery({
+    queryKey: ["payments", "source-data"],
+    queryFn: () => getPaymentsSourceData(),
+    staleTime: 5000,
   });
+
+
+  const farmers = paymentsSource?.farmers ?? [];
+
 
   type FarmBalanceRow = {
     id: string;
@@ -305,18 +255,8 @@ function PaymentsPage() {
     opening_balance_note?: string | null;
   };
 
-  const { data: farmBalances = [] } = useQuery({
-    queryKey: ["farms", "opening-balances"],
-    queryFn: () => fetchAllRows<FarmBalanceRow>((includeCount) =>
-      (supabase.from("farms") as any)
-        .select(
-          "id,farmer_id,name,location,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note",
-          includeCount ? { count: "exact" } : undefined,
-        )
-        .order("name", { ascending: true })
-        .order("id", { ascending: true }),
-    ),
-  });
+  const farmBalances = (paymentsSource?.farms ?? []) as FarmBalanceRow[];
+
 
   const farmsByFarmer = useMemo(() => {
     const map = new Map<string, FarmBalanceRow[]>();
@@ -354,45 +294,14 @@ function PaymentsPage() {
 
   const { data: receivables = [], isLoading: recLoading } = useQuery({
     queryKey: ["receivables", farmers, farmBalances],
+    enabled: !!paymentsSource,
     queryFn: async () => {
-      const [purchaseRows, sortingRows, warehouseRows, openingPaymentRows] = await Promise.all([
-        fetchAllRows<any>((includeCount) =>
-          (supabase.from("purchases") as any)
-            .select(
-              "id,purchase_date,order_no,receipt_no,gross_amount,amount_paid,pending_amount,payment_status,farmer_id,farm_id,dry_qty_kg,raw_qty_kg,net_weight,farm_name_snapshot,advance_adjusted_amount,farm:farms(name),farmer:farmers(name)",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("purchase_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          (supabase.from("sorting") as any)
-            .select(
-              "id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("sort_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          (supabase.from("warehousing") as any)
-            .select(
-              "id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("entry_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          supabase.from("payments")
-            .select(
-              "farmer_id,amount,reference_no,notes,direction",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .eq("direction", "out")
-            .order("id", { ascending: true }),
-        ),
-      ]);
+      if (!paymentsSource) return [];
+
+      const purchaseRows = paymentsSource.purchases.map((r:any)=>({...r,farmer:r.farmer_name?{name:r.farmer_name}:null,farm:r.farm_name?{name:r.farm_name}:null}));
+      const sortingRows = paymentsSource.sorting;
+      const warehouseRows = paymentsSource.warehousing;
+      const openingPaymentRows = paymentsSource.openingPayments;
       const purchases: Receivable[] = purchaseRows.map((r: any) => ({
         source: "collection" as const,
         id: r.id,
@@ -611,15 +520,7 @@ function PaymentsPage() {
       // Automatic warehouse records. Stock still in storage accrues a live
       // daily charge, so it appears here from the approval date onward and the
       // amount grows every day until the lot is released.
-      const lotRows = await fetchAllRows<any>((includeCount) =>
-        (db.from("warehouse_lots") as any)
-          .select(
-            "id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,status",
-            includeCount ? { count: "exact" } : undefined,
-          )
-          .in("status", ["approved", "released"])
-          .order("id", { ascending: true }),
-      );
+      const lotRows = paymentsSource.lots;
       const godown: Receivable[] = lotRows.map((r: any) => {
         const lot = r as WarehouseLot;
         const live = lot.status !== "released";
@@ -647,35 +548,9 @@ function PaymentsPage() {
 
       // Sack charges (₹40 per Routes sack used in Drying & Polishing).
       // Sacks the farmer returns are deducted before billing.
-      const [sackUseRows, sackReturnRows, sackPaymentRows] = await Promise.all([
-        fetchAllRows<any>((includeCount) =>
-          (db.from("purchases") as any)
-            .select(
-              "id,farmer_id,purchase_date,drying_date,total_sacks_used,dry_sacks_count,farm_name_snapshot,farmer:farmers(name)",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("purchase_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          (db.from("sack_returns") as any)
-            .select(
-              "id,farmer_id,return_date,sacks_returned",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("return_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-        fetchAllRows<any>((includeCount) =>
-          (db.from("sack_payments") as any)
-            .select(
-              "id,farmer_id,payment_date,sacks_paid,amount",
-              includeCount ? { count: "exact" } : undefined,
-            )
-            .order("payment_date", { ascending: false })
-            .order("id", { ascending: true }),
-        ),
-      ]);
+      const sackUseRows = paymentsSource.sackUse.map((r:any)=>({...r,farmer:r.farmer_name?{name:r.farmer_name}:null}));
+      const sackReturnRows = paymentsSource.sackReturns;
+      const sackPaymentRows = paymentsSource.sackPayments;
       const sackMap = new Map<string, {
         name: string; farm: string | null; used: number; returned: number; paid: number; date: string;
       }>();
@@ -854,18 +729,9 @@ function PaymentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recLoading]);
 
-  const { data: ledgerRows = [], isLoading: ledgerLoading } = useQuery({
-    queryKey: ["payments", "ledger"],
-    queryFn: () => fetchAllRows<PaymentRow>((includeCount) =>
-      supabase.from("payments")
-        .select(
-          "*, farmer:farmers(name)",
-          includeCount ? { count: "exact" } : undefined,
-        )
-        .order("payment_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-    ),
-  });
+  const ledgerRows = (paymentsSource?.ledger ?? []).map((r:any)=>({...r,farmer:r.farmer_name?{name:r.farmer_name}:null})) as PaymentRow[];
+  const ledgerLoading = !paymentsSource;
+
 
   // Filter the complete ledger dataset locally, so older entries remain
   // discoverable and the date/name filters do not stop at the latest 200 rows.
@@ -889,21 +755,8 @@ function PaymentsPage() {
   }, [ledgerRows, ledgerNameFilter, ledgerFromDate, ledgerToDate]);
 
   // Lightweight aggregate feed for month / farmer maths (no joins, no extra columns).
-  const { data: paymentFacts = [] } = useQuery({
-    queryKey: ["payments", "facts"],
-    queryFn: () => fetchAllRows<{
-      id: string; payment_date: string; amount: number;
-      direction: "in" | "out"; farmer_id: string | null; party_name: string | null;
-    }>((includeCount) =>
-      supabase.from("payments")
-        .select(
-          "id,payment_date,amount,direction,farmer_id,party_name",
-          includeCount ? { count: "exact" } : undefined,
-        )
-        .order("payment_date", { ascending: false })
-        .order("id", { ascending: true }),
-    ),
-  });
+  const paymentFacts = paymentsSource?.paymentFacts ?? [];
+
 
   const selectedFarmer = useMemo(
     () => farmers.find((f) => f.id === farmerFilter) ?? null,
@@ -1274,283 +1127,36 @@ function PaymentsPage() {
 
   const recordPayment = useMutation({
     mutationFn: async () => {
-      const enteredAmount=Number(payAmount || 0);
-      if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) throw new Error('Enter a valid amount');
-      if (!payDate) throw new Error('Select the payment date');
-
+      const enteredAmount = Number(payAmount || 0);
+      if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) throw new Error("Enter a valid amount");
+      if (!payDate) throw new Error("Select the payment date");
       if (farmerPaymentMode) {
-        if (!selectedFarmer) throw new Error('Select a farmer first');
-
-        const paymentCutoff = String(payDate).slice(0, 10);
-        const eligible = [...scopedReceivables]
-          .filter((r) =>
-            r.source !== 'sack' &&
-            Number(r.total ?? 0) - Number(r.paid ?? 0) > 0.005 &&
-            (!r.date || String(r.date).slice(0, 10) <= paymentCutoff)
-          )
-          .map((r) => {
-            const total = Math.max(0, Number(r.total ?? 0));
-            const paid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
-            return { ...r, paid, pending: Number(Math.max(0, total - paid).toFixed(2)) };
-          })
-          .filter((r) => r.pending > 0.005)
-          .sort((a, b) => {
-            const aOpening = a.source === 'previous_balance' ? 0 : 1;
-            const bOpening = b.source === 'previous_balance' ? 0 : 1;
-            if (aOpening !== bOpening) return aOpening - bOpening;
-            const dateCompare = String(a.date ?? '').localeCompare(String(b.date ?? ''));
-            if (dateCompare !== 0) return dateCompare;
-            return String(a.id).localeCompare(String(b.id));
-          });
-
-        let remaining = enteredAmount;
-        const allocations: Array<{
-          source: Receivable['source'];
-          id: string;
-          farm_id: string | null;
-          amount: number;
-          total: number;
-          paid: number;
-          advanceAdjusted: number;
-          autoAdvanceApplied: number;
-        }> = [];
-
-        for (const r of eligible) {
-          if (remaining <= 0.005) break;
-          const pending = Math.max(0, Number(r.pending ?? 0));
-          const amount = Math.min(remaining, pending);
-          if (amount <= 0.005) continue;
-
-          allocations.push({
-            source: r.source,
-            id: r.id,
-            farm_id: r.farm_id ?? null,
-            amount,
-            total: Number(r.total ?? 0),
-            paid: Number(r.paid ?? 0),
-            advanceAdjusted: Number(r.advanceAdjusted ?? 0),
-            autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0),
-          });
-
-          remaining = Math.max(0, remaining - amount);
+        if (!selectedFarmer) throw new Error("Select a farmer first");
+        const cutoff = String(payDate).slice(0, 10);
+        const eligible = [...scopedReceivables].filter(r => r.source !== "sack" && Number(r.total ?? 0) - Number(r.paid ?? 0) > 0.005 && (!r.date || String(r.date).slice(0, 10) <= cutoff)).map(r => {
+          const total = Math.max(0, Number(r.total ?? 0)); const paid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
+          return { ...r, paid, pending: Number(Math.max(0, total - paid).toFixed(2)) };
+        }).filter(r => r.pending > 0.005).sort((a, b) => (a.source === "previous_balance" ? 0 : 1) - (b.source === "previous_balance" ? 0 : 1) || String(a.date ?? "").localeCompare(String(b.date ?? "")) || String(a.id).localeCompare(String(b.id)));
+        let remaining = enteredAmount; const allocations: any[] = [];
+        for (const r of eligible) { if (remaining <= 0.005) break; const amount = Number(Math.min(remaining, r.pending).toFixed(2)); if (amount <= 0.005) continue;
+          allocations.push({ source: r.source, id: r.id, farmer_id: r.farmer_id ?? selectedFarmer.id, farm_id: r.farm_id ?? null, amount, total: Number(r.total ?? 0), paid: Number(r.paid ?? 0), advanceAdjusted: Number(r.advanceAdjusted ?? 0), autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0) });
+          remaining = Number(Math.max(0, remaining - amount).toFixed(2));
         }
-
-        for (const allocation of allocations) {
-          if (allocation.source === 'previous_balance') {
-            if (allocation.farm_id) {
-              const { data: farmRow, error: farmError } = await (supabase.from('farms') as any)
-                .select('opening_balance,opening_balance_paid')
-                .eq('id', allocation.farm_id)
-                .single();
-              if (farmError) throw farmError;
-
-              const openingTotal = Math.max(0, Number(farmRow?.opening_balance ?? allocation.total ?? 0));
-              const currentPaid = Math.max(0, Number(farmRow?.opening_balance_paid ?? 0));
-              const nextPaid = Math.min(
-                openingTotal,
-                Math.round((currentPaid + allocation.amount) * 100) / 100,
-              );
-
-              const { error: updateError } = await (supabase.from('farms') as any)
-                .update({ opening_balance_paid: nextPaid })
-                .eq('id', allocation.farm_id);
-              if (updateError) throw updateError;
-            } else {
-              const { data: farmerRow, error: farmerError } = await (supabase.from('farmers') as any)
-                .select('previous_balance_paid')
-                .eq('id', selectedFarmer.id)
-                .single();
-              if (farmerError) throw farmerError;
-
-              const currentPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? 0));
-              const openingTotal = Math.max(0, Number(allocation.total ?? 0));
-              const nextPaid = Math.min(
-                openingTotal,
-                Math.round((currentPaid + allocation.amount) * 100) / 100,
-              );
-
-              const { error: updateError } = await (supabase.from('farmers') as any)
-                .update({ previous_balance_paid: nextPaid })
-                .eq('id', selectedFarmer.id);
-              if (updateError) throw updateError;
-            }
-            continue;
-          }
-
-          const table = allocation.source === 'godown'
-            ? 'warehouse_lots'
-            : allocation.source === 'warehouse'
-              ? 'warehousing'
-              : (allocation.source === 'sorting' || allocation.source === 'grading')
-                ? 'sorting'
-                : 'purchases';
-
-          const paidField =
-            allocation.source === 'warehouse' || allocation.source === 'godown'
-              ? 'amount_received'
-              : 'amount_paid';
-
-          const sourceRow = await (db.from(table) as any)
-            .select(`id,${paidField}`)
-            .eq('id', allocation.id)
-            .single();
-
-          if (sourceRow.error) throw sourceRow.error;
-
-          const total = Math.max(0, Number(allocation.total ?? 0));
-          const currentPaid = Math.max(0, Number(sourceRow.data?.[paidField] ?? allocation.paid ?? 0));
-          // A legacy opening advance may already reduce the visible pending
-          // amount without being persisted on this purchase yet. Persist that
-          // amount together with the new cash payment so the row remains paid
-          // after the next refresh and is not charged again.
-          const autoAdvanceApplied = allocation.source === 'collection'
-            ? Math.max(0, Number(allocation.autoAdvanceApplied ?? 0))
-            : 0;
-          const newPaid = Math.min(
-            total,
-            currentPaid + autoAdvanceApplied + allocation.amount,
-          );
-          const newPending = Number(Math.max(0, total - newPaid).toFixed(2));
-          const paymentStatus = newPending <= 0.005 ? 'paid' : newPaid > 0 ? 'partial' : 'pending';
-          const updatePayload: Record<string, unknown> = {
-            [paidField]: newPaid,
-            pending_amount: newPending,
-            payment_status: paymentStatus,
-          };
-          if (allocation.source === 'collection' && Number(allocation.advanceAdjusted ?? 0) > 0) {
-            updatePayload.advance_adjusted_amount = Math.min(
-              total,
-              Math.max(0, Number(allocation.advanceAdjusted ?? 0)),
-            );
-          }
-
-          const { error: updateError } = await (db.from(table) as any)
-            .update(updatePayload)
-            .eq('id', allocation.id);
-
-          if (updateError) throw updateError;
-        }
-
-        const advanceAmount = Math.round(Math.max(0, remaining) * 100) / 100;
-        const allocationMarker = `ROUTES_FARMER_SUMMARY_PAYMENT_V1:${JSON.stringify({
-          farmer_id: selectedFarmer.id,
-          allocations,
-          advanceAmount,
-        })}`;
-
-        const ledgerNotes = [
-          payNotes?.trim() || `Farmer summary payment for ${selectedFarmer.name}`,
-          allocationMarker,
-        ].join('\n');
-
-        const { error: paymentError } = await supabase.from('payments').insert({
-          payment_date: payDate,
-          kind: 'collection',
-          direction: 'out',
-          farmer_id: selectedFarmer.id,
-          party_name: null,
-          amount: enteredAmount,
-          method: payMethod || null,
-          reference_no: payRef || 'Farmer Payment',
-          notes: ledgerNotes,
-          created_by: user?.id ?? null,
-        });
-
-        if (paymentError) throw paymentError;
-
-        return { advanceAmount };
+        await processPaymentTransaction({ data: { mode: "farmer_summary", allocations, advanceAmount: remaining, payment: { payment_date: payDate, kind: "collection", farmer_id: selectedFarmer.id, party_name: null, amount: enteredAmount, method: payMethod || null, reference_no: payRef || "Farmer Payment", notes: payNotes?.trim() || ("Farmer summary payment for " + selectedFarmer.name) } } });
+        return { advanceAmount: remaining };
       }
-
-      if (!payTarget) throw new Error('Missing target');
-
-      const advanceAvailable=payTarget.farmer_id ? (advanceByFarmer.get(payTarget.farmer_id) ?? 0) : 0;
-      const persistedPaid=Math.max(0,Number(payTarget.paid ?? 0)-Number(payTarget.autoAdvanceApplied ?? 0));
-      const allocation=allocatePayment({
-        total:Number(payTarget.total ?? 0), paid:persistedPaid, enteredAmount,
-        availableAdvance:advanceAvailable, useAdvance:payTarget.source!=='previous_balance',
-      });
-      const {advanceUsed,cashApplied,overpayment}=allocation;
-
-      if (enteredAmount<=0.005 && advanceUsed<=0.005 && payTarget.source!=='previous_balance')
-        throw new Error('Enter a payment amount or use an available advance');
-
-      if (payTarget.source==='previous_balance') {
-        if (!payTarget.farmer_id) throw new Error('Previous balance is not linked to a farmer');
-
-        if (payTarget.farm_id) {
-          const { data: farmRow, error: farmError } = await (supabase.from('farms') as any)
-            .select('opening_balance,opening_balance_paid')
-            .eq('id', payTarget.farm_id)
-            .single();
-          if (farmError) throw farmError;
-
-          const openingTotal = Math.max(0, Number(payTarget.total ?? farmRow?.opening_balance ?? 0));
-          const alreadyPaid = Math.max(0, Number(farmRow?.opening_balance_paid ?? payTarget.paid ?? 0));
-          const remainingOpening = Math.max(0, openingTotal - alreadyPaid);
-          const amountApplied = Math.min(enteredAmount, remainingOpening);
-          const nextOpeningPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
-
-          const { error: updateFarmError } = await (supabase.from('farms') as any)
-            .update({ opening_balance_paid: nextOpeningPaid })
-            .eq('id', payTarget.farm_id);
-          if (updateFarmError) throw updateFarmError;
-        } else {
-          // Keep the legacy farmer-level opening balance behavior when no farm is attached.
-          const { data: farmerRow, error: farmerError } = await (supabase.from('farmers') as any)
-            .select('previous_balance,previous_balance_paid')
-            .eq('id', payTarget.farmer_id)
-            .single();
-          if (farmerError) throw farmerError;
-
-          const openingTotal = Math.max(0, Number(payTarget.total ?? farmerRow?.previous_balance ?? 0));
-          const alreadyPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? payTarget.paid ?? 0));
-          const remainingOpening = Math.max(0, openingTotal - alreadyPaid);
-          const amountApplied = Math.min(enteredAmount, remainingOpening);
-          const nextOpeningPaid = Math.min(openingTotal, alreadyPaid + amountApplied);
-
-          const { error: updateFarmerError } = await (supabase.from('farmers') as any)
-            .update({ previous_balance_paid: nextOpeningPaid })
-            .eq('id', payTarget.farmer_id);
-          if (updateFarmerError) throw updateFarmerError;
-        }
-      } else if (payTarget.source==='sack') {
-        if (cashApplied>0) {
-          const ins=await db.from('sack_payments').insert({
-            farmer_id:payTarget.farmer_id,payment_date:payDate,sacks_paid:Math.round(cashApplied/SACK_RATE),
-            rate_per_sack:SACK_RATE,amount:cashApplied,method:payMethod||null,notes:payNotes||'Sack charges payment',
-          } as any);
-          if (ins.error) throw ins.error;
-        }
-      } else {
-        const table=payTarget.source==='godown'?'warehouse_lots':payTarget.source==='warehouse'?'warehousing':
-          (payTarget.source==='sorting'||payTarget.source==='grading')?'sorting':'purchases';
-        const paidField=(payTarget.source==='warehouse'||payTarget.source==='godown')?'amount_received':'amount_paid';
-        const updatePayload:any={
-          [paidField]:allocation.newPaid,pending_amount:allocation.newPending,payment_status:allocation.status,
-        };
-        if (payTarget.source==='collection' && advanceUsed>0) {
-          const existingPersisted=Math.max(0,Number(payTarget.advanceAdjusted ?? 0)-Number(payTarget.autoAdvanceApplied ?? 0));
-          updatePayload.advance_adjusted_amount=Math.min(Number(payTarget.total ?? 0),existingPersisted+advanceUsed);
-        }
-        const upd=await (db.from(table) as any).update(updatePayload).eq('id',payTarget.id);
-        if (upd.error) throw upd.error;
-      }
-
-      // Advance is an accounting offset, never a cash ledger row.
-      if (enteredAmount>0.005) {
-        const kind=(payTarget.source==='sorting'||payTarget.source==='grading')?'sorting':'collection';
-        const paymentNotes=payNotes||`Payment against ${SOURCE_LABEL[payTarget.source] ?? payTarget.source} #${payTarget.reference ?? payTarget.id.slice(0,8)}`;
-        const extra=[
-          advanceUsed>0?`₹${advanceUsed.toFixed(2)} adjusted from previous balance / advance`:null,
-          overpayment>0?`₹${overpayment.toFixed(2)} added to farmer Current Balance as advance`:null,
-        ].filter(Boolean).join(' · ');
-        const ins=await supabase.from('payments').insert({
-          payment_date:payDate,kind,direction:'out',farmer_id:payTarget.farmer_id,
-          party_name:payTarget.farmer_id?null:payTarget.party,amount:enteredAmount,method:payMethod||null,
-          reference_no:payRef||payTarget.reference||null,notes:extra?`${paymentNotes} (${extra})`:paymentNotes,created_by:user?.id??null,
-        });
-        if (ins.error) throw ins.error;
-      }
+      if (!payTarget) throw new Error("Missing target");
+      const available = payTarget.farmer_id ? (advanceByFarmer.get(payTarget.farmer_id) ?? 0) : 0;
+      const persistedPaid = Math.max(0, Number(payTarget.paid ?? 0) - Number(payTarget.autoAdvanceApplied ?? 0));
+      const allocation = allocatePayment({ total: Number(payTarget.total ?? 0), paid: persistedPaid, enteredAmount, availableAdvance: available, useAdvance: payTarget.source !== "previous_balance" });
+      const advanceUsed = allocation.advanceUsed, cashApplied = allocation.cashApplied, overpayment = allocation.overpayment;
+      if (payTarget.source === "previous_balance" && !payTarget.farmer_id) throw new Error("Previous balance is not linked to a farmer");
+      const appliedAmount = payTarget.source === "previous_balance" ? Math.min(enteredAmount, Math.max(0, Number(payTarget.pending ?? 0))) : cashApplied;
+      const allocations = [{ source: payTarget.source, id: payTarget.id, farmer_id: payTarget.farmer_id, farm_id: payTarget.farm_id ?? null, amount: appliedAmount, total: Number(payTarget.total ?? 0), paid: persistedPaid, advanceAdjusted: Number(payTarget.advanceAdjusted ?? 0) + (payTarget.source === "collection" ? advanceUsed : 0), advanceUsed: payTarget.source === "collection" ? advanceUsed : 0, autoAdvanceApplied: Number(payTarget.autoAdvanceApplied ?? 0) }];
+      const extra = [advanceUsed > 0 ? ("₹" + advanceUsed.toFixed(2) + " adjusted from previous balance / advance") : null, overpayment > 0 ? ("₹" + overpayment.toFixed(2) + " added to farmer Current Balance as advance") : null].filter(Boolean).join(" · ");
+      const baseNotes = payNotes || ("Payment against " + (SOURCE_LABEL[payTarget.source] ?? payTarget.source) + " #" + (payTarget.reference ?? payTarget.id.slice(0, 8)));
+      const notes = extra ? baseNotes + " (" + extra + ")" : baseNotes;
+      await processPaymentTransaction({ data: { mode: "single", allocations, payment: { payment_date: payDate, kind: (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "collection", farmer_id: payTarget.farmer_id, party_name: payTarget.farmer_id ? null : payTarget.party, amount: enteredAmount, method: payMethod || null, reference_no: payRef || payTarget.reference || null, notes } } });
     },
     onSuccess:(result)=>{
       play('payment','Payment recorded');
@@ -1630,140 +1236,29 @@ function PaymentsPage() {
     mutationFn: async () => {
       if (!bulkSelected.length) throw new Error("No receivables selected");
       if (!bulkDate) throw new Error("Select the payment date");
-      if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time. Please select records for a single farmer.");
-
+      if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time.");
       const enteredAmount = Number(bulkAmount || 0);
-      if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) {
-        throw new Error("Enter the actual amount received");
-      }
-
-      const totalSelectedDue = Number(bulkSelected.reduce((sum, r) => {
+      if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) throw new Error("Enter the actual amount received");
+      const totalDue = Number(bulkSelected.reduce((sum, r) => sum + Math.max(0, Number(r.total ?? 0) - Math.min(Number(r.total ?? 0), Math.max(0, Number(r.paid ?? 0)))), 0).toFixed(2));
+      if (enteredAmount - totalDue > 0.005) throw new Error("Payment amount cannot exceed the selected outstanding balance. Record any extra amount separately as farmer advance.");
+      const ordered = [...bulkSelected].sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? "")) || String(a.id).localeCompare(String(b.id)));
+      const future = ordered.find(r => r.date && String(r.date).slice(0, 10) > bulkDate);
+      if (future) throw new Error("Payment date cannot be earlier than the selected transaction date (" + future.date + ").");
+      let remaining = Math.round(enteredAmount * 100) / 100;
+      const allocations: any[] = [];
+      for (const r of ordered) {
+        if (remaining <= 0.005) break;
         const total = Math.max(0, Number(r.total ?? 0));
         const paid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
-        return sum + Math.max(0, total - paid);
-      }, 0).toFixed(2));
-
-      if (enteredAmount - totalSelectedDue > 0.005) {
-        throw new Error(`Payment amount cannot exceed the selected outstanding balance of ${inr(totalSelectedDue)}. Record any extra amount separately as farmer advance.`);
+        const amount = Number(Math.min(remaining, Math.max(0, total - paid)).toFixed(2));
+        if (amount <= 0.005) continue;
+        allocations.push({ source: r.source, id: r.id, farmer_id: r.farmer_id, farm_id: r.farm_id ?? null, amount, total, paid, advanceAdjusted: Number(r.advanceAdjusted ?? 0), autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0) });
+        remaining = Number(Math.max(0, remaining - amount).toFixed(2));
       }
-
-      const bulkAllocationOrder = [...bulkSelected].sort((a, b) =>
-        String(a.date ?? "").localeCompare(String(b.date ?? "")) ||
-        String(a.id).localeCompare(String(b.id)),
-      );
-      const futureRows = bulkAllocationOrder.filter((r) => r.date && String(r.date).slice(0, 10) > bulkDate);
-      if (futureRows.length) {
-        throw new Error(`Payment date cannot be earlier than the selected transaction date (${futureRows[0].date}). Remove future-dated entries or change the payment date.`);
-      }
-
-      let remaining = Math.round(enteredAmount * 100) / 100;
-      let recordedCount = 0;
-
-      for (const r of bulkAllocationOrder) {
-        if (remaining <= 0.005) break;
-
-        const total = Math.max(0, Number(r.total ?? 0));
-        const alreadyPaid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
-        const pending = Number(Math.max(0, total - alreadyPaid).toFixed(2));
-        const cashApplied = Number(Math.min(remaining, pending).toFixed(2));
-        if (cashApplied <= 0.005) continue;
-
-        const newPaid = Number(Math.min(total, alreadyPaid + cashApplied).toFixed(2));
-        const newPending = Number(Math.max(0, total - newPaid).toFixed(2));
-        const nextStatus: PaymentStatus = newPending <= 0.005
-          ? "paid"
-          : newPaid > 0.005 ? "partial" : "pending";
-
-        if (r.source === "previous_balance") {
-          if (!r.farmer_id) throw new Error("Previous balance is not linked to a farmer");
-
-          if (r.farm_id) {
-            const { data: farmRow, error: farmError } = await (supabase.from("farms") as any)
-              .select("opening_balance,opening_balance_paid")
-              .eq("id", r.farm_id)
-              .single();
-            if (farmError) throw farmError;
-
-            const openingTotal = Math.max(0, Number(r.total ?? farmRow?.opening_balance ?? 0));
-            const alreadyPaidOpening = Math.max(0, Number(farmRow?.opening_balance_paid ?? r.paid ?? 0));
-            const nextPaid = Math.min(openingTotal, Number((alreadyPaidOpening + cashApplied).toFixed(2)));
-            const { error: updateError } = await (supabase.from("farms") as any)
-              .update({ opening_balance_paid: nextPaid })
-              .eq("id", r.farm_id);
-            if (updateError) throw updateError;
-          } else {
-            const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
-              .select("previous_balance,previous_balance_paid")
-              .eq("id", r.farmer_id)
-              .single();
-            if (farmerError) throw farmerError;
-
-            const openingTotal = Math.max(0, Number(r.total ?? farmerRow?.previous_balance ?? 0));
-            const alreadyPaidOpening = Math.max(0, Number(farmerRow?.previous_balance_paid ?? r.paid ?? 0));
-            const nextPaid = Math.min(openingTotal, Number((alreadyPaidOpening + cashApplied).toFixed(2)));
-            const { error: updateError } = await (supabase.from("farmers") as any)
-              .update({ previous_balance_paid: nextPaid })
-              .eq("id", r.farmer_id);
-            if (updateError) throw updateError;
-          }
-        } else if (r.source === "sack") {
-          const insSack = await db.from("sack_payments").insert({
-            farmer_id: r.farmer_id,
-            payment_date: bulkDate,
-            sacks_paid: Math.round(cashApplied / SACK_RATE),
-            rate_per_sack: SACK_RATE,
-            amount: cashApplied,
-            method: bulkMethod || null,
-            notes: bulkNotes || "Sack charges payment",
-          } as any);
-          if (insSack.error) throw insSack.error;
-        } else {
-          const table = r.source === "godown"
-            ? "warehouse_lots"
-            : r.source === "warehouse"
-              ? "warehousing"
-              : (r.source === "sorting" || r.source === "grading") ? "sorting" : "purchases";
-          const paidField = (r.source === "warehouse" || r.source === "godown") ? "amount_received" : "amount_paid";
-          const updatePayload: Record<string, unknown> = {
-            [paidField]: newPaid,
-            pending_amount: newPending,
-            payment_status: nextStatus,
-          };
-          if (r.source === "collection" && Number(r.advanceAdjusted ?? 0) > 0) {
-            updatePayload.advance_adjusted_amount = Math.min(
-              total,
-              Math.max(0, Number(r.advanceAdjusted ?? 0)),
-            );
-          }
-          const upd = await (db.from(table) as any)
-            .update(updatePayload as any)
-            .eq("id", r.id);
-          if (upd.error) throw upd.error;
-        }
-
-        const kind = (r.source === "sorting" || r.source === "grading") ? "sorting" : "collection";
-        const ins = await supabase.from("payments").insert({
-          payment_date: bulkDate,
-          kind,
-          direction: "out",
-          farmer_id: r.farmer_id,
-          party_name: r.farmer_id ? null : r.party,
-          amount: cashApplied,
-          method: bulkMethod || null,
-          reference_no: bulkRef || r.reference || null,
-          notes: bulkNotes || `Bulk payment against ${SOURCE_LABEL[r.source] ?? r.source} #${r.reference ?? r.id.slice(0, 8)}`,
-          created_by: user?.id ?? null,
-        });
-        if (ins.error) throw ins.error;
-
-        remaining = Number(Math.max(0, remaining - cashApplied).toFixed(2));
-        recordedCount += 1;
-      }
-
-      if (remaining > 0.005) {
-        throw new Error(`Only ${inr(enteredAmount - remaining)} could be allocated. The remaining ${inr(remaining)} was not recorded. Refresh and try again.`);
-      }
-      return { recordedCount, enteredAmount };
+      if (remaining > 0.005) throw new Error("Selected receivables changed. Refresh and try again.");
+      const first = ordered[0];
+      await processPaymentTransaction({ data: { mode: "bulk", allocations, payment: { payment_date: bulkDate, kind: "collection", farmer_id: first?.farmer_id ?? null, party_name: first?.farmer_id ? null : first?.party, amount: enteredAmount, method: bulkMethod || null, reference_no: bulkRef || null, notes: bulkNotes || "Bulk payment" } } });
+      return { recordedCount: allocations.length, enteredAmount };
     },
     onSuccess: (result) => {
       const count = result?.recordedCount ?? bulkSelected.length;
@@ -1803,13 +1298,7 @@ function PaymentsPage() {
         notes: ledgerForm.notes || null,
         created_by: user?.id ?? null,
       };
-      if (ledgerForm.id) {
-        const { error } = await supabase.from("payments").update(payload).eq("id", ledgerForm.id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from("payments").insert(payload);
-        if (error) throw error;
-      }
+      await savePaymentLedgerEntry({data:{id:ledgerForm.id||null,payload}});
     },
     onSuccess: () => {
       toast.success("Ledger entry saved");
@@ -1823,265 +1312,9 @@ function PaymentsPage() {
   });
 
  const delLedger = useMutation({
-  mutationFn: async (id: string) => {
-    // Get the payment before deleting it so we can reverse
-    // the exact amount from the receivable it was recorded against.
-    const { data: payment, error: paymentFetchError } = await supabase
-      .from("payments")
-      .select("id,amount,direction,kind,farmer_id,reference_no,notes")
-      .eq("id", id)
-      .single();
-
-    if (paymentFetchError) throw paymentFetchError;
-    if (!payment) throw new Error("Payment entry not found");
-
-    const amount = Math.max(0, Number(payment.amount ?? 0));
-    const reference = String(payment.reference_no ?? "").trim();
-    const normalizedReference = reference.toLowerCase();
-    const farmerSummaryMarker = "ROUTES_FARMER_SUMMARY_PAYMENT_V1:";
-
-    if (payment.direction === "out" && String(payment.notes ?? "").includes(farmerSummaryMarker)) {
-      const markerIndex = String(payment.notes ?? "").indexOf(farmerSummaryMarker);
-      const markerJson = String(payment.notes ?? "").slice(markerIndex + farmerSummaryMarker.length).trim();
-
-      let allocationData: {
-        farmer_id?: string;
-        allocations?: Array<{ source: Receivable["source"]; id: string; farm_id?: string | null; amount: number }>;
-      };
-
-      try {
-        allocationData = JSON.parse(markerJson);
-      } catch {
-        throw new Error("Could not read Farmer Summary payment allocation data");
-      }
-
-      for (const allocation of allocationData.allocations ?? []) {
-        const appliedAmount = Math.max(0, Number(allocation.amount ?? 0));
-        if (appliedAmount <= 0.005) continue;
-
-        if (allocation.source === "previous_balance") {
-          // Farm-wise rows created by older Farmer Summary versions may not
-          // have farm_id in the stored allocation marker, but their row id
-          // still contains the exact farm id as opening-farm-<farm_id>.
-          const encodedFarmId =
-            allocation.farm_id ??
-            (String(allocation.id).startsWith("opening-farm-")
-              ? String(allocation.id).slice("opening-farm-".length)
-              : null);
-
-          if (encodedFarmId) {
-            const { data: farmRow, error: farmError } = await (supabase.from("farms") as any)
-              .select("opening_balance_paid")
-              .eq("id", encodedFarmId)
-              .single();
-            if (farmError) throw farmError;
-
-            const currentPaid = Math.max(0, Number(farmRow?.opening_balance_paid ?? 0));
-            const restoredPaid = Math.max(0, currentPaid - appliedAmount);
-
-            const { error: updateFarmError } = await (supabase.from("farms") as any)
-              .update({ opening_balance_paid: restoredPaid })
-              .eq("id", encodedFarmId);
-            if (updateFarmError) throw updateFarmError;
-          } else {
-            const farmerId = allocationData.farmer_id ?? payment.farmer_id;
-            if (!farmerId) continue;
-
-            const { data: farmerRow, error: farmerError } = await (supabase.from("farmers") as any)
-              .select("previous_balance_paid")
-              .eq("id", farmerId)
-              .single();
-            if (farmerError) throw farmerError;
-
-            const currentPaid = Math.max(0, Number(farmerRow?.previous_balance_paid ?? 0));
-            const restoredPaid = Math.max(0, currentPaid - appliedAmount);
-
-            const { error: updateFarmerError } = await (supabase.from("farmers") as any)
-              .update({ previous_balance_paid: restoredPaid })
-              .eq("id", farmerId);
-            if (updateFarmerError) throw updateFarmerError;
-          }
-          continue;
-        }
-
-        const table = allocation.source === "godown"
-          ? "warehouse_lots"
-          : allocation.source === "warehouse"
-            ? "warehousing"
-            : (allocation.source === "sorting" || allocation.source === "grading")
-              ? "sorting"
-              : "purchases";
-
-        const paidField =
-          allocation.source === "warehouse" || allocation.source === "godown"
-            ? "amount_received"
-            : "amount_paid";
-        const totalField =
-          allocation.source === "warehouse"
-            ? "total_amount"
-            : allocation.source === "godown"
-              ? "final_charge"
-              : (allocation.source === "sorting" || allocation.source === "grading")
-                ? "amount"
-                : "gross_amount";
-
-        const sourceRow = await (db.from(table) as any)
-          .select(`id,${paidField},${totalField}`)
-          .eq("id", allocation.id)
-          .single();
-        if (sourceRow.error) throw sourceRow.error;
-
-        const total = Number(sourceRow.data?.[totalField] ?? 0);
-        const currentPaid = Math.max(0, Number(sourceRow.data?.[paidField] ?? 0));
-        const restoredPaid = Math.max(0, currentPaid - appliedAmount);
-        const restoredPending = Math.max(0, total - restoredPaid);
-        const restoredStatus = restoredPending <= 0.005
-          ? "paid"
-          : restoredPaid > 0
-            ? "partial"
-            : "pending";
-
-        const { error: updateError } = await (db.from(table) as any)
-          .update({
-            [paidField]: restoredPaid,
-            pending_amount: restoredPending,
-            payment_status: restoredStatus,
-          })
-          .eq("id", allocation.id);
-        if (updateError) throw updateError;
-      }
-    } else {
-
-    // ---------------------------------------------------------
-    // 1. Previous / Opening Balance
-    // ---------------------------------------------------------
-    if (
-      payment.direction === "out" &&
-      payment.farmer_id &&
-      normalizedReference === "opening balance"
-    ) {
-      const { data: farmerRow, error: farmerError } =
-        await (supabase.from("farmers") as any)
-          .select("previous_balance_paid")
-          .eq("id", payment.farmer_id)
-          .single();
-
-      if (farmerError) throw farmerError;
-
-      const currentPaid = Math.max(
-        0,
-        Number(farmerRow?.previous_balance_paid ?? 0),
-      );
-
-      const restoredPaid = Math.max(
-        0,
-        currentPaid - amount,
-      );
-
-      const { error: updateFarmerError } =
-        await (supabase.from("farmers") as any)
-          .update({
-            previous_balance_paid: restoredPaid,
-          })
-          .eq("id", payment.farmer_id);
-
-      if (updateFarmerError) {
-        throw updateFarmerError;
-      }
-    }
-
-    // ---------------------------------------------------------
-    // 2. Collection / Purchase Receivable
-    // ---------------------------------------------------------
-    if (
-      payment.direction === "out" &&
-      payment.farmer_id &&
-      normalizedReference !== "opening balance" &&
-      reference
-    ) {
-      let purchase: any = null;
-
-      const { data: receiptMatch, error: receiptError } =
-        await (supabase.from("purchases") as any)
-          .select("id,gross_amount,amount_paid")
-          .eq("farmer_id", payment.farmer_id)
-          .eq("receipt_no", reference)
-          .maybeSingle();
-
-      if (receiptError) throw receiptError;
-
-      if (receiptMatch) {
-        purchase = receiptMatch;
-      } else {
-        const { data: orderMatch, error: orderError } =
-          await (supabase.from("purchases") as any)
-            .select("id,gross_amount,amount_paid")
-            .eq("farmer_id", payment.farmer_id)
-            .eq("order_no", reference)
-            .maybeSingle();
-
-        if (orderError) throw orderError;
-
-        if (orderMatch) {
-          purchase = orderMatch;
-        }
-      }
-
-      if (purchase) {
-        const total = Math.max(
-          0,
-          Number(purchase.gross_amount ?? 0),
-        );
-
-        const currentPaid = Math.max(
-          0,
-          Number(purchase.amount_paid ?? 0),
-        );
-
-        const restoredPaid = Math.max(
-          0,
-          currentPaid - amount,
-        );
-
-        const restoredPending = Math.max(
-          0,
-          total - restoredPaid,
-        );
-
-        const restoredStatus =
-          restoredPending <= 0.005
-            ? "paid"
-            : restoredPaid > 0
-              ? "partial"
-              : "pending";
-
-        const { error: updatePurchaseError } =
-          await (supabase.from("purchases") as any)
-            .update({
-              amount_paid: restoredPaid,
-              pending_amount: restoredPending,
-              payment_status: restoredStatus,
-            })
-            .eq("id", purchase.id);
-
-        if (updatePurchaseError) {
-          throw updatePurchaseError;
-        }
-      }
-    }
-
-    }
-
-    // ---------------------------------------------------------
-    // 3. Finally delete the ledger entry
-    // ---------------------------------------------------------
-    const { error: deleteError } = await supabase
-      .from("payments")
-      .delete()
-      .eq("id", id);
-
-    if (deleteError) throw deleteError;
-  },
+   mutationFn: async (id: string) => {
+     await processPaymentTransaction({data:{mode:"delete",paymentId:id}});
+   },
 
   onSuccess: () => {
     toast.success("Payment deleted and receivable restored");

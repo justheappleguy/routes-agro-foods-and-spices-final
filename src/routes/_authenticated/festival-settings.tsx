@@ -13,8 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-const FESTIVAL_ADMIN_EMAIL = "preejithmohan98@gmail.com";
-
 export const Route = createFileRoute("/_authenticated/festival-settings")({
   component: FestivalSettingsPage,
   head: () => ({
@@ -38,7 +36,7 @@ export const Route = createFileRoute("/_authenticated/festival-settings")({
 });
 
 function FestivalSettingsPage() {
-  const { user } = useAuth();
+  const { isAdmin, roles } = useAuth();
   const {
     settings,
     calendar,
@@ -55,8 +53,7 @@ function FestivalSettingsPage() {
   const [saving, setSaving] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
-  const isAdmin =
-    (user?.email ?? "").toLowerCase() === FESTIVAL_ADMIN_EMAIL;
+  const canManageFestivalSettings = isAdmin || roles.includes("owner");
 
   useEffect(() => {
     const next: Record<string, string> = {};
@@ -78,7 +75,7 @@ function FestivalSettingsPage() {
     [settings, drafts],
   );
 
-  if (!isAdmin) {
+  if (!canManageFestivalSettings) {
     return (
       <div className="mx-auto max-w-lg p-6">
         <div className="rounded-2xl border border-white/20 bg-background/50 p-6 text-center backdrop-blur-xl">

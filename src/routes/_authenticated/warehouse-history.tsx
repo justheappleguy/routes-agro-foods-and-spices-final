@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { listManualWarehouseHistory } from "@/lib/operations.functions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,12 +32,8 @@ function WarehouseHistory() {
   const [entryNo, setEntryNo] = useState("");
 
   const { data: rows = [], isLoading } = useQuery({
-    queryKey: ["warehousing", "history"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("warehousing").select("*").order("entry_date", { ascending: false }).limit(500);
-      if (error) throw error;
-      return (data ?? []) as unknown as Row[];
-    },
+    queryKey:["warehousing","history"],
+    queryFn:()=>listManualWarehouseHistory() as Promise<Row[]>,
   });
 
   const { data: lots = [] } = useQuery({

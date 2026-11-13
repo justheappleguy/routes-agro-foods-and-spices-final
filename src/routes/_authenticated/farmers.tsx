@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { listFarmerFarms, listFarmBalances, listFarmers, saveFarmer, deleteFarmer, getFarmerBalanceData, getFarmerProfile } from "@/lib/farmers.functions";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,29 +95,6 @@ const parseSignedAmount = (value: number | string | null | undefined): number =>
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-/**
- * Fetch every row in stable, 1,000-row pages so Supabase's configured
- * maximum response size cannot silently omit older farmers' transactions.
- */
-async function fetchAllChunked<T = any>(
-  buildQuery: (from: number, to: number) => any,
-): Promise<T[]> {
-  const chunkSize = 1000;
-  const rows: T[] = [];
-
-  for (let from = 0; ; from += chunkSize) {
-    const to = from + chunkSize - 1;
-    const { data, error } = await buildQuery(from, to);
-    if (error) throw error;
-
-    const batch = (data ?? []) as T[];
-    rows.push(...batch);
-    if (batch.length < chunkSize) break;
-  }
-
-  return rows;
-}
-
 const empty: FarmerDraft = {
   name: "", mobile: "", whatsapp: "", panchayat: "", district: "",
   farm_location: "", address: "", bank_name: "", account_number: "", ifsc_code: "", notes: "",
@@ -179,102 +156,42 @@ function FarmersPage() {
 
   const { data: farmers = [], isLoading } = useQuery({
     queryKey: ["farmers"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("farmers").select("*").order("name");
-      if (error) throw error;
-      return data as unknown as Farmer[];
-    },
+    queryFn: async () => (await listFarmers()) as unknown as Farmer[],
   });
 
   const { data: farmBalances = [] } = useQuery({
     queryKey: ["farms", "opening-balances"],
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("farms") as any)
-        .select(
-          "id,farmer_id,name,location,transportation_fee,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note",
-        )
-        .order("name");
+    queryFn: async () => (await listFarmBalances()) as Array<FarmRow & { farmer_id: string }>,
+  });
 
-      if (error) throw error;
-
-      return (data ?? []) as Array<FarmRow & { farmer_id: string }>;
-    },
+  const { data: balanceData } = useQuery({
+    queryKey: ["farmers", "balance-data"],
+    queryFn: () => getFarmerBalanceData(),
+    staleTime: 15_000,
   });
 
   const { data: openingPaymentsByFarmer = {} } = useQuery({
     queryKey: ["farmers", "opening-balance-payments"],
     queryFn: async () => {
-      const rows = await fetchAllChunked<any>((from, to) =>
-        supabase
-          .from("payments")
-          .select("id,farmer_id,farm_id,amount,notes,reference_no")
-          .eq("direction", "out")
-          .not("farmer_id", "is", null)
-          .order("id", { ascending: true })
-          .range(from, to),
-      );
-
       const totals: Record<string, number> = {};
-      for (const row of rows) {
+      for (const row of balanceData?.openingPayments ?? []) {
         const textValue = `${row.notes ?? ""} ${row.reference_no ?? ""}`.toLowerCase();
-        if (!textValue.includes("opening balance")) continue;
-
-        const farmerId = row.farmer_id as string | null;
-        if (!farmerId) continue;
-
-        totals[farmerId] =
-          (totals[farmerId] ?? 0) + Math.max(0, Number(row.amount ?? 0));
+        if (!textValue.includes("opening balance") || !row.farmer_id) continue;
+        totals[row.farmer_id] = (totals[row.farmer_id] ?? 0) + Math.max(0, Number(row.amount ?? 0));
       }
-
       return totals;
     },
+    enabled: !!balanceData,
   });
 
   const { data: stats = {} } = useQuery({
-    queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer],
+    queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer, balanceData],
     queryFn: async () => {
-      const [purchaseRows, sortingRows, paymentRows, sackReturnRows, warehouseRows] = await Promise.all([
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("purchases")
-            .select("id,farmer_id,raw_qty_kg,net_weight,gross_weight,gross_amount,final_amount,total_sacks_used,dry_sacks_count,advance_adjusted_amount")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        // Sorting and Grading receivables are stored together in `sorting`.
-        // The Payments page associates these rows with farmers by customer_name.
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("sorting")
-            .select("id,customer_name,amount")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("payments")
-            .select("id,farmer_id,party_name,amount,direction")
-            .eq("direction", "out")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          (supabase as any).from("sack_returns")
-            .select("id,farmer_id,sacks_returned")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          (supabase as any).from("warehouse_lots")
-            .select(
-              "id,farmer_id,status,total_weight,rate_per_kg_per_day,approval_date,release_date,final_charge,storage_days_final"
-            )
-            .in("status", ["approved", "released"])
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-      ]);
-
+      const purchaseRows = balanceData?.purchases ?? [];
+      const sortingRows = balanceData?.sorting ?? [];
+      const paymentRows = balanceData?.payments ?? [];
+      const sackReturnRows = balanceData?.sackReturns ?? [];
+      const warehouseRows = balanceData?.warehouseLots ?? [];
       const returnedSacksByFarmer: Record<string, number> = {};
       for (const r of sackReturnRows as any[]) {
         if (!r.farmer_id) continue;
@@ -429,7 +346,7 @@ function FarmersPage() {
 
       return acc;
     },
-    enabled: farmers.length > 0,
+    enabled: farmers.length > 0 && !!balanceData,
     // Recalculate the live warehouse amount while the Farmers page is open.
     // The warehouse charge therefore changes automatically as the day changes.
     refetchInterval: 60_000,
@@ -785,110 +702,30 @@ for (const farmer of farmers) {
 
   const save = useMutation({
     mutationFn: async (payload: FarmerDraft) => {
-      const normalizedName = String(payload.name ?? "").trim().toLowerCase();
-
-      if (!normalizedName) {
-        throw new Error("Farmer Name is required");
-      }
-
-      const { data: duplicateFarmers, error: duplicateCheckError } =
-        await supabase
-          .from("farmers")
-          .select("id, name")
-          .ilike("name", normalizedName);
-
-      if (duplicateCheckError) {
-        throw duplicateCheckError;
-      }
-
-      const hasDuplicateName = (duplicateFarmers ?? []).some(
-        (farmer) => farmer.id !== payload.id
-      );
-
-      if (hasDuplicateName) {
-        throw new Error(
-          `A farmer named "${String(payload.name).trim()}" already exists. Please use a different name.`,
-        );
-      }
-      
-      if (payload.default_rate_per_kg == null || Number(payload.default_rate_per_kg) < 0) {
-        throw new Error("Default Rate per Kg cannot be negative");
-      }
-      
       const { _farms = [], _farmsLoaded = false, ...rest } = payload;
-      const clean: any = { ...rest };
-      
-      Object.keys(clean).forEach((k) => {
-        if ((clean as any)[k] === "") (clean as any)[k] = null;
+      const farmer: Record<string, unknown> = { ...rest };
+      Object.keys(farmer).forEach((key) => {
+        if (farmer[key] === "") farmer[key] = null;
       });
-      
-      clean.default_rate_per_kg = clean.default_rate_per_kg === null ? null : Number(clean.default_rate_per_kg);
-      clean.collection_charge = clean.collection_charge === null ? null : Number(clean.collection_charge);
-      clean.previous_balance = clean.previous_balance === null ? 0 : Number(clean.previous_balance ?? 0);
-      clean.previous_balance_date = clean.previous_balance_date || null;
-      clean.previous_balance_note = clean.previous_balance_note || null;
-      
-      if (clean.id) delete clean.previous_balance_paid;
-      else clean.previous_balance_paid = Math.max(0, Number(clean.previous_balance_paid ?? 0));
+      farmer.default_rate_per_kg = farmer.default_rate_per_kg == null ? null : Number(farmer.default_rate_per_kg);
+      farmer.collection_charge = farmer.collection_charge == null ? null : Number(farmer.collection_charge);
+      farmer.previous_balance = farmer.previous_balance == null ? 0 : Number(farmer.previous_balance);
+      farmer.previous_balance_date = farmer.previous_balance_date || null;
+      farmer.previous_balance_note = farmer.previous_balance_note || null;
+      if (farmer.id) delete farmer.previous_balance_paid;
+      else farmer.previous_balance_paid = Math.max(0, Number(farmer.previous_balance_paid ?? 0));
 
-      let farmerId = clean.id as string | undefined;
-      if (farmerId) {
-        const { error } = await supabase.from("farmers").update(clean).eq("id", farmerId);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase.from("farmers").insert(clean).select("id").single();
-        if (error) throw error;
-        farmerId = (data as { id: string }).id;
-      }
-
-      if (payload.id && payload._farmsLoaded !== true) {
-        throw new Error("Farm data has not finished loading. Please wait a moment and try again.");
-      }
-
-      if (payload._farmsLoaded === true) {
-        const named = _farms.filter((f) => f.name.trim() !== "");
-        const { data: existing, error: existingError } = await supabase
-          .from("farms")
-          .select("id")
-          .eq("farmer_id", farmerId!);
-        if (existingError) throw existingError;
-
-        const keepIds = new Set(named.filter((f) => f.id).map((f) => f.id as string));
-        const removed = (existing ?? [])
-          .map((r: { id: string }) => r.id)
-          .filter((id) => !keepIds.has(id));
-
-        if (removed.length) {
-          const { error } = await supabase.from("farms").delete().in("id", removed);
-          if (error) throw error;
-        }
-
-        for (const f of named) {
-          const fields: any = {
-            name: f.name.trim(),
-            location: f.location || null,
-            transportation_fee:
-              f.transportation_fee == null
-                ? DEFAULT_TRANSPORT_FEE
-                : Number(f.transportation_fee),
-            opening_balance: parseSignedAmount(f.opening_balance),
-            opening_balance_paid: Math.max(0, Number(f.opening_balance_paid ?? 0)),
-            opening_balance_date: f.opening_balance_date || null,
-            opening_balance_note: f.opening_balance_note || null,
-          };
-          if (f.id) {
-            const { error } = await (supabase.from("farms") as any)
-              .update(fields)
-              .eq("id", f.id)
-              .eq("farmer_id", farmerId!);
-            if (error) throw error;
-          } else {
-            const { error } = await (supabase.from("farms") as any)
-              .insert({ farmer_id: farmerId!, ...fields });
-            if (error) throw error;
-          }
-        }
-      }
+      return saveFarmer({
+        data: {
+          farmer,
+          farms: _farms.map((farm) => ({
+            ...farm,
+            opening_balance: parseSignedAmount(farm.opening_balance),
+            opening_balance_paid: Math.max(0, Number(farm.opening_balance_paid ?? 0)),
+          })),
+          farmsLoaded: _farmsLoaded,
+        },
+      });
     },
     onSuccess: (_data, savedFarmer: FarmerDraft) => {
       toast.success("Farmer saved");
@@ -948,10 +785,7 @@ for (const farmer of farmers) {
   }, [dialogOpen, editing, formHydrated]);
 
   const del = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("farmers").delete().eq("id", id);
-      if (error) throw error;
-    },
+    mutationFn: async (id: string) => deleteFarmer({ data: { farmerId: id } }),
     onSuccess: () => {
       toast.success("Farmer deleted");
       qc.invalidateQueries({ queryKey: ["farmers"] });
@@ -973,18 +807,12 @@ for (const farmer of farmers) {
     setDialogOpen(true);
     setDraftRestored(false);
 
-    const { data, error } = await (supabase.from("farms") as any)
-      .select(
-        "id,name,location,transportation_fee,opening_balance,opening_balance_paid,opening_balance_date,opening_balance_note",
-      )
-      .eq("farmer_id", f.id)
-      .order("name");
-
-    if (error) {
+    const data = await listFarmerFarms({ data: { farmerId: f.id } }).catch((error) => {
       setFormHydrated(false);
       toast.error(`Could not load farms: ${error.message}`);
-      return;
-    }
+      return null;
+    });
+    if (!data) return;
 
     const editData: FarmerDraft = {
       ...f,
@@ -1257,30 +1085,7 @@ function FarmerProfileDialog({
 }) {
   const { data, isLoading } = useQuery({
     queryKey: ["farmer-profile", farmer.id],
-    queryFn: async () => {
-      const [purchaseRes, returnRes] = await Promise.all([
-        supabase
-          .from("purchases")
-          .select("id, purchase_date, net_weight, rate, final_amount, total_sacks_used, dry_sacks_count, product:products(name)")
-          .eq("farmer_id", farmer.id)
-          .order("purchase_date", { ascending: false })
-          .order("created_at", { ascending: false }),
-        (supabase as any).from("sack_returns")
-          .select("sacks_returned")
-          .eq("farmer_id", farmer.id),
-      ]);
-      if (purchaseRes.error) throw purchaseRes.error;
-      if (returnRes.error) throw returnRes.error;
-      return {
-        purchases: (purchaseRes.data ?? []) as unknown as Array<{
-          id: string; purchase_date: string; net_weight: number; rate: number; final_amount: number;
-          total_sacks_used: number | null; dry_sacks_count: number | null;
-          product: { name: string } | null;
-        }>,
-        sacksReturned: (returnRes.data ?? []).reduce((sum: number, r: any) =>
-          sum + Math.max(0, Number(r.sacks_returned ?? 0)), 0),
-      };
-    },
+    queryFn: () => getFarmerProfile({ data: { farmerId: farmer.id } })
   });
 
   const stats = useMemo(() => {

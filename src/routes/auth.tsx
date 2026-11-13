@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { supabase } from "@/integrations/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,7 +38,7 @@ function AuthPage() {
     e.preventDefault();
     setBusy(true);
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { error } = await authClient.signIn.email({
       email: email.trim(),
       password,
     });
@@ -60,19 +60,7 @@ function AuthPage() {
       return;
     }
 
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      email.trim(),
-      {
-        redirectTo: `${window.location.origin}/auth`,
-      }
-    );
-
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-
-    toast.success("Reset link sent — check your email");
+    toast.error("Password reset email is not configured yet. Please contact the Routes administrator to set your password.");
     setForgotOpen(false);
   };
 
