@@ -216,14 +216,66 @@ export const getDashboardSnapshot=createServerFn({method:"GET"}).validator((x:{f
  const wrap=(rows:any[])=>({data:rows,error:null});
  return {today:wrap(today),monthly:wrap(monthly),farmers:{count:farmers.length,error:null},all:wrap(all),recentP:wrap(recentP.map(r=>({...r,farmer:{name:r.farmer_name}}))),recentS:wrap(recentS),recentW:wrap(recentW),warehouse:wrap(warehouse),lifetime:wrap(lifetime),stockRows:wrap(stockRows),allSort:wrap(allSort),allWh:wrap(allWh),godown:wrap(godown)};
 });
-export const getDashboardPeriodData=createServerFn({method:"GET"}).validator((x:{from:string;to:string})=>x).handler(async({data})=>{
- const {appPool}=await database();const [purchases,sorting,warehousing]=await Promise.all([
-  appPool.query("select purchase_date,gross_amount,raw_qty_kg,rate,dry_qty_kg,dispatch_status,amount_paid,pending_amount,farmer_id,additional_charges from public.purchases where purchase_date >= $1 and purchase_date <= $2",[data.from,data.to]),
-  appPool.query("select sort_date,amount,amount_paid,pending_amount,additional_charges,notes from public.sorting where sort_date >= $1 and sort_date <= $2",[data.from,data.to]),
-  appPool.query("select entry_date,total_amount,warehouse_charge,amount_received,pending_amount from public.warehousing where entry_date >= $1 and entry_date <= $2",[data.from,data.to])
- ]);
- return {purchases:{data:purchases.rows},sorting:{data:sorting.rows},warehousing:{data:warehousing.rows}};
-});
+export const getDashboardPeriodData=createServerFn({method:"GET"})
+ .validator((x:{from:string;to:string})=>x)
+ .handler(async({data})=>{
+  const {appPool}=await database();
+  const [purchasesResult,sortingResult,warehouseResult]=await Promise.all([
+   appPool.query(
+    "select purchase_date,gross_amount,raw_qty_kg,rate,dry_qty_kg,dispatch_status,amount_paid,pending_amount,farmer_id,additional_charges from public.purchases where purchase_date >= $1 and purchase_date <= $2",
+    [data.from,data.to],
+   ),
+   appPool.query(
+    "select sort_date,amount,amount_paid,pending_amount,additional_charges,notes from public.sorting where sort_date >= $1 and sort_date <= $2",
+    [data.from,data.to],
+   ),
+   appPool.query(
+    "select entry_date,total_amount,warehouse_charge,amount_received,pending_amount from public.warehousing where entry_date >= $1 and entry_date <= $2",
+    [data.from,data.to],
+   ),
+  ]);
+
+  // Keep the same aggregate contract consumed by the dashboard cards.
+  // The Supabase implementation calculated these values in the browser;
+  // this Neon server function must return the aggregates, not the raw arrays.
+  const p=purchasesResult.rows as Array<Record<string,unknown>>;
+  const s=sortingResult.rows as Array<Record<string,unknown>>;
+  const w=warehouseResult.rows as Array<Record<string,unknown>>;
+  const sum=(rows:Array<Record<string,unknown>>,key:string)=>rows.reduce((total,row)=>total+Number(row[key]??0),0);
+
+  const totalCollection=sum(p,"gross_amount");
+  const totalSorting=s
+   .filter(row=>!/^\\[GRADING\\]/i.test(String(row.notes??"")))
+   .reduce((total,row)=>total+Number(row.amount??0),0);
+  const totalGrading=s
+   .filter(row=>/^\\[GRADING\\]/i.test(String(row.notes??"")))
+   .reduce((total,row)=>total+Number(row.amount??0),0);
+  const totalWarehouse=w.reduce((total,row)=>total+Number(row.total_amount??row.warehouse_charge??0),0);
+  const totalQty=sum(p,"raw_qty_kg");
+  const totalDry=sum(p,"dry_qty_kg");
+  const avgWeight=p.length?totalQty/p.length:0;
+  const ratioRows=p.filter(row=>Number(row.raw_qty_kg??0)>0&&Number(row.dry_qty_kg??0)>0);
+  const avgRatio=ratioRows.length
+   ?ratioRows.reduce((total,row)=>total+Number(row.raw_qty_kg)/Number(row.dry_qty_kg),0)/ratioRows.length
+   :0;
+  const totalFarmersPeriod=new Set(p.map(row=>row.farmer_id).filter(Boolean)).size;
+  const fromMs=Date.parse(data.from+"T00:00:00Z");
+  const toMs=Date.parse(data.to+"T00:00:00Z");
+  const daysInRange=Number.isFinite(fromMs)&&Number.isFinite(toMs)
+   ?Math.max(1,Math.round((toMs-fromMs)/86400000)+1)
+   :1;
+  const avgFarmers=totalFarmersPeriod/daysInRange;
+  const collectedAmount=sum(p,"amount_paid")+sum(s,"amount_paid")+sum(w,"amount_received");
+  const pendingAmount=sum(p,"pending_amount")+sum(s,"pending_amount")+sum(w,"pending_amount");
+  const overallAmount=totalCollection+totalSorting+totalGrading+totalWarehouse;
+
+  return {
+   totalCollection,totalSorting,totalGrading,totalWarehouse,
+   totalQty,totalDry,avgWeight,avgRatio,
+   totalFarmersPeriod,avgFarmers,
+   collectedAmount,pendingAmount,overallAmount,count:p.length,
+  };
+ });
 
 export const listManualWarehouseHistory=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();const r=await appPool.query("select * from public.warehousing order by entry_date desc limit 500");return r.rows;
