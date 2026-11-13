@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
-import { getDashboardSnapshot, getDashboardPeriodData } from "@/lib/operations.functions";
+import { getDashboardSnapshot, getDashboardPeriodData, getDashboardGodownSummary } from "@/lib/operations.functions";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -149,17 +149,14 @@ function Dashboard() {
    const { data: godown } = useQuery({
      queryKey:["godown-approvals"],
      queryFn:async()=>{
-       const rows=await getDashboardSnapshot({data:{from:range.from,to:range.to,today:todayIso(),monthStart:range.from,twelveMonthsAgo:range.from}});
-       const lots=rows.godown.data as Array<{status:string;total_weight:number;dispatched_weight:number|null}>;
-       const rem=(r:any)=>Math.max(0,Number(r.total_weight??0)-Number(r.dispatched_weight??0));
-       const waiting=lots.filter(r=>r.status==="waiting_approval");
-       return {waiting:waiting.length,waitingKg:waiting.reduce((sum,r)=>sum+rem(r),0),storedKg:lots.filter(r=>r.status==="approved").reduce((sum,r)=>sum+rem(r),0)};
-     },retry:false,refetchInterval:60*60*1000,refetchIntervalInBackground:true,refetchOnWindowFocus:true,refetchOnReconnect:true,
+       return await getDashboardGodownSummary();
+     },retry:false,staleTime:60_000,refetchInterval:60*60*1000,refetchIntervalInBackground:true,refetchOnWindowFocus:true,refetchOnReconnect:true,
    });
 
    const { data: analytics, isLoading: aLoading } = useQuery({
      queryKey:["dashboard","period",range.from,range.to],
      queryFn:()=>getDashboardPeriodData({data:{from:range.from,to:range.to}}),
+     staleTime:30_000,
    });
 
    const { data, isLoading } = useQuery({
@@ -406,6 +403,7 @@ function Dashboard() {
        };
 
      },
+     staleTime:30_000,
 
    });
 
