@@ -157,11 +157,13 @@ function FarmersPage() {
   const { data: farmers = [], isLoading } = useQuery({
     queryKey: ["farmers"],
     queryFn: async () => (await listFarmers()) as unknown as Farmer[],
+    staleTime: 30_000,
   });
 
   const { data: farmBalances = [] } = useQuery({
     queryKey: ["farms", "opening-balances"],
     queryFn: async () => (await listFarmBalances()) as Array<FarmRow & { farmer_id: string }>,
+    staleTime: 30_000,
   });
 
   const { data: balanceData } = useQuery({
