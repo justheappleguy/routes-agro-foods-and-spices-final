@@ -245,10 +245,10 @@ export const getDashboardPeriodData=createServerFn({method:"GET"})
 
   const totalCollection=sum(p,"gross_amount");
   const totalSorting=s
-   .filter(row=>!/^\\[GRADING\\]/i.test(String(row.notes??"")))
+   .filter(row=>!/^\[GRADING\]/i.test(String(row.notes??"")))
    .reduce((total,row)=>total+Number(row.amount??0),0);
   const totalGrading=s
-   .filter(row=>/^\\[GRADING\\]/i.test(String(row.notes??"")))
+   .filter(row=>/^\[GRADING\]/i.test(String(row.notes??"")))
    .reduce((total,row)=>total+Number(row.amount??0),0);
   const totalWarehouse=w.reduce((total,row)=>total+Number(row.total_amount??row.warehouse_charge??0),0);
   const totalQty=sum(p,"raw_qty_kg");
