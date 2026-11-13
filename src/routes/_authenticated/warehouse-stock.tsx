@@ -51,6 +51,7 @@ function WarehouseStockPage() {
   const { data: stockData, isLoading } = useQuery({
     queryKey: ["warehouse-stock"],
     queryFn: () => listWarehouseStock(),
+    staleTime: 30_000,
   });
   const data = stockData?.stock ?? [];
   const farmerOptions = stockData?.farmers ?? [];
