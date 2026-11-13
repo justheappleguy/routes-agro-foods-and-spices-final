@@ -140,6 +140,7 @@ function WarehousingPage() {
   const { data: warehouseData, isLoading } = useQuery({
     queryKey: ["warehousing"],
     queryFn: () => listWarehouseEntries(),
+    staleTime: 30_000,
   });
   const rows = (warehouseData?.rows ?? []) as unknown as Row[];
   const farmerList = warehouseData?.farmers ?? [];
