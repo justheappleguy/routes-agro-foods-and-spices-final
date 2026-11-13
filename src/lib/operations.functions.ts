@@ -183,22 +183,37 @@ export const getPaymentsSourceData=createServerFn({method:"GET"}).handler(async(
   ["purchases","select p.id,p.purchase_date,p.order_no,p.receipt_no,p.gross_amount,p.amount_paid,p.pending_amount,p.payment_status,p.farmer_id,p.farm_id,p.dry_qty_kg,p.raw_qty_kg,p.net_weight,p.farm_name_snapshot,p.advance_adjusted_amount,p.total_sacks_used,p.drying_date,p.dry_sacks_count,f.name as farmer_name,fa.name as farm_name from public.purchases p left join public.farmers f on f.id=p.farmer_id left join public.farms fa on fa.id=p.farm_id order by p.purchase_date desc,p.id"],
   ["sorting","select id,sort_date,receipt_no,amount,amount_paid,pending_amount,payment_status,customer_name,notes from public.sorting order by sort_date desc,id"],
   ["warehousing","select id,entry_date,reference_no,farmer_name,total_amount,warehouse_charge,amount_received,pending_amount,payment_status from public.warehousing order by entry_date desc,id"],
-  ["openingPayments","select farmer_id,amount,reference_no,notes,direction from public.payments where direction='out' order by id"],
   ["lots","select id,release_date,approval_date,last_collection_date,farmer_id,farmer_name,final_charge,rate_per_kg_per_day,storage_days_final,amount_received,pending_amount,payment_status,total_weight,dispatched_weight,status from public.warehouse_lots where status in ('approved','released') order by id"],
-  ["sackUse","select p.id,p.farmer_id,p.purchase_date,p.drying_date,p.total_sacks_used,p.dry_sacks_count,p.farm_name_snapshot,f.name as farmer_name from public.purchases p left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc,p.id"],
   ["sackReturns","select id,farmer_id,return_date,sacks_returned from public.sack_returns order by return_date desc,id"],
   ["sackPayments","select id,farmer_id,payment_date,sacks_paid,amount from public.sack_payments order by payment_date desc,id"],
   ["ledger","select p.*,f.name as farmer_name from public.payments p left join public.farmers f on f.id=p.farmer_id order by p.payment_date desc,p.created_at desc"],
-  ["paymentFacts","select id,payment_date,amount,direction,farmer_id,party_name from public.payments order by payment_date desc,id"]
  ];
  const entries=await Promise.all(queries.map(async([key,sql])=>[key,(await appPool.query(sql)).rows] as const));
- return Object.fromEntries(entries);
+ const source=Object.fromEntries(entries) as Record<string,any[]>;
+ const ledger=source.ledger??[];
+ const purchases=source.purchases??[];
+ return {
+  ...source,
+  // Reuse the already-loaded source rows instead of issuing three duplicate full-table reads.
+  openingPayments:ledger.filter((row:any)=>row.direction==="out").map((row:any)=>({
+   farmer_id:row.farmer_id,amount:row.amount,reference_no:row.reference_no,notes:row.notes,direction:row.direction,
+  })),
+  sackUse:purchases.map((row:any)=>({
+   id:row.id,farmer_id:row.farmer_id,purchase_date:row.purchase_date,drying_date:row.drying_date,
+   total_sacks_used:row.total_sacks_used,dry_sacks_count:row.dry_sacks_count,
+   farm_name_snapshot:row.farm_name_snapshot,farmer_name:row.farmer_name,
+  })),
+  paymentFacts:ledger.map((row:any)=>({
+   id:row.id,payment_date:row.payment_date,amount:row.amount,direction:row.direction,
+   farmer_id:row.farmer_id,party_name:row.party_name,
+  })),
+ };
 });
 
 export const getDashboardSnapshot=createServerFn({method:"GET"}).validator((x:{from:string;to:string;today:string;monthStart:string;twelveMonthsAgo:string})=>x).handler(async({data})=>{
  const {appPool}=await database();
  const q=async(sql:string,params:any[]=[]) => (await appPool.query(sql,params)).rows;
- const [today,monthly,farmers,all,recentP,recentS,recentW,warehouse,lifetime,stockRows,allSort,allWh,godown]=await Promise.all([
+ const [today,monthly,farmers,all,recentP,recentS,recentW,warehouse,lifetime,stockRows,allSort,allWh]=await Promise.all([
   q("select id,farmer_id,gross_amount,net_weight,payment_status from public.purchases where purchase_date=$1",[data.today]),
   q("select gross_amount,net_weight,purchase_date,payment_status from public.purchases where purchase_date >= $1",[data.monthStart]),
   q("select id from public.farmers"),
@@ -210,12 +225,24 @@ export const getDashboardSnapshot=createServerFn({method:"GET"}).validator((x:{f
   q("select raw_qty_kg,gross_amount,farmer_id from public.purchases"),
   q("select id,dry_qty_kg,dispatched_qty_kg,dispatch_status,farmer_id from public.purchases"),
   q("select sort_date,amount,amount_paid from public.sorting"),
-  q("select entry_date,total_amount,warehouse_charge,amount_received from public.warehousing"),
-  q("select status,total_weight,dispatched_weight from public.warehouse_lots")
+  q("select entry_date,total_amount,warehouse_charge,amount_received from public.warehousing")
  ]);
  const wrap=(rows:any[])=>({data:rows,error:null});
- return {today:wrap(today),monthly:wrap(monthly),farmers:{count:farmers.length,error:null},all:wrap(all),recentP:wrap(recentP.map(r=>({...r,farmer:{name:r.farmer_name}}))),recentS:wrap(recentS),recentW:wrap(recentW),warehouse:wrap(warehouse),lifetime:wrap(lifetime),stockRows:wrap(stockRows),allSort:wrap(allSort),allWh:wrap(allWh),godown:wrap(godown)};
+ return {today:wrap(today),monthly:wrap(monthly),farmers:{count:farmers.length,error:null},all:wrap(all),recentP:wrap(recentP.map(r=>({...r,farmer:{name:r.farmer_name}}))),recentS:wrap(recentS),recentW:wrap(recentW),warehouse:wrap(warehouse),lifetime:wrap(lifetime),stockRows:wrap(stockRows),allSort:wrap(allSort),allWh:wrap(allWh)};
 });
+export const getDashboardGodownSummary=createServerFn({method:"GET"}).handler(async()=>{
+ const {appPool}=await database();
+ const result=await appPool.query(`
+  select
+   count(*) filter (where status='waiting_approval')::int as waiting,
+   coalesce(sum(greatest(0,coalesce(total_weight,0)-coalesce(dispatched_weight,0))) filter (where status='waiting_approval'),0)::numeric as "waitingKg",
+   coalesce(sum(greatest(0,coalesce(total_weight,0)-coalesce(dispatched_weight,0))) filter (where status='approved'),0)::numeric as "storedKg"
+  from public.warehouse_lots
+  where status in ('waiting_approval','approved')
+ `);
+ return result.rows[0] ?? {waiting:0,waitingKg:0,storedKg:0};
+});
+
 export const getDashboardPeriodData=createServerFn({method:"GET"})
  .validator((x:{from:string;to:string})=>x)
  .handler(async({data})=>{
