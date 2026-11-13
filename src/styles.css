@@ -796,3 +796,18 @@ div[class~="max-w-7xl"][class~="mx-auto"]
    dashboard starts with its own hero <section>, so its title
    remains untouched.
 */
+
+
+/* Dashboard performance: avoid per-card backdrop-filter compositing on the
+   page with multiple KPI cards and charts. Keep the glass colours and borders. */
+.routes-liquid-dashboard [data-slot="card"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.routes-liquid-dashboard .routes-glass-hero,
+.routes-liquid-dashboard .routes-glass-panel,
+.routes-liquid-dashboard .routes-glass-kpi,
+.routes-liquid-dashboard .routes-glass-approval {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
