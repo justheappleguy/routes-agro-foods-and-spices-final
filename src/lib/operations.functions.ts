@@ -240,7 +240,12 @@ export const getDashboardGodownSummary=createServerFn({method:"GET"}).handler(as
   from public.warehouse_lots
   where status in ('waiting_approval','approved')
  `);
- return result.rows[0] ?? {waiting:0,waitingKg:0,storedKg:0};
+ const row=result.rows[0]??{};
+ return {
+  waiting:Number(row.waiting??0),
+  waitingKg:Number(row.waitingKg??0),
+  storedKg:Number(row.storedKg??0),
+ };
 });
 
 export const getDashboardPeriodData=createServerFn({method:"GET"})
