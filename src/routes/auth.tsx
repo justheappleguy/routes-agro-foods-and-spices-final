@@ -11,7 +11,7 @@ import { RoutesLogo } from "@/components/brand/Logo";
 import { BrandFooter } from "@/components/brand/BrandFooter";
 import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 
-import cardamomBackground from "../assets/cardamom-background.png";
+import cardamomBackground from "../assets/cardamom-background.webp";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -19,7 +19,7 @@ export const Route = createFileRoute("/auth")({
 });
 
 function AuthPage() {
-  const { session, loading, isAuthorized } = useAuth();
+  const { session, loading, refreshSession } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
@@ -29,29 +29,42 @@ function AuthPage() {
   const [forgotOpen, setForgotOpen] = useState(false);
 
   useEffect(() => {
-    if (!loading && session && isAuthorized) {
+    if (!loading && session) {
       navigate({ to: "/" as string, replace: true });
     }
-  }, [session, loading, isAuthorized, navigate]);
+  }, [session, loading, navigate]);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
 
-    const { error } = await authClient.signIn.email({
-      email: email.trim(),
-      password,
-    });
-
-    setBusy(false);
-
-    if (error) {
-      toast.error(error.message);
-      return;
+    try {
+      const { error } = await authClient.signIn.email({
+        email: email.trim(),
+        password,
+      });
+      if (error) {
+        const details = error as { message?: unknown; status?: unknown };
+        const message = typeof details.message === "string" ? details.message.trim() : "";
+        const status = typeof details.status === "number" ? ` (HTTP ${details.status})` : "";
+        toast.error(message || `Sign-in failed${status}. Check the connection and try again.`);
+        // Do not log passwords, cookies, or the complete auth response.
+        console.warn("Sign-in request failed", details.status ?? "unknown status");
+        return;
+      }
+      // Explicitly refresh the shared session instead of navigating before
+      // the protected layout has verified the signed-in user's roles.
+      try {
+        await refreshSession();
+      } catch {
+        toast.error("Sign-in was accepted, but the session could not be refreshed. Reload the page and try again.");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message.trim() : "";
+      toast.error(message || "Unable to sign in. Check your connection and the local server.");
+    } finally {
+      setBusy(false);
     }
-
-    toast.success("Welcome back");
-    navigate({ to: "/" as string, replace: true });
   };
 
   const handleForgot = async () => {
@@ -209,7 +222,7 @@ function AuthPage() {
 
                 <Button
                   type="submit"
-                  disabled={busy}
+                  disabled={busy || loading || !!session}
                   className="w-full h-11 rounded-xl"
                 >
                   {busy ? (

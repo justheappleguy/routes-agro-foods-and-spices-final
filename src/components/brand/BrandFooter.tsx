@@ -1,4 +1,4 @@
-import appleGuyLogo from "@/assets/just-the-apple-guy.png";
+import appleGuyLogo from "@/assets/just-the-apple-guy-footer.png";
 import { cn } from "@/lib/utils";
 
 /**
@@ -16,7 +16,6 @@ export function BrandFooter({ className }: { className?: string }) {
         src={appleGuyLogo}
         alt="Just The Apple Guy"
         className="h-8 w-auto shrink-0 object-contain"
-        loading="lazy"
       />
       <span className="max-w-2xl">
         © {new Date().getFullYear()} Just The Apple Guy. All Rights Reserved.

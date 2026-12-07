@@ -63,9 +63,9 @@ export const deleteSackRecord=createServerFn({method:"POST"}).validator((x:{kind
 });
 export const listDryingRows=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();
- const r=await appPool.query(`select p.id,p.order_no,p.receipt_no,p.purchase_date,p.raw_qty_kg,p.bags,p.sacks_count,p.dryer_no,p.drying_date,p.drying_time,p.polishing_date,p.polishing_time,p.dry_qty_kg,p.dry_sacks_count,p.total_sacks_used,p.drying_ratio,p.dispatch_status,p.collection_status,p.dispatched_qty_kg,p.dispatch_date,p.updated_at,p.farm_name_snapshot,fa.name as farm_name,f.name as farmer_name,f.mobile as farmer_mobile
- from public.purchases p left join public.farms fa on fa.id=p.farm_id left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc,p.created_at desc,p.id asc`);
- const approved=await appPool.query("select purchase_ids from public.warehouse_lots where status='approved'");
+ const [r,approved]=await Promise.all([appPool.query(`select p.id,p.order_no,p.receipt_no,p.purchase_date,p.raw_qty_kg,p.bags,p.sacks_count,p.dryer_no,p.drying_date,p.drying_time,p.polishing_date,p.polishing_time,p.dry_qty_kg,p.dry_sacks_count,p.total_sacks_used,p.drying_ratio,p.dispatch_status,p.collection_status,p.dispatched_qty_kg,p.dispatch_date,p.updated_at,p.farm_name_snapshot,fa.name as farm_name,f.name as farmer_name,f.mobile as farmer_mobile
+ from public.purchases p left join public.farms fa on fa.id=p.farm_id left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc,p.created_at desc,p.id asc`),
+ appPool.query("select purchase_ids from public.warehouse_lots where status='approved'")]);
  return {rows:r.rows,approvedIds:approved.rows.flatMap((x:any)=>x.purchase_ids??[])};
 });
 export const saveDryingRow=createServerFn({method:"POST"}).validator((x:{id:string;payload:Record<string,unknown>})=>x).handler(async({data})=>{
@@ -187,13 +187,22 @@ export const getPaymentsSourceData=createServerFn({method:"GET"}).handler(async(
   ["sackReturns","select id,farmer_id,return_date,sacks_returned from public.sack_returns order by return_date desc,id"],
   ["sackPayments","select id,farmer_id,payment_date,sacks_paid,amount from public.sack_payments order by payment_date desc,id"],
   ["ledger","select p.*,f.name as farmer_name from public.payments p left join public.farmers f on f.id=p.farmer_id order by p.payment_date desc,p.created_at desc"],
- ];
+ ] as const;
+ type SourceKey = (typeof queries)[number][0];
  const entries=await Promise.all(queries.map(async([key,sql])=>[key,(await appPool.query(sql)).rows] as const));
- const source=Object.fromEntries(entries) as Record<string,any[]>;
+ const source=Object.fromEntries(entries) as Record<SourceKey,any[]>;
  const ledger=source.ledger??[];
  const purchases=source.purchases??[];
  return {
-  ...source,
+  farmers:source.farmers,
+  farms:source.farms,
+  purchases:source.purchases,
+  sorting:source.sorting,
+  warehousing:source.warehousing,
+  lots:source.lots,
+  sackReturns:source.sackReturns,
+  sackPayments:source.sackPayments,
+  ledger:source.ledger,
   // Reuse the already-loaded source rows instead of issuing three duplicate full-table reads.
   openingPayments:ledger.filter((row:any)=>row.direction==="out").map((row:any)=>({
    farmer_id:row.farmer_id,amount:row.amount,reference_no:row.reference_no,notes:row.notes,direction:row.direction,

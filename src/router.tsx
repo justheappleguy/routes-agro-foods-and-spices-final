@@ -18,7 +18,7 @@ export const getRouter = () => {
         // query invalidated while unmounted (e.g. a farmer created on another
         // page) refetches as soon as the page mounts again.
         refetchOnMount: true,
-        placeholderData: (prev: unknown) => prev,
+        // Do not show another farmer or filter’s cached data as the new result.
         retry: 1,
       },
       mutations: { retry: 0 },

@@ -24,6 +24,9 @@ import { Route as AuthenticatedSortingHistoryRouteImport } from './routes/_authe
 import { Route as AuthenticatedWarehouseHistoryRouteImport } from './routes/_authenticated/warehouse-history'
 import { Route as AuthenticatedWarehouseStockRouteImport } from './routes/_authenticated/warehouse-stock'
 import { Route as AuthenticatedWarehousingRouteImport } from './routes/_authenticated/warehousing'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiHealthNeonRouteImport } from './routes/api/health/neon'
+import { Route as ApiHealthNeonDataRouteImport } from './routes/api/health/neon-data'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -104,6 +107,21 @@ const AuthenticatedWarehousingRoute =
     path: '/warehousing',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthNeonRoute = ApiHealthNeonRouteImport.update({
+  id: '/api/health/neon',
+  path: '/api/health/neon',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthNeonDataRoute = ApiHealthNeonDataRouteImport.update({
+  id: '/api/health/neon-data',
+  path: '/api/health/neon-data',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
@@ -120,6 +138,9 @@ export interface FileRoutesByFullPath {
   '/warehouse-history': typeof AuthenticatedWarehouseHistoryRoute
   '/warehouse-stock': typeof AuthenticatedWarehouseStockRoute
   '/warehousing': typeof AuthenticatedWarehousingRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/health/neon': typeof ApiHealthNeonRoute
+  '/api/health/neon-data': typeof ApiHealthNeonDataRoute
 }
 export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
@@ -136,6 +157,9 @@ export interface FileRoutesByTo {
   '/warehouse-stock': typeof AuthenticatedWarehouseStockRoute
   '/warehousing': typeof AuthenticatedWarehousingRoute
   '/': typeof AuthenticatedIndexRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/health/neon': typeof ApiHealthNeonRoute
+  '/api/health/neon-data': typeof ApiHealthNeonDataRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -154,6 +178,9 @@ export interface FileRoutesById {
   '/_authenticated/warehouse-stock': typeof AuthenticatedWarehouseStockRoute
   '/_authenticated/warehousing': typeof AuthenticatedWarehousingRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/health/neon': typeof ApiHealthNeonRoute
+  '/api/health/neon-data': typeof ApiHealthNeonDataRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -172,6 +199,9 @@ export interface FileRouteTypes {
     | '/warehouse-history'
     | '/warehouse-stock'
     | '/warehousing'
+    | '/api/auth/$'
+    | '/api/health/neon'
+    | '/api/health/neon-data'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
@@ -188,6 +218,9 @@ export interface FileRouteTypes {
     | '/warehouse-stock'
     | '/warehousing'
     | '/'
+    | '/api/auth/$'
+    | '/api/health/neon'
+    | '/api/health/neon-data'
   id:
     | '__root__'
     | '/_authenticated'
@@ -205,11 +238,17 @@ export interface FileRouteTypes {
     | '/_authenticated/warehouse-stock'
     | '/_authenticated/warehousing'
     | '/_authenticated/'
+    | '/api/auth/$'
+    | '/api/health/neon'
+    | '/api/health/neon-data'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiHealthNeonRoute: typeof ApiHealthNeonRoute
+  ApiHealthNeonDataRoute: typeof ApiHealthNeonDataRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -319,6 +358,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWarehousingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health/neon': {
+      id: '/api/health/neon'
+      path: '/api/health/neon'
+      fullPath: '/api/health/neon'
+      preLoaderRoute: typeof ApiHealthNeonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health/neon-data': {
+      id: '/api/health/neon-data'
+      path: '/api/health/neon-data'
+      fullPath: '/api/health/neon-data'
+      preLoaderRoute: typeof ApiHealthNeonDataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -360,6 +420,9 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiHealthNeonRoute: ApiHealthNeonRoute,
+  ApiHealthNeonDataRoute: ApiHealthNeonDataRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

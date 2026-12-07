@@ -1,4 +1,4 @@
-import logo from "@/assets/routes-logo.png";
+import logo from "@/assets/routes-logo.webp";
 import { cn } from "@/lib/utils";
 
 interface LogoProps {
