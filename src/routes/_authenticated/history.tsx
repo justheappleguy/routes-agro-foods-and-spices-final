@@ -260,7 +260,7 @@ function HistoryPage() {
         let query = supabase.from("purchases")
           .select(columns, includeCount ? { count: "exact" } : undefined)
           .order("purchase_date", { ascending: false })
-          .order("created_at", { ascending: false });
+          .order("created_at", { ascending: false }).order("id");
         if (from) query = query.gte("purchase_date", from);
         if (to) query = query.lte("purchase_date", to);
         if (dispatchFilter === "purchased_by_routes") {
@@ -282,19 +282,21 @@ function HistoryPage() {
 
         const firstBatch = (first.data ?? []) as unknown as Row[];
         const total = first.count ?? firstBatch.length;
-        if (firstBatch.length < CHUNK || firstBatch.length >= total) {
+        if (firstBatch.length >= total) {
           return { all: firstBatch, total };
         }
 
+        const step = firstBatch.length;
+        if (!step) throw new Error("Could not load purchase history");
         const offsets: number[] = [];
-        for (let offset = CHUNK; offset < total; offset += CHUNK) offsets.push(offset);
+        for (let offset = step; offset < total; offset += step) offsets.push(offset);
 
         const all = [...firstBatch];
         const CONCURRENT_CHUNKS = 4;
         for (let i = 0; i < offsets.length; i += CONCURRENT_CHUNKS) {
           const pageResults = await Promise.all(
             offsets.slice(i, i + CONCURRENT_CHUNKS).map((offset) =>
-              build(columns).range(offset, offset + CHUNK - 1),
+              build(columns).range(offset, offset + step - 1),
             ),
           );
           for (const result of pageResults) {
@@ -302,6 +304,7 @@ function HistoryPage() {
             all.push(...((result.data ?? []) as unknown as Row[]));
           }
         }
+        if (all.length !== total) throw new Error("History changed while loading. Refresh to retry.");
         return { all, total };
       };
 

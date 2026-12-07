@@ -1,3 +1,5 @@
+import { allRows, uniqueFarmerNames } from "@/lib/balance-data";
+import { loadReceivables, paymentHistoricalOpeningBalance } from "@/lib/receivable-balances";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -105,14 +107,14 @@ async function fetchAllChunked<T = any>(
   const chunkSize = 1000;
   const rows: T[] = [];
 
-  for (let from = 0; ; from += chunkSize) {
+  for (let from = 0; ; from = rows.length) {
     const to = from + chunkSize - 1;
     const { data, error } = await buildQuery(from, to);
     if (error) throw error;
 
     const batch = (data ?? []) as T[];
     rows.push(...batch);
-    if (batch.length < chunkSize) break;
+    if (batch.length === 0) break;
   }
 
   return rows;
@@ -180,24 +182,15 @@ function FarmersPage() {
   const { data: farmers = [], isLoading } = useQuery({
     queryKey: ["farmers"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("farmers").select("*").order("name");
-      if (error) throw error;
-      return data as unknown as Farmer[];
+      return allRows<Farmer>((from,to) => supabase.from("farmers").select("*").order("name").order("id").range(from,to));
     },
   });
 
   const { data: farmBalances = [] } = useQuery({
     queryKey: ["farms", "opening-balances"],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("farms") as any)
-        .select(
-          "id,farmer_id,name,location,transportation_fee,opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date,opening_balance_note",
-        )
-        .order("name");
-
-      if (error) throw error;
-
-      return (data ?? []) as Array<FarmRow & { farmer_id: string }>;
+      return allRows<FarmRow & {farmer_id: string}>((from,to) =>
+        (supabase.from("farms") as any).select("*").order("name").order("id").range(from,to));
     },
   });
 
@@ -207,7 +200,7 @@ function FarmersPage() {
       const rows = await fetchAllChunked<any>((from, to) =>
         supabase
           .from("payments")
-          .select("id,farmer_id,farm_id,amount,notes,reference_no")
+          .select("id,farmer_id,amount,notes,reference_no")
           .eq("direction", "out")
           .not("farmer_id", "is", null)
           .order("id", { ascending: true })
@@ -216,8 +209,9 @@ function FarmersPage() {
 
       const totals: Record<string, number> = {};
       for (const row of rows) {
+        if (String(row.notes ?? "").startsWith("[Manual journal] ")) continue;
         const textValue = `${row.notes ?? ""} ${row.reference_no ?? ""}`.toLowerCase();
-        if (!textValue.includes("opening balance")) continue;
+        if (String(row.reference_no ?? "").trim().toLowerCase() !== "opening balance" && !textValue.includes("payment against previous balance")) continue;
 
         const farmerId = row.farmer_id as string | null;
         if (!farmerId) continue;
@@ -230,203 +224,41 @@ function FarmersPage() {
     },
   });
 
-  const { data: stats = {} } = useQuery({
+  const { data: stats = {}, error: statsError } = useQuery({
     queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer],
     queryFn: async () => {
-      const [purchaseRows, sortingRows, paymentRows, sackReturnRows, warehouseRows] = await Promise.all([
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("purchases")
-            .select("id,farmer_id,raw_qty_kg,net_weight,gross_weight,gross_amount,final_amount,total_sacks_used,dry_sacks_count,advance_adjusted_amount")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        // Sorting and Grading receivables are stored together in `sorting`.
-        // The Payments page associates these rows with farmers by customer_name.
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("sorting")
-            .select("id,customer_name,amount")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          supabase
-            .from("payments")
-            .select("id,farmer_id,party_name,amount,direction")
-            .eq("direction", "out")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          (supabase as any).from("sack_returns")
-            .select("id,farmer_id,sacks_returned")
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-        fetchAllChunked<any>((from, to) =>
-          (supabase as any).from("warehouse_lots")
-            .select(
-              "id,farmer_id,status,total_weight,rate_per_kg_per_day,approval_date,release_date,final_charge,storage_days_final"
-            )
-            .in("status", ["approved", "released"])
-            .order("id", { ascending: true })
-            .range(from, to),
-        ),
-      ]);
-
-      const returnedSacksByFarmer: Record<string, number> = {};
-      for (const r of sackReturnRows as any[]) {
-        if (!r.farmer_id) continue;
-        returnedSacksByFarmer[r.farmer_id] =
-          (returnedSacksByFarmer[r.farmer_id] ?? 0) +
-          Math.max(0, Number(r.sacks_returned ?? 0));
-      }
-
-      const acc: Record<
-        string,
-        {
-          weight: number;
-          earned: number;
-          purchaseTotal: number;
-          paymentsOut: number;
-          currentBalance: number;
-          sackCharge: number;
-          sortingGradingTotal: number;
-          sackUsed: number;
-          sackReturned: number;
-          advanceAdjusted: number;
-          warehouseCharge: number;
+      const rows = await loadReceivables(farmers, farmBalances as any);
+      const names = uniqueFarmerNames(farmers);
+      const acc: Record<string, { weight: number; earned: number; purchaseTotal: number;
+        paymentsOut: number; currentBalance: number; sackCharge: number; sortingGradingTotal: number;
+        sackUsed: number; sackReturned: number; advanceAdjusted: number; warehouseCharge: number }> = {};
+      for (const f of farmers) acc[f.id] = { weight:0, earned:0, purchaseTotal:0, paymentsOut:0,
+        currentBalance:0, sackCharge:0, sortingGradingTotal:0, sackUsed:0, sackReturned:0,
+        advanceAdjusted:0, warehouseCharge:0 };
+      for (const r of rows) {
+        const id = r.farmer_id ?? names.get(r.party.trim().toLowerCase());
+        if (!id || !acc[id]) continue;
+        const s = acc[id];
+        s.currentBalance += r.pending;
+        if (r.source === "collection") {
+          s.weight += r.weight ?? 0; s.earned += r.total; s.purchaseTotal += r.total;
+          s.advanceAdjusted += r.advanceAdjusted ?? 0;
         }
-      > = {};
-
-      const ensureFarmer = (farmerId: string) =>
-        (acc[farmerId] ??= {
-          weight: 0,
-          earned: 0,
-          purchaseTotal: 0,
-          paymentsOut: 0,
-          currentBalance: 0,
-          sackCharge: 0,
-          sortingGradingTotal: 0,
-          sackUsed: 0,
-          sackReturned: 0,
-          advanceAdjusted: 0,
-          warehouseCharge: 0,
-        });
-
-      for (const r of purchaseRows as any[]) {
-        if (!r.farmer_id) continue;
-        const s = ensureFarmer(r.farmer_id);
-        // Imported/legacy purchases may populate gross_weight while raw_qty_kg
-        // or net_weight is empty (or zero). Use the first positive stored weight.
-        s.weight +=
-          Number(r.raw_qty_kg ?? 0) ||
-          Number(r.net_weight ?? 0) ||
-          Number(r.gross_weight ?? 0);
-
-        const purchaseAmount = Number(r.gross_amount ?? r.final_amount ?? 0);
-        s.earned += purchaseAmount;
-        s.purchaseTotal += purchaseAmount;
-        s.sackUsed += Math.max(
-          0,
-          Number(r.dry_sacks_count ?? 0),
-        );
-        s.advanceAdjusted += Math.max(
-          0,
-          Number(r.advance_adjusted_amount ?? 0),
-        );
+        if (r.source === "sorting" || r.source === "grading") s.sortingGradingTotal += r.total;
+        if (r.source === "godown" || r.source === "warehouse") s.warehouseCharge += r.total;
+        if (r.source === "sack" && r.total > 0) s.sackCharge += r.total;
       }
-
-      // Sorting/Grading rows do not reliably carry farmer_id in legacy data.
-      // Use the same exact, trimmed, case-insensitive customer-name match as
-      // the Payments page for those receivables and their associated ledger rows.
-      const farmerIdByName = new Map(
-        farmers.map((farmer) => [farmer.name.trim().toLowerCase(), farmer.id]),
-      );
-
-      const sortingGradingByFarmer: Record<string, number> = {};
-      for (const r of sortingRows as any[]) {
-        const key = String(r.customer_name ?? "").trim().toLowerCase();
-        const farmerId = farmerIdByName.get(key);
-        if (!farmerId) continue;
-        sortingGradingByFarmer[farmerId] =
-          (sortingGradingByFarmer[farmerId] ?? 0) + Number(r.amount ?? 0);
+      const [payments, uses, returns] = await Promise.all([
+        allRows((a,b) => supabase.from("payments").select("farmer_id,party_name,amount").eq("direction","out").order("id").range(a,b)),
+        allRows((a,b) => supabase.from("purchases").select("farmer_id,dry_sacks_count").order("id").range(a,b)),
+        allRows((a,b) => (supabase as any).from("sack_returns").select("farmer_id,sacks_returned").order("id").range(a,b)),
+      ]);
+      for (const p of payments) {
+        const id = p.farmer_id ?? names.get(String(p.party_name ?? "").trim().toLowerCase());
+        if (id && acc[id]) acc[id].paymentsOut += Number(p.amount ?? 0);
       }
-
-      for (const r of paymentRows as any[]) {
-        const farmerId =
-          r.farmer_id ??
-          farmerIdByName.get(String(r.party_name ?? "").trim().toLowerCase());
-        if (!farmerId) continue;
-        const s = ensureFarmer(farmerId);
-        s.paymentsOut += Math.max(0, Number(r.amount ?? 0));
-      }
-
-      // Approved lots accrue live warehouse charges every day.
-      // Released lots use their finalized stored charge.
-      for (const r of warehouseRows as any[]) {
-        if (!r.farmer_id) continue;
-
-        const s = ensureFarmer(r.farmer_id);
-        const lot = r as WarehouseLot;
-        const isLive = lot.status === "approved";
-
-        const charge = isLive
-          ? Math.round(lotCharge(lot) * 100) / 100
-          : Math.round(Number(r.final_charge ?? 0) * 100) / 100;
-
-        s.warehouseCharge += Math.max(0, charge);
-      }
-
-      for (const farmer of farmers) {
-        const s = ensureFarmer(farmer.id);
-
-        const rawPrevious = Number(farmer.previous_balance ?? 0);
-        const openingPaid = Number(openingPaymentsByFarmer[farmer.id] ?? 0);
-        const originalPrevious =
-          farmer.previous_balance_original != null
-            ? Number(farmer.previous_balance_original)
-            : rawPrevious < 0 && openingPaid > 0
-              ? Math.max(0, openingPaid - Math.abs(rawPrevious))
-              : rawPrevious;
-
-      const farmOpeningTotal = farmBalances
-        .filter((farm) => farm.farmer_id === farmer.id)
-        .reduce((sum, farm) => {
-          const original = Number(farm.opening_balance_original ?? 0);
-          const current = parseSignedAmount(farm.opening_balance);
-
-          // Use the original balance when it contains a real value.
-          // Fall back to the currently saved opening balance when the
-          // original value is zero but a farm opening balance exists.
-          const opening = Math.abs(original) > 0.005 ? original : current;
-
-          return sum + opening;
-        }, 0);
-
-        s.sortingGradingTotal = Number(
-          sortingGradingByFarmer[farmer.id] ?? 0,
-        );
-
-        const returnedSacks = Number(
-          returnedSacksByFarmer[farmer.id] ?? 0,
-        );
-        s.sackReturned = returnedSacks;
-        s.sackCharge =
-          Math.max(0, s.sackUsed - returnedSacks) * SACK_RATE;
-
-        // Current Balance includes live/finalized warehouse charges.
-        s.currentBalance =
-          originalPrevious +
-          farmOpeningTotal +
-          s.purchaseTotal +
-          s.sortingGradingTotal +
-          s.sackCharge +
-          s.warehouseCharge -
-          s.paymentsOut;
-      }
-
+      for (const u of uses) if (acc[u.farmer_id]) acc[u.farmer_id].sackUsed += Number(u.dry_sacks_count ?? 0);
+      for (const r of returns) if (acc[r.farmer_id]) acc[r.farmer_id].sackReturned += Number(r.sacks_returned ?? 0);
       return acc;
     },
     enabled: farmers.length > 0,
@@ -470,7 +302,7 @@ function FarmersPage() {
         return sum + opening;
       }, 0);
   const combinedPreviousBalanceFor = (farmer: Farmer): number =>
-    originalPreviousBalance(farmer) + farmOpeningFor(farmer.id);
+    paymentHistoricalOpeningBalance(farmer, farmBalances.filter(f => f.farmer_id === farmer.id) as any);
 
   const totals = useMemo(() => {
     return filtered.reduce(
@@ -493,8 +325,8 @@ function FarmersPage() {
     Number((stats as any)[farmer.id]?.currentBalance ?? 0);
 
   const exportExcelReport = () => {
-    if (!farmers.length) {
-      toast.error("No farmers available to export");
+    if (!farmers.length || statsError || !Object.keys(stats).length) {
+      toast.error("Wait for farmer balances to load before exporting");
       return;
     }
 
@@ -506,16 +338,8 @@ function FarmersPage() {
       const farms = farmBalances.filter((farm) => farm.farmer_id === farmer.id);
 
       const farmerPrevious = originalPreviousBalance(farmer);
-      const farmOpening = farms.reduce(
-        (sum, farm) =>
-          sum +
-          Number(
-            farm.opening_balance_original ??
-              parseSignedAmount(farm.opening_balance),
-          ),
-        0,
-      );
-      const combinedPrevious = farmerPrevious + farmOpening;
+      const farmOpening = farmOpeningFor(farmer.id);
+      const combinedPrevious = combinedPreviousBalanceFor(farmer);
       const currentBalance = Number(s.currentBalance ?? 0);
 
       return {
@@ -831,6 +655,9 @@ for (const farmer of farmers) {
       if (clean.id) delete clean.previous_balance_paid;
       else clean.previous_balance_paid = Math.max(0, Number(clean.previous_balance_paid ?? 0));
 
+      if (payload.id && payload._farmsLoaded !== true) {
+        throw new Error("Farm data has not finished loading. Please wait a moment and try again.");
+      }
       let farmerId = clean.id as string | undefined;
       if (farmerId) {
         const { error } = await supabase.from("farmers").update(clean).eq("id", farmerId);
@@ -841,9 +668,7 @@ for (const farmer of farmers) {
         farmerId = (data as { id: string }).id;
       }
 
-      if (payload.id && payload._farmsLoaded !== true) {
-        throw new Error("Farm data has not finished loading. Please wait a moment and try again.");
-      }
+
 
       if (payload._farmsLoaded === true) {
         const named = _farms.filter((f) => f.name.trim() !== "");
@@ -877,6 +702,8 @@ for (const farmer of farmers) {
             opening_balance_note: f.opening_balance_note || null,
           };
           if (f.id) {
+            const original = farmBalances.find(row => row.id === f.id);
+            if (original && Number(original.opening_balance_paid ?? 0) === Number(f.opening_balance_paid ?? 0)) delete fields.opening_balance_paid;
             const { error } = await (supabase.from("farms") as any)
               .update(fields)
               .eq("id", f.id)

@@ -34,15 +34,9 @@ export function historicalOpeningBalance({
   farmerPreviousOriginal?: number | null; farmerPreviousFallback?: number | null;
   farms?: OpeningFarmLike[] | null;
 }): number {
-  const explicitFarms = farms ?? [];
-  if (explicitFarms.length > 0) {
-    return money(explicitFarms.reduce((sum, farm) => {
-      const value = farm.opening_balance_original != null
-        ? Number(farm.opening_balance_original)
-        : Number(farm.opening_balance ?? 0);
-      return sum + (Number.isFinite(value) ? value : 0);
-    }, 0));
-  }
+  const openings = (farms ?? []).map(farm => Number(farm.opening_balance_original) || Number(farm.opening_balance ?? 0))
+    .filter(value => Number.isFinite(value) && Math.abs(value) > 0.005);
+  if (openings.length) return money(openings.reduce((sum, value) => sum + value, 0));
   if (farmerPreviousOriginal != null) return money(farmerPreviousOriginal);
   return money(farmerPreviousFallback ?? 0);
 }

@@ -47,7 +47,6 @@ const GRADING_TAG = "[GRADING]";
 const SORTING_DRAFT_KEY = "routes-sorting-form-draft-v1";
 const defaultRateForKind = (kind: "sorting" | "grading") =>
   kind === "grading" ? "4" : "6";
-
 /**
  * Sorting/grading receipts follow the Collection Entry format:
  * S/G + DDMMYY + a three-digit sequence (for example, S041126001).
@@ -59,19 +58,15 @@ const generateNextSortingReceiptNo = async (
 ): Promise<string> => {
   const match = String(sortDate ?? "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) throw new Error("Select a valid date before generating the receipt number.");
-
   const [, year, month, day] = match;
   const dateToken = `${day}${month}${year.slice(-2)}`;
   const prefix = `${kind === "grading" ? "G" : "S"}${dateToken}`;
-
   const { data, error } = await supabase
     .from("sorting")
     .select("receipt_no")
     .like("receipt_no", `${prefix}%`)
     .range(0, 999);
-
   if (error) throw error;
-
   let highestSequence = 0;
   for (const row of data ?? []) {
     const receiptNo = String((row as { receipt_no?: string | null }).receipt_no ?? "");
@@ -81,7 +76,6 @@ const generateNextSortingReceiptNo = async (
       highestSequence = Math.max(highestSequence, Number(suffix));
     }
   }
-
   return `${prefix}${String(highestSequence + 1).padStart(3, "0")}`;
 };
 const isGrading = (notes: string | null | undefined) =>
@@ -101,6 +95,7 @@ type Row = {
   id: string;
   receipt_no: string | null;
   sort_date: string;
+  farmer_id?: string | null;
   customer_name: string;
   customer_phone: string | null;
   quantity_kg: number | null;
@@ -122,6 +117,7 @@ const empty = {
   receipt_no: "",
   sort_date: "",
   kind: "sorting" as "sorting" | "grading",
+  farmer_id: "",
   customer_name: "",
   customer_phone: "",
   quantity_kg: "",
@@ -252,6 +248,7 @@ function SortingPage() {
     ) {
       setForm((s) => ({
         ...s,
+        farmer_id: matches[0].id,
         customer_name: matches[0].name,
       }));
     } else if (matches.length > 1 && !form.customer_name) {
@@ -267,7 +264,7 @@ function SortingPage() {
     return q * r;
   }, [form.quantity_kg, form.rate_per_kg]);
   const extras = Number(form.additional_charges || 0);
-  const amount = baseAmount + extras;
+  const amount = Math.round((baseAmount + extras) * 100) / 100;
   const paid = useMemo(() => {
     if (form.payment_status === "paid") return amount;
     if (form.payment_status === "partial") {
@@ -279,6 +276,7 @@ function SortingPage() {
   const selectFarmer = (farmer: Farmer) => {
     setForm((current) => ({
       ...current,
+      farmer_id: farmer.id,
       customer_name: farmer.name,
       customer_phone: farmer.whatsapp || farmer.mobile || "",
     }));
@@ -289,11 +287,9 @@ function SortingPage() {
   // The effect cleanup prevents an older, slower request from overwriting a newer selection.
   useEffect(() => {
     if (!open || form.id || !form.sort_date || form.receipt_no.trim()) return;
-
     let active = true;
     const requestedKind = form.kind;
     const requestedDate = form.sort_date;
-
     generateNextSortingReceiptNo(requestedKind, requestedDate)
       .then((receiptNo) => {
         if (!active) return;
@@ -312,12 +308,10 @@ function SortingPage() {
       .catch((error: any) => {
         if (active) toast.error(error?.message ?? "Could not generate receipt number");
       });
-
     return () => {
       active = false;
     };
   }, [open, form.id, form.kind, form.sort_date, form.receipt_no]);
-
   const save = useMutation({
     mutationFn: async () => {
       if (!form.customer_name.trim()) {
@@ -328,12 +322,9 @@ function SortingPage() {
        * Customer must come from the registered farmer list.
        * This prevents arbitrary customer names from being saved.
        */
-      const matchingFarmer = farmerList.find(
-        (farmer) =>
-          farmer.name.trim().toLowerCase() ===
-          form.customer_name.trim().toLowerCase(),
-      );
-      if (!matchingFarmer) {
+      const candidates = farmerList.filter(f => f.name.trim().toLowerCase() === form.customer_name.trim().toLowerCase());
+      const matchingFarmer = candidates.find(f => f.id === form.farmer_id) ?? (candidates.length === 1 ? candidates[0] : null);
+      if (!matchingFarmer || candidates.length !== 1) {
         throw new Error(
           "Please select a farmer from the registered farmer list.",
         );
@@ -359,7 +350,7 @@ function SortingPage() {
             "Enter Amount Paid for partial payment",
           );
         }
-        if (p > amount) {
+        if (!Number.isFinite(p) || p >= amount) {
           throw new Error(
             "Amount Paid cannot exceed total amount",
           );
@@ -374,12 +365,10 @@ function SortingPage() {
           .eq("receipt_no", receiptNo)
           .limit(1);
         if (existingError) throw existingError;
-
         const conflict = Boolean(
           existing?.length && existing[0].id !== form.id,
         );
         if (!conflict) break;
-
         if (form.id || attempt === 1) {
           throw new Error("This Receipt No already exists. Please try saving again.");
         }
@@ -388,6 +377,8 @@ function SortingPage() {
       const payload = {
         receipt_no: receiptNo,
         sort_date: form.sort_date,
+        // Legacy sorting records identify their customer by name.
+
         customer_name: matchingFarmer.name.trim(),
         customer_phone:
           form.customer_phone.trim() ||
@@ -421,14 +412,14 @@ function SortingPage() {
       if (form.id) {
         const { error } = await supabase
           .from("sorting")
-          .update(payload)
+          .update(payload as any)
           .eq("id", form.id);
         if (error) throw error;
         return { id: form.id, receiptNo };
       }
       const { data, error } = await supabase
         .from("sorting")
-        .insert(payload)
+        .insert(payload as any)
         .select("id")
         .single();
       if (error) throw error;
@@ -494,6 +485,7 @@ function SortingPage() {
       receipt_no: r.receipt_no ?? "",
       sort_date: r.sort_date,
       kind: existingKind,
+      farmer_id: r.farmer_id ?? "",
       customer_name: r.customer_name,
       customer_phone: r.customer_phone ?? "",
       quantity_kg:

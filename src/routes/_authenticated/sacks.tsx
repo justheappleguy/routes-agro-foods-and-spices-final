@@ -1,3 +1,4 @@
+import { allRows } from "@/lib/balance-data";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -83,25 +84,21 @@ function SackSummaryPage() {
     queryKey: ["sacks", "ledger"],
     queryFn: async () => {
       const [pur, ret, pay] = await Promise.all([
-        db.from("purchases")
+        allRows((from, to) => db.from("purchases")
           .select("id, order_no, receipt_no, purchase_date, drying_date, farmer_id, total_sacks_used, dry_sacks_count, farm_name_snapshot, farmer:farmers(name)")
-          .order("purchase_date", { ascending: false }).limit(1000),
-        db.from("sack_returns")
+          .order("purchase_date", { ascending: false }).order("id").range(from, to)),
+        allRows((from, to) => db.from("sack_returns")
           .select("id, farmer_id, return_date, sacks_returned, notes, farmer:farmers(name)")
-          .order("return_date", { ascending: false }).limit(1000),
-        db.from("sack_payments")
+          .order("return_date", { ascending: false }).order("id").range(from, to)),
+        allRows((from, to) => db.from("sack_payments")
           .select("id, farmer_id, payment_date, sacks_paid, rate_per_sack, amount, method, notes, farmer:farmers(name)")
-          .order("payment_date", { ascending: false }).limit(1000),
+          .order("payment_date", { ascending: false }).order("id").range(from, to)),
       ]);
-      if (pur.error) throw pur.error;
-      if (ret.error) throw ret.error;
-      if (pay.error) throw pay.error;
-
       const txns: Txn[] = [];
       // Sacks come only from the processed count captured in Drying & Polishing.
      const usedSacks = (r: any) =>
   Number(r.dry_sacks_count ?? 0);
-      for (const r of (pur.data ?? []) as any[]) {
+      for (const r of pur) {
         const routes = usedSacks(r);
         const ref = r.order_no ?? r.receipt_no ?? null;
         if (routes > 0) {
@@ -112,14 +109,14 @@ function SackSummaryPage() {
           });
         }
       }
-      for (const r of (ret.data ?? []) as any[]) {
+      for (const r of ret) {
         txns.push({
           id: r.id, date: r.return_date, farmer_id: r.farmer_id, farmer: r.farmer?.name ?? "—",
           type: "Return", reference: null, routes: 0, returned: Number(r.sacks_returned ?? 0),
           amount: null, notes: r.notes ?? null, deletable: "return",
         });
       }
-      for (const r of (pay.data ?? []) as any[]) {
+      for (const r of pay) {
         txns.push({
           id: r.id, date: r.payment_date, farmer_id: r.farmer_id, farmer: r.farmer?.name ?? "—",
           type: "Payment", reference: r.method ?? null, routes: 0, returned: 0,
@@ -140,14 +137,16 @@ function SackSummaryPage() {
         }
         return row as SackSummaryRow;
       };
-      for (const r of (pur.data ?? []) as any[]) {
+      for (const r of pur) {
         const row = ensure(r.farmer_id, r.farmer?.name ?? "—");
         row.routes_sacks_used += usedSacks(r);
       }
-      for (const r of (ret.data ?? []) as any[]) {
+      for (const r of ret) {
         ensure(r.farmer_id, r.farmer?.name ?? "—").returned += Number(r.sacks_returned ?? 0);
       }
-      for (const r of (pay.data ?? []) as any[]) {
+      const paidMoney = new Map<string, number>();
+      for (const r of pay) {
+        paidMoney.set(r.farmer_id, (paidMoney.get(r.farmer_id) ?? 0) + Number(r.amount ?? Number(r.sacks_paid ?? 0) * SACK_RATE));
         const row = ensure(r.farmer_id, r.farmer?.name ?? "—");
         row.paid_sacks += Number(r.sacks_paid ?? 0);
       }
@@ -159,10 +158,14 @@ function SackSummaryPage() {
         // sacks already billed/paid for both settle the obligation, so a fully
         // billed farmer shows 0 to return.
         r.balance = Math.max(0, r.routes_sacks_used - r.returned - r.paid_sacks);
-        r.amount_due = r.balance * SACK_RATE;
+        const net = Math.round((Math.max(0, r.routes_sacks_used - r.returned) * SACK_RATE - (paidMoney.get(r.farmer_id) ?? 0)) * 100) / 100;
+        const billedEquivalents = Math.floor((paidMoney.get(r.farmer_id) ?? 0) / SACK_RATE);
+        r.paid_sacks = billedEquivalents;
+        r.balance = Math.max(0,r.routes_sacks_used-r.returned-billedEquivalents);
+        r.amount_due = Math.max(0, net);
         // Returned after billing → that money is owed back to the farmer and is
         // deducted from what he owes the company on the Payments page.
-        r.refund_due = Math.max(0, r.returned + r.paid_sacks - r.routes_sacks_used) * SACK_RATE;
+        r.refund_due = Math.max(0, -net);
         return r;
       }).sort((a, b) => a.farmer_name.localeCompare(b.farmer_name));
 
@@ -208,12 +211,12 @@ function SackSummaryPage() {
     mutationFn: async () => {
       const sacks = Number(returnForm.sacks || 0);
       if (!returnForm.farmer_id) throw new Error("Select a farmer");
-      if (!sacks || sacks <= 0) throw new Error("Enter the number of sacks returned");
+      if (!Number.isSafeInteger(sacks) || sacks <= 0) throw new Error("Enter the number of sacks returned");
       const row = summary.find((r) => r.farmer_id === returnForm.farmer_id);
       // A farmer may return sacks he has already paid for; only the physically
       // outstanding count limits the return.
-      const outstanding = row ? row.routes_sacks_used - row.returned : Number.MAX_SAFE_INTEGER;
-      if (row && sacks > outstanding) throw new Error(`This farmer only holds ${Math.max(0, outstanding)} Routes sack(s)`);
+      const outstanding = row ? row.routes_sacks_used - row.returned : 0;
+      if (sacks > outstanding) throw new Error(`This farmer only holds ${Math.max(0, outstanding)} Routes sack(s)`);
       if (!returnForm.return_date) throw new Error("Select the return date");
       const { error } = await db.from("sack_returns").insert({
         farmer_id: returnForm.farmer_id,
@@ -237,7 +240,9 @@ function SackSummaryPage() {
     mutationFn: async () => {
       const sacks = Number(payForm.sacks || 0);
       if (!payForm.farmer_id) throw new Error("Select a farmer");
-      if (!sacks || sacks <= 0) throw new Error("Enter the number of Routes sacks being billed");
+      if (!Number.isSafeInteger(sacks) || sacks <= 0) throw new Error("Enter the number of Routes sacks being billed");
+      const due = summary.find(r => r.farmer_id === payForm.farmer_id)?.amount_due ?? 0;
+      if (sacks * SACK_RATE > due) throw new Error("Payment exceeds the outstanding sack charge");
       if (!payForm.payment_date) throw new Error("Select the payment date");
       const { error } = await db.from("sack_payments").insert({
         farmer_id: payForm.farmer_id,

@@ -1,3 +1,4 @@
+import { allRows } from "@/lib/balance-data";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -140,10 +141,7 @@ function WarehousingPage() {
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["warehousing"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("warehousing").select("*")
-        .order("entry_date", { ascending: false }).order("created_at", { ascending: false }).limit(200);
-      if (error) throw error;
-      return (data ?? []) as unknown as Row[];
+      return allRows<Row>((from,to) => supabase.from("warehousing").select("*").order("entry_date",{ascending:false}).order("id").range(from,to));
     },
   });
 
@@ -195,7 +193,7 @@ function WarehousingPage() {
     const active = rows.filter((r) => r.status === "in_storage");
     const totalStock = active.reduce((s, r) => s + Number(r.net_weight || 0), 0);
     const totalCharges = rows.reduce((s, r) => s + Number(r.warehouse_charge || 0), 0);
-    const totalAmount = rows.reduce((s, r) => s + Number(r.total_amount || r.warehouse_charge || 0), 0);
+    const totalAmount = rows.reduce((s, r) => s + Number(r.total_amount ?? r.warehouse_charge ?? 0), 0);
     const totalReceived = rows.reduce((s, r) => s + Number(r.amount_received || 0), 0);
     const totalPending = rows.reduce((s, r) => s + Number(r.pending_amount || 0), 0);
     return { totalStock, totalCharges, totalAmount, totalReceived, totalPending };
@@ -220,6 +218,13 @@ function WarehousingPage() {
       const payload = {
         entry_date: form.entry_date,
         reference_no: form.reference_no.trim(),
+        farmer_id: (() => {
+          const matches = farmerList.filter(f => f.name.trim().toLowerCase() === form.farmer_name.trim().toLowerCase());
+          const existing = rows.find(r => r.id===form.id);
+          if (existing?.farmer_id && existing.farmer_name===form.farmer_name.trim()) return existing.farmer_id;
+          if (matches.length>1) throw new Error("Select a uniquely identified warehouse customer");
+          return matches[0]?.id ?? null;
+        })(),
         farmer_name: form.farmer_name.trim(),
         customer_phone: form.customer_phone.trim() || null,
         commodity: "Cardamom",
@@ -231,10 +236,10 @@ function WarehousingPage() {
         rate_per_kg_per_day: Number(form.rate_per_kg_per_day) || RATE_DEFAULT,
         total_amount: totalAmt,
         amount_received: received,
-        payment_status: form.payment_status as PaymentStatus,
+        payment_status: derivedStatus,
         pending_amount: pending,
         remarks: form.remarks || null,
-        status: "in_storage",
+        ...(form.id ? {} : { status: "in_storage" }),
       };
 
       if (form.id) {

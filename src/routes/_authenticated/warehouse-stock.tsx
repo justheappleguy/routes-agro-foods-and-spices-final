@@ -1,3 +1,4 @@
+import { allRows } from "@/lib/balance-data";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -51,12 +52,11 @@ function WarehouseStockPage() {
   const { data = [], isLoading } = useQuery({
     queryKey: ["warehouse-stock"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("purchases")
+      const data = await allRows<StockRow>((from, to) => supabase.from("purchases")
         .select("id, order_no, receipt_no, purchase_date, polishing_date, drying_date, dry_qty_kg, dispatched_qty_kg, raw_qty_kg, dispatch_status, collection_status, farmer_id, farm_name_snapshot, farm:farms(name), farmer:farmers(name)")
         .not("dry_qty_kg", "is", null)
         .neq("dispatch_status", "dispatched")
-        .order("polishing_date", { ascending: false, nullsFirst: false });
-      if (error) throw error;
+        .order("polishing_date", { ascending: false, nullsFirst: false }).order("id").range(from, to));
       // Only stock that is physically still in the godown.
       return ((data ?? []) as unknown as StockRow[]).filter(
         (r) => Number(r.dry_qty_kg ?? 0) - Number(r.dispatched_qty_kg ?? 0) > 0.001,
@@ -68,11 +68,10 @@ function WarehouseStockPage() {
   const { data: farmerOptions = [] } = useQuery({
     queryKey: ["farmers", "warehouse-stock-filter"],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const data = await allRows<FarmerOption>((from, to) => supabase
         .from("farmers")
         .select("id, name")
-        .order("name", { ascending: true });
-      if (error) throw error;
+        .order("name").order("id").range(from, to));
       return (data ?? []) as FarmerOption[];
     },
   });

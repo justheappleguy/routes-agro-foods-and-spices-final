@@ -1,3 +1,4 @@
+import { allRows } from "@/lib/balance-data";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/_authenticated/warehouse-history")({
 type Row = {
   id: string; entry_no: string | null; entry_date: string; farmer_name: string;
   commodity: string; grade: string | null; net_weight: number; storage_days: number;
-  warehouse_charge: number; status: string; remarks: string | null;
+  total_amount?: number | null; warehouse_charge: number; status: string; remarks: string | null;
 };
 
 function WarehouseHistory() {
@@ -34,9 +35,8 @@ function WarehouseHistory() {
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["warehousing", "history"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("warehousing").select("*").order("entry_date", { ascending: false }).limit(500);
-      if (error) throw error;
-      return (data ?? []) as unknown as Row[];
+      return allRows<Row>((from, to) => supabase.from("warehousing").select("*")
+        .order("entry_date", { ascending: false }).order("id").range(from, to));
     },
   });
 
@@ -63,7 +63,7 @@ function WarehouseHistory() {
 
   const totals = useMemo(() => ({
     weight: filtered.reduce((s, r) => s + Number(r.net_weight || 0), 0),
-    charge: filtered.reduce((s, r) => s + Number(r.warehouse_charge || 0), 0),
+    charge: filtered.reduce((s, r) => s + Number(r.total_amount ?? r.warehouse_charge ?? 0), 0),
     count: filtered.length,
   }), [filtered]);
 

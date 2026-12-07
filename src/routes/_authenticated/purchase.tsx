@@ -1,3 +1,4 @@
+import { allRows, paymentExcess } from "@/lib/balance-data";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -213,7 +214,7 @@ function PurchaseEntryPage() {
     const transportRate = num(form.transport_rate);
     // Transportation Charge = Raw Quantity × Rate per kg
     const transport = form.used_transportation === "yes" ? qty * transportRate : 0;
-    const total = subtotal + extras + transport;
+    const total = Math.round((subtotal + extras + transport) * 100) / 100;
     let paid = 0;
     if (form.payment_status === "paid") paid = total;
     else if (form.payment_status === "partial") paid = Math.min(num(form.amount_paid), total);
@@ -223,13 +224,13 @@ function PurchaseEntryPage() {
 
   useEffect(() => {
     if (form.payment_status === "paid") {
-      const t = num(form.raw_qty_kg) * num(form.rate);
+      const t = calc.total;
       setForm((s) => ({ ...s, amount_paid: t ? t.toFixed(2) : "" }));
     } else if (form.payment_status === "pending") {
       setForm((s) => ({ ...s, amount_paid: "" }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.payment_status]);
+  }, [form.payment_status, calc.total]);
 
   // Farm-specific transportation rate auto-loads (still editable).
   useEffect(() => {
@@ -328,7 +329,7 @@ function PurchaseEntryPage() {
       if (!farmer) throw new Error("Select a farmer first");
       if (!form.purchase_date) throw new Error("Select the collection date");
       const qty = num(form.raw_qty_kg);
-      if (!qty) throw new Error("Enter Raw Quantity");
+      if (!Number.isFinite(qty) || qty <= 0) throw new Error("Enter Raw Quantity");
       const bags = Number(form.bags);
       if (!Number.isFinite(bags) || bags < 0) throw new Error("Enter a valid No. of Bags");
       if (multiFarm && !form.farm_id) throw new Error("Select the farm for this collection");
@@ -358,59 +359,19 @@ function PurchaseEntryPage() {
          * using the same accounting convention as the Farmers page:
          * previous/opening balance + earlier purchases - earlier payments.
          */
-        const [{ data: farmerRow, error: farmerError }, { data: farmRows, error: farmError }] = await Promise.all([
-          supabase.from("farmers").select("previous_balance,previous_balance_original").eq("id", farmer.id).single(),
-          (supabase.from("farms") as any)
-            .select("opening_balance,opening_balance_original,opening_balance_paid")
-            .eq("farmer_id", farmer.id),
+        const [master, farms, payments, purchases] = await Promise.all([
+          db.from("farmers").select("previous_balance,previous_balance_original,previous_balance_date").eq("id",farmer.id).single(),
+          allRows((a,b) => db.from("farms").select("opening_balance,opening_balance_original,opening_balance_date").eq("farmer_id",farmer.id).order("id").range(a,b)),
+          allRows((a,b) => db.from("payments").select("amount,notes,reference_no").eq("direction","out").eq("farmer_id",farmer.id).lte("payment_date",form.purchase_date).order("id").range(a,b)),
+          allRows((a,b) => db.from("purchases").select("advance_adjusted_amount").eq("farmer_id",farmer.id).order("id").range(a,b)),
         ]);
-
-        if (farmerError) throw farmerError;
-        if (farmError) throw farmError;
-
-        const [priorPurchases, priorPayments] = await Promise.all([
-          fetchAllChunked<any>((from, to) =>
-            supabase.from("purchases")
-              .select("gross_amount")
-              .eq("farmer_id", farmer.id)
-              .lte("purchase_date", form.purchase_date)
-              .range(from, to),
-          ),
-          fetchAllChunked<any>((from, to) =>
-            supabase.from("payments")
-              .select("amount,direction,payment_date")
-              .eq("farmer_id", farmer.id)
-              .eq("direction", "out")
-              .lte("payment_date", form.purchase_date)
-              .range(from, to),
-          ),
-        ]);
-
-        const originalPrevious = historicalOpeningBalance({
-          farmerPreviousOriginal:
-            (farmerRow as any)?.previous_balance_original != null
-              ? Number((farmerRow as any).previous_balance_original)
-              : Number((farmerRow as any)?.previous_balance ?? 0),
-          farmerPreviousFallback: Number((farmerRow as any)?.previous_balance ?? 0),
-          farms: farmRows ?? [],
-        });
-
-        const purchaseTotalBefore = priorPurchases.reduce(
-          (sum: number, row: any) => sum + Math.max(0, Number(row.gross_amount ?? 0)),
-          0,
-        );
-
-        const paymentsOutBefore = priorPayments.reduce(
-          (sum: number, row: any) => sum + Math.max(0, Number(row.amount ?? 0)),
-          0,
-        );
-
-        const balanceBeforePurchase =
-          originalPrevious +
-          purchaseTotalBefore -
-          paymentsOutBefore;
-
-        const availableAdvance = Math.max(0, -balanceBeforePurchase);
+        if (master.error) throw master.error;
+        const farmOpenings = farms.map(f => ({amount:Number(f.opening_balance_original) || Number(f.opening_balance || 0),date:f.opening_balance_date})).filter(f => f.amount !== 0);
+        const openings = farmOpenings.length ? farmOpenings : [{amount:Number(master.data.previous_balance_original ?? master.data.previous_balance ?? 0),date:master.data.previous_balance_date}];
+        const openingCredit = openings.filter(f => !f.date || f.date <= form.purchase_date).reduce((sum,f) => sum + Math.max(0,-f.amount),0);
+        const excess = payments.reduce((sum,p) => sum + paymentExcess(p),0);
+        const used = purchases.reduce((sum,p) => sum + Number(p.advance_adjusted_amount ?? 0),0);
+        const availableAdvance = Math.max(0,Math.round((openingCredit+excess-used)*100)/100);
         advanceAdjusted = Math.min(availableAdvance, calc.total);
 
         // Cash entered by the user is applied AFTER the existing advance.
@@ -424,6 +385,9 @@ function PurchaseEntryPage() {
           }
         }
 
+        if (form.payment_status === "partial" && requestedCash > calc.total - advanceAdjusted + 0.005) {
+          throw new Error("Cash exceeds the balance after applying the advance");
+        }
         const cashApplied = Math.min(
           requestedCash,
           Math.max(0, calc.total - advanceAdjusted),
@@ -491,10 +455,11 @@ function PurchaseEntryPage() {
         // the actual processed weight, so it is preserved rather than guessed.
         const { data: existingPurchase, error: existingPurchaseError } =
           await (db.from("purchases") as any)
-            .select("dry_qty_kg")
+            .select("dry_qty_kg,advance_adjusted_amount")
             .eq("id", editingId)
             .single();
         if (existingPurchaseError) throw existingPurchaseError;
+        if (!Number.isFinite(paidForPurchase) || paidForPurchase < Number(existingPurchase.advance_adjusted_amount ?? 0)) throw new Error("Paid amount cannot be below the existing advance");
         const existingDryQty = Number(existingPurchase?.dry_qty_kg ?? 0);
         if (existingDryQty > 0) {
           payload.drying_ratio = qty / existingDryQty;
