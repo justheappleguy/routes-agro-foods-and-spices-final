@@ -187,13 +187,22 @@ export const getPaymentsSourceData=createServerFn({method:"GET"}).handler(async(
   ["sackReturns","select id,farmer_id,return_date,sacks_returned from public.sack_returns order by return_date desc,id"],
   ["sackPayments","select id,farmer_id,payment_date,sacks_paid,amount from public.sack_payments order by payment_date desc,id"],
   ["ledger","select p.*,f.name as farmer_name from public.payments p left join public.farmers f on f.id=p.farmer_id order by p.payment_date desc,p.created_at desc"],
- ];
+ ] as const;
+ type SourceKey = (typeof queries)[number][0];
  const entries=await Promise.all(queries.map(async([key,sql])=>[key,(await appPool.query(sql)).rows] as const));
- const source=Object.fromEntries(entries) as Record<string,any[]>;
+ const source=Object.fromEntries(entries) as Record<SourceKey,any[]>;
  const ledger=source.ledger??[];
  const purchases=source.purchases??[];
  return {
-  ...source,
+  farmers:source.farmers,
+  farms:source.farms,
+  purchases:source.purchases,
+  sorting:source.sorting,
+  warehousing:source.warehousing,
+  lots:source.lots,
+  sackReturns:source.sackReturns,
+  sackPayments:source.sackPayments,
+  ledger:source.ledger,
   // Reuse the already-loaded source rows instead of issuing three duplicate full-table reads.
   openingPayments:ledger.filter((row:any)=>row.direction==="out").map((row:any)=>({
    farmer_id:row.farmer_id,amount:row.amount,reference_no:row.reference_no,notes:row.notes,direction:row.direction,
