@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -934,7 +935,7 @@ function PurchaseEntryPage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label>Date Received</Label>
-                    <Input className="h-11 rounded-xl" type="date" max={todayIso()} value={form.purchase_date} onChange={(e) => setF("purchase_date", e.target.value)} />
+                    <DateInput className="h-11 rounded-xl"  max={todayIso()} value={form.purchase_date} onValueChange={(dateValue) => setF("purchase_date", dateValue)} />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Raw Quantity (kg)</Label>

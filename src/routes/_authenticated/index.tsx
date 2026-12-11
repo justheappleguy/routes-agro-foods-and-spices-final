@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
@@ -527,7 +528,7 @@ function Dashboard() {
 
                    <Label className="text-[11px]">From</Label>
 
-                   <Input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+                   <DateInput value={customFrom} onValueChange={(dateValue) => setCustomFrom(dateValue)} />
 
                  </div>
 
@@ -535,7 +536,7 @@ function Dashboard() {
 
                    <Label className="text-[11px]">To</Label>
 
-                   <Input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+                   <DateInput value={customTo} onValueChange={(dateValue) => setCustomTo(dateValue)} />
 
                  </div>
 

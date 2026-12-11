@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -463,6 +464,9 @@ function DryingPage() {
         qc.invalidateQueries({ queryKey: ["purchases"] }),
         qc.invalidateQueries({ queryKey: ["dashboard"] }),
         qc.invalidateQueries({ queryKey: ["sacks"] }),
+        qc.invalidateQueries({ queryKey: ["payments"] }),
+        qc.invalidateQueries({ queryKey: ["warehouse-stock"] }),
+        qc.invalidateQueries({ queryKey: ["warehouse_lots"] }),
       ]);
       scheduleSaveScrollRestore();
     },
@@ -662,12 +666,11 @@ function DryingPage() {
                     <td className="px-3 py-2 min-w-[120px]">
                       {isEditing ? (
                         <div className="flex flex-col gap-1.5">
-                          <Input
-                            type="date"
+                          <DateInput
                             max={todayIso()}
                             required
                             value={form.drying_date}
-                            onChange={(e) => handleDryingDateChange(e.target.value)}
+                            onValueChange={(dateValue) => handleDryingDateChange(dateValue)}
                             aria-label={`Drying Date for ${r.farmer?.name ?? "collection"}`}
                             className={!form.drying_date ? "border-destructive" : ""}
                           />
@@ -687,11 +690,10 @@ function DryingPage() {
                     <td className="px-3 py-2 min-w-[120px]">
                       {isEditing ? (
                         <div className="flex flex-col gap-1.5">
-                          <Input
-                            type="date"
+                          <DateInput
                             required
                             value={form.polishing_date}
-                            onChange={(e) => handlePolishingDateChange(e.target.value)}
+                            onValueChange={(dateValue) => handlePolishingDateChange(dateValue)}
                             aria-label={`Polishing Date for ${r.farmer?.name ?? "collection"}`}
                             className={!form.polishing_date ? "border-destructive" : ""}
                           />

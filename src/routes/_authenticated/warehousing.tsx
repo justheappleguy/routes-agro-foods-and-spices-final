@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -454,19 +455,38 @@ function WarehousingPage() {
             )}
           </DialogHeader>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Entry Date">
-              <Input type="date" max={todayStr} value={form.entry_date} onChange={(e) => setForm({ ...form, entry_date: e.target.value })} />
-            </Field>
-            <Field label="Receipt Number (optional)">
-              <Input value={form.reference_no}
-                onChange={(e) => setForm({ ...form, reference_no: e.target.value })}
-                placeholder="Optional external receipt number" />
-            </Field>
             <Field label="Farmer / Customer *">
               <Input list="wh-farmers" value={form.farmer_name} onChange={(e) => setForm({ ...form, farmer_name: e.target.value })} />
               <datalist id="wh-farmers">
                 {farmerList.map((f: any) => <option key={f.id} value={f.name} />)}
               </datalist>
+            </Field>
+            <Field label="Net Weight (kg) *">
+              <Input type="number" step="0.01" value={form.net_weight} onChange={(e) => setForm({ ...form, net_weight: e.target.value })} />
+            </Field>
+            <Field label="Warehouse In Date *">
+              <DateInput max={todayStr} value={form.warehouse_in_date}
+                onValueChange={(dateValue) => setForm({ ...form, warehouse_in_date: dateValue, entry_date: form.id ? form.entry_date : dateValue })} />
+            </Field>
+            {form.id && <>
+            <Field label="Warehouse Out Date (optional — closes entry)">
+              <DateInput max={todayStr} min={form.warehouse_in_date}
+                value={form.warehouse_out_date}
+                onValueChange={(dateValue) => setForm({ ...form, warehouse_out_date: dateValue })} />
+            </Field>
+            <Field label="Total Amount (auto-calculated)"><Input readOnly value={totalAmt.toFixed(2)} /></Field>
+            <Field label="Amount Received"><Input readOnly value={received.toFixed(2)} /></Field>
+            </>}
+            <details className="md:col-span-2 rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-medium">Optional entry details (rate, receipt, sacks, phone)</summary>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+            <Field label="Entry Date">
+              <DateInput max={todayStr} value={form.entry_date} onValueChange={(dateValue) => setForm({ ...form, entry_date: dateValue })} />
+            </Field>
+            <Field label="Receipt Number (optional)">
+              <Input value={form.reference_no}
+                onChange={(e) => setForm({ ...form, reference_no: e.target.value })}
+                placeholder="Optional external receipt number" />
             </Field>
             <Field label="Phone (WhatsApp)">
               <Input type="tel" inputMode="tel" placeholder="10-digit number"
@@ -476,26 +496,14 @@ function WarehousingPage() {
             <Field label="Commodity">
               <Input value="Cardamom" readOnly disabled className="bg-muted/40" />
             </Field>
-            <Field label="Net Weight (kg) *">
-              <Input type="number" step="0.01" value={form.net_weight} onChange={(e) => setForm({ ...form, net_weight: e.target.value })} />
-            </Field>
             <Field label="No. of Sacks">
               <Input type="number" value={form.num_sacks} onChange={(e) => setForm({ ...form, num_sacks: e.target.value })} />
-            </Field>
-            <Field label="Warehouse In Date *">
-              <Input type="date" max={todayStr} value={form.warehouse_in_date}
-                onChange={(e) => setForm({ ...form, warehouse_in_date: e.target.value })} />
-            </Field>
-            <Field label="Warehouse Out Date (optional — closes entry)">
-              <Input type="date" max={todayStr} min={form.warehouse_in_date}
-                value={form.warehouse_out_date}
-                onChange={(e) => setForm({ ...form, warehouse_out_date: e.target.value })} />
             </Field>
             <Field label="Rate (₹ / kg / day)">
               <Input type="number" step="0.01" value={form.rate_per_kg_per_day} onChange={(e) => setForm({ ...form, rate_per_kg_per_day: e.target.value })} />
             </Field>
-            <Field label="Total Amount (auto-calculated)"><Input readOnly value={totalAmt.toFixed(2)} /></Field>
-            <Field label="Amount Received"><Input readOnly value={received.toFixed(2)} /></Field>
+              </div>
+            </details>
             <div className="md:col-span-2 text-xs text-muted-foreground">Leave the out date empty while stock is stored. Set an out date when dispatching. Record cash payments on the Payments page; existing receipts are preserved.</div>
             <div className="md:col-span-2">
               <Field label="Remarks">

@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -162,12 +163,11 @@ function FestivalSettingsPage() {
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Input
-            type="date"
+          <DateInput
             className="w-auto"
             value={dateOverride ?? realToday}
-            onChange={(event) =>
-              setDateOverride(event.target.value || null)
+            onValueChange={(dateValue) =>
+              setDateOverride(dateValue || null)
             }
           />
           <Button
@@ -240,14 +240,13 @@ function FestivalSettingsPage() {
                   </div>
                 </div>
 
-                <Input
-                  type="date"
+                <DateInput
                   className="w-auto"
                   value={drafts[key] ?? ""}
-                  onChange={(event) =>
+                  onValueChange={(dateValue) =>
                     setDrafts((current) => ({
                       ...current,
-                      [key]: event.target.value,
+                      [key]: dateValue,
                     }))
                   }
                 />

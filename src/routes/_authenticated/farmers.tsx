@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { farmerOpeningPayment, unusedAdvance, paise } from "@/lib/payment-allocation";
 import { getPaymentsSourceData } from "@/lib/operations.functions";
 import { useDailyRollover } from "@/hooks/use-daily-rollover";
@@ -158,19 +159,19 @@ function FarmersPage() {
     window.localStorage.removeItem(FARMER_DRAFT_KEY);
   };
 
-  const { data: farmers = [], isLoading } = useQuery({
+  const { data: farmers = [], isLoading: farmersLoading } = useQuery({
     queryKey: ["farmers"],
     queryFn: async () => (await listFarmers()) as unknown as Farmer[],
     staleTime: 30_000,
   });
 
-  const { data: farmBalances = [] } = useQuery({
+  const { data: farmBalances = [], isLoading: farmsLoading, isError: farmsError } = useQuery({
     queryKey: ["farms", "opening-balances"],
     queryFn: async () => (await listFarmBalances()) as Array<FarmRow & { farmer_id: string }>,
     staleTime: 30_000,
   });
 
-  const { data: balanceData } = useQuery({
+  const { data: balanceData, isError: balancesError, refetch: retryBalances } = useQuery({
     queryKey: ["payments", "source-data", user?.id ?? null],
     queryFn: () => getPaymentsSourceData(),
     enabled: !!user?.id && isAuthorized,
@@ -180,6 +181,7 @@ function FarmersPage() {
     refetchIntervalInBackground: false,
   });
 
+  const isLoading = farmersLoading || farmsLoading || !balanceData;
   const openingPaymentsByFarmer = useMemo(() => {
       const totals: Record<string, number> = {};
       for (const row of balanceData?.ledger ?? []) {
@@ -831,7 +833,7 @@ for (const farmer of farmers) {
           <p className="text-sm text-muted-foreground mt-1">{farmers.length} registered farmers</p>
         </div>
         <div className="flex items-center gap-2">
-        <Button variant="outline" onClick={exportExcelReport}><Download className="size-4 mr-1" />Export Excel</Button>
+        <Button variant="outline" disabled={isLoading || farmsError || balancesError} onClick={exportExcelReport}><Download className="size-4 mr-1" />Export Excel</Button>
         {canWrite && (
           <Dialog
             open={dialogOpen}
@@ -902,13 +904,15 @@ for (const farmer of farmers) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {isLoading && (
-                <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
+              {(farmsError || balancesError) ? (
+                <tr><td colSpan={11} className="p-8 text-center text-destructive">Unable to verify farmer balances. <Button variant="outline" onClick={()=>{void qc.refetchQueries({queryKey:["farms","opening-balances"]});void retryBalances();}}>Retry</Button></td></tr>
+              ) : isLoading && (
+                <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">Loading verified balances…</td></tr>
               )}
-              {!isLoading && filtered.length === 0 && (
+              {!isLoading && !farmsError && !balancesError && filtered.length === 0 && (
                 <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">No farmers found.</td></tr>
               )}
-              {filtered.map((f) => (
+              {!isLoading && !farmsError && !balancesError && filtered.map((f) => (
                 <tr key={f.id} className="hover:bg-muted/30">
                   <td className="px-4 py-3 font-medium">{f.name}</td>
                   <td className="px-4 py-3 tabular-nums">{f.mobile}</td>
@@ -1003,7 +1007,7 @@ const amountClass =
                 </tr>
               ))}
             </tbody>
-            {!isLoading && filtered.length > 0 && (
+            {!isLoading && !farmsError && !balancesError && filtered.length > 0 && (
               <tfoot className="sticky bottom-0 z-20 bg-muted border-t border-border shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
                 <tr className="font-semibold">
                   <td className="px-4 py-3" colSpan={3}>Total ({filtered.length} farmers)</td>
@@ -1373,13 +1377,12 @@ function FarmerFormDialog({
 
               <div className="space-y-1.5">
                 <Label>Balance Date</Label>
-                <Input
-                  type="date"
+                <DateInput
                   value={value.previous_balance_date ?? ""}
-                  onChange={(e) =>
+                  onValueChange={(dateValue) =>
                     set(
                       "previous_balance_date",
-                      e.target.value,
+                      dateValue,
                     )
                   }
                 />
@@ -1630,17 +1633,16 @@ function FarmerFormDialog({
 
                     <div className="space-y-1.5">
                       <Label>Opening Balance Date</Label>
-                      <Input
-                        type="date"
+                      <DateInput
                         value={f.opening_balance_date ?? ""}
-                        onChange={(e) =>
+                        onValueChange={(dateValue) =>
                           setFarms(
                             farms.map((x, j) =>
                               j === i
                                 ? {
                                     ...x,
                                     opening_balance_date:
-                                      e.target.value,
+                                      dateValue,
                                   }
                                 : x,
                             ),

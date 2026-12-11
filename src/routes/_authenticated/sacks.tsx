@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -60,10 +61,10 @@ function SackSummaryPage() {
   const [farmerFilter, setFarmerFilter] = useState("all");
 
   const [returnOpen, setReturnOpen] = useState(false);
-  const [returnForm, setReturnForm] = useState({ farmer_id: "", return_date: "", sacks: "", notes: "" });
+  const [returnForm, setReturnForm] = useState({ farmer_id: "", return_date: todayIso(), sacks: "", notes: "" });
 
   const [payOpen, setPayOpen] = useState(false);
-  const [payForm, setPayForm] = useState({ farmer_id: "", payment_date: "", sacks: "", method: "cash", notes: "" });
+  const [payForm, setPayForm] = useState({ farmer_id: "", payment_date: todayIso(), sacks: "", method: "cash", notes: "" });
 
   useRealtimeInvalidate(
     ["purchases", "sack_returns", "sack_payments"],
@@ -160,7 +161,7 @@ function SackSummaryPage() {
     refund: filteredSummary.reduce((s, r) => s + (r.refund_due ?? 0), 0),
   }), [filteredSummary]);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["sacks"] });
+  const refresh = () => { for (const key of ["sacks", "payments", "farmers", "dashboard"]) void qc.invalidateQueries({ queryKey: [key] }); };
 
   const saveReturn = useMutation({
     mutationFn: async () => {
@@ -184,7 +185,7 @@ function SackSummaryPage() {
       toast.success("Sack return recorded");
       refresh();
       setReturnOpen(false);
-      setReturnForm({ farmer_id: "", return_date: "", sacks: "", notes: "" });
+      setReturnForm({ farmer_id: "", return_date: todayIso(), sacks: "", notes: "" });
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -209,7 +210,7 @@ function SackSummaryPage() {
       toast.success("Sack payment recorded");
       refresh();
       setPayOpen(false);
-      setPayForm({ farmer_id: "", payment_date: "", sacks: "", method: "cash", notes: "" });
+      setPayForm({ farmer_id: "", payment_date: todayIso(), sacks: "", method: "cash", notes: "" });
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -257,10 +258,10 @@ function SackSummaryPage() {
           </div>
           {canWrite && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" className="rounded-2xl" onClick={() => setReturnOpen(true)}>
+              <Button variant="outline" className="rounded-2xl" onClick={() => {setReturnForm(s=>({...s,return_date:todayIso()}));setReturnOpen(true);}}>
                 <Undo2 className="size-4 mr-1.5" />Record Sack Return
               </Button>
-              <Button className="rounded-2xl" onClick={() => setPayOpen(true)}>
+              <Button className="rounded-2xl" onClick={() => {setPayForm(s=>({...s,payment_date:todayIso()}));setPayOpen(true);}}>
                 <Wallet className="size-4 mr-1.5" />Record Sack Payment
               </Button>
             </div>
@@ -429,7 +430,7 @@ function SackSummaryPage() {
             </div>
             <div className="space-y-1.5">
               <Label>Return Date</Label>
-              <Input type="date" value={returnForm.return_date} onChange={(e) => setReturnForm((s) => ({ ...s, return_date: e.target.value }))} />
+              <DateInput required value={returnForm.return_date} onValueChange={(dateValue) => setReturnForm((s) => ({ ...s, return_date: dateValue }))} />
             </div>
             <div className="space-y-1.5">
               <Label>Sacks Returned</Label>
@@ -473,7 +474,7 @@ function SackSummaryPage() {
             </div>
             <div className="space-y-1.5">
               <Label>Payment Date</Label>
-              <Input type="date" value={payForm.payment_date} onChange={(e) => setPayForm((s) => ({ ...s, payment_date: e.target.value }))} />
+              <DateInput required value={payForm.payment_date} onValueChange={(dateValue) => setPayForm((s) => ({ ...s, payment_date: dateValue }))} />
             </div>
             <div className="space-y-1.5">
               <Label>Routes Sacks Billed</Label>

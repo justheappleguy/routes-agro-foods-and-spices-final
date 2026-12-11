@@ -5,6 +5,8 @@ import {
   Warehouse, Archive, Boxes, PanelLeftClose, PanelLeft, ChevronDown, Sparkles,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { prefetchRoutesPage } from "@/lib/page-prefetch";
 import { useAuth } from "@/lib/auth-context";
 import { useTheme } from "@/lib/theme";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -45,7 +47,9 @@ const SECTIONS: NavSection[] = [
 ];
 
 export function AppShell() {
-  const { signOut, user } = useAuth();
+  const { signOut, user, isAuthorized } = useAuth();
+  const qc = useQueryClient();
+  const warmPage = (to: string) => { if (isAuthorized && user?.id) prefetchRoutesPage(qc, to, user.id); };
   const { theme, toggle: toggleTheme } = useTheme();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -97,6 +101,9 @@ export function AppShell() {
         key={item.to}
         to={item.to as string}
         onClick={() => setMobileOpen(false)}
+        onPointerEnter={() => warmPage(item.to)}
+        onFocus={() => warmPage(item.to)}
+        onTouchStart={() => warmPage(item.to)}
         className={cn(
           "group relative flex items-center rounded-full text-sm font-medium transition-all duration-200",
           "min-h-11 px-3 gap-3",
@@ -239,6 +246,7 @@ export function AppShell() {
                 <Menu className="size-5" />
               </button>
               <span className="text-sm md:text-base font-semibold tracking-tight truncate">Routes Operations</span>
+              <span className="shrink-0 text-[10px] text-muted-foreground" title="Routes release 2026-12-11 · V6">V6</span>
             </div>
             <div className="flex items-center gap-2">
               <Button size="icon" variant="ghost" className="size-10 rounded-xl glass border border-white/40 dark:border-white/10" onClick={toggleTheme} aria-label="Toggle theme">

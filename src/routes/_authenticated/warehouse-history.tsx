@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -94,8 +95,8 @@ function WarehouseHistory() {
       <Card>
         <CardHeader><CardTitle className="text-base">Filters</CardTitle></CardHeader>
         <CardContent className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-          <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-          <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+          <div className="space-y-1"><Label className="text-xs">From</Label><DateInput value={from} onValueChange={(dateValue) => setFrom(dateValue)} /></div>
+          <div className="space-y-1"><Label className="text-xs">To</Label><DateInput value={to} onValueChange={(dateValue) => setTo(dateValue)} /></div>
           <div className="space-y-1"><Label className="text-xs">Entry #</Label><Input value={entryNo} onChange={(e) => setEntryNo(e.target.value)} placeholder="W…" /></div>
           <div className="space-y-1"><Label className="text-xs">Farmer</Label>
             <div className="relative"><Search className="size-3.5 absolute left-2 top-2.5 text-muted-foreground" />

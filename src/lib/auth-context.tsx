@@ -91,9 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await refetch();
   };
 
-  const isAdmin = roles.includes("admin");
+  const rolesMatchCurrentUser = previousUser.current === (session?.user?.id ?? null);
+  const isAdmin = rolesMatchCurrentUser && roles.includes("admin");
   const isAuthorized =
-    !!session &&
+    !!session && rolesMatchCurrentUser &&
     (isAdmin ||
       roles.includes("owner") ||
       roles.includes("staff") ||
@@ -103,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     session,
     user: session?.user ?? null,
     roles,
-    loading: isPending || rolesLoading,
+    loading: isPending || rolesLoading || (!!session && !rolesMatchCurrentUser),
     isAdmin,
     isAuthorized,
     canWrite: isAuthorized,

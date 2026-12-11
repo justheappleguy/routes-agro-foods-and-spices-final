@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 /**
  * Neon does not provide Supabase Realtime channels. Refresh affected queries
- * periodically and immediately when the operator returns to the browser tab.
+ * periodically; on focus refresh only active, stale queries to avoid unnecessary work.
  */
 export function useRealtimeInvalidate(
   _tables: string[],
@@ -20,7 +20,10 @@ export function useRealtimeInvalidate(
       for (const key of queryKeys) qc.invalidateQueries({ queryKey: key });
     };
     const poll = window.setInterval(invalidate, pollMs);
-    const onFocus = () => invalidate();
+    const onFocus = () => {
+      if (document.visibilityState !== "visible") return;
+      for (const key of queryKeys) void qc.refetchQueries({ queryKey: key, type: "active", stale: true });
+    };
     window.addEventListener("focus", onFocus);
     return () => {
       window.clearInterval(poll);

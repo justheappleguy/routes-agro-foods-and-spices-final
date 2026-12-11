@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getFarmerContactForLot, getLotCollections, getWarehouseReleaseSources, updateWarehouseLotStatus } from "@/lib/operations.functions";
@@ -317,7 +318,7 @@ export function AutoGodown() {
               </p>
               <div className="space-y-1">
                 <Label className="text-xs">Approval Date (storage charges start from this date)</Label>
-                <Input type="date" value={approveDate} onChange={(e) => setApproveDate(e.target.value)} />
+                <DateInput value={approveDate} onValueChange={(dateValue) => setApproveDate(dateValue)} />
               </div>
               <p className="text-xs text-muted-foreground">
                 Charged at ₹{Number(approveLot.rate_per_kg_per_day ?? 0.1).toFixed(2)} per kg per day.
@@ -353,7 +354,7 @@ export function AutoGodown() {
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs">Dispatch Date</Label>
-                    <Input type="date" value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} />
+                    <DateInput value={releaseDate} onValueChange={(dateValue) => setReleaseDate(dateValue)} />
                   </div>
                 </div>
                 <div className="space-y-1">

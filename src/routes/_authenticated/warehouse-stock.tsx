@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -125,8 +126,8 @@ function WarehouseStockPage() {
 
       <Card>
         <CardContent className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 p-4">
-          <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-          <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+          <div className="space-y-1"><Label className="text-xs">From</Label><DateInput value={from} onValueChange={(dateValue) => setFrom(dateValue)} /></div>
+          <div className="space-y-1"><Label className="text-xs">To</Label><DateInput value={to} onValueChange={(dateValue) => setTo(dateValue)} /></div>
           <div className="space-y-1">
             <Label className="text-xs">Farmer</Label>
             <Select value={farmer} onValueChange={setFarmer}>

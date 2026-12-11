@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -60,6 +61,7 @@ function SortingHistoryPage() {
     onSuccess: () => {
       toast.success("Sorting record deleted");
       qc.invalidateQueries({ queryKey: ["sorting"] });
+      for (const key of ["payments", "farmers", "dashboard"]) void qc.invalidateQueries({queryKey:[key]});
     },
     onError: (e: any) => toast.error(e.message),
   });
@@ -113,11 +115,11 @@ function SortingHistoryPage() {
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="space-y-1.5">
             <Label>From</Label>
-            <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); }} />
+            <DateInput value={from} onValueChange={(dateValue) => { setFrom(dateValue); }} />
           </div>
           <div className="space-y-1.5">
             <Label>To</Label>
-            <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); }} />
+            <DateInput value={to} onValueChange={(dateValue) => { setTo(dateValue); }} />
           </div>
           <div className="space-y-1.5">
             <Label>Search customer / receipt</Label>

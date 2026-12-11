@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -263,12 +264,12 @@ function HistoryPage() {
   });
 
   const { data: exportFarms = [] } = useQuery({
-    queryKey:["farms","export-options",exportFarmerId],enabled:!!exportFarmerId,
+    queryKey:["farms","export-options",exportFarmerId],enabled:farmerExportOpen && !!exportFarmerId,
     queryFn:()=>listFarmerExportFarms({data:{farmerId:exportFarmerId}}),
   });
 
   const { data: farmerExportRows = [], isFetching: farmerExportLoading } = useQuery({
-    queryKey:["purchases","farmer-export",exportFarmerId,exportFarmId,exportFrom,exportTo,exportStatus],enabled:!!exportFarmerId,
+    queryKey:["purchases","farmer-export",exportFarmerId,exportFarmId,exportFrom,exportTo,exportStatus],enabled:farmerExportOpen && !!exportFarmerId,
     queryFn:async()=>{
       const result=await listFarmerExportRows({data:{farmerId:exportFarmerId,farmId:exportFarmId,from:exportFrom||undefined,to:exportTo||undefined,status:exportStatus}});
       return result.map((r:any):FarmerExportRow=>({
@@ -703,11 +704,11 @@ const csv = [
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="space-y-1.5">
             <Label>From</Label>
-            <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); }} />
+            <DateInput value={from} onValueChange={(dateValue) => { setFrom(dateValue); }} />
           </div>
           <div className="space-y-1.5">
             <Label>To</Label>
-            <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); }} />
+            <DateInput value={to} onValueChange={(dateValue) => { setTo(dateValue); }} />
           </div>
           <div className="space-y-1.5">
             <Label>Farmer</Label>
@@ -1192,7 +1193,7 @@ const csv = [
             </div>
             <div className="space-y-1.5">
               <Label>Dispatch Date</Label>
-              <Input type="date" value={dispatchDate} onChange={(e) => setDispatchDate(e.target.value)} />
+              <DateInput value={dispatchDate} onValueChange={(dateValue) => setDispatchDate(dateValue)} />
             </div>
             {dispatchTarget && (
               <div className="space-y-1.5">
@@ -1277,7 +1278,7 @@ const csv = [
             </div>
             <div className="space-y-1.5">
               <Label>Dispatch Date</Label>
-              <Input type="date" value={bulkDate} onChange={(e) => setBulkDate(e.target.value)} />
+              <DateInput value={bulkDate} onValueChange={(dateValue) => setBulkDate(dateValue)} />
             </div>
           </div>
           <DialogFooter>
@@ -1314,11 +1315,11 @@ const csv = [
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>From</Label>
-                <Input type="date" value={exportFrom} onChange={(e) => setExportFrom(e.target.value)} />
+                <DateInput value={exportFrom} onValueChange={(dateValue) => setExportFrom(dateValue)} />
               </div>
               <div className="space-y-1.5">
                 <Label>To</Label>
-                <Input type="date" value={exportTo} onChange={(e) => setExportTo(e.target.value)} />
+                <DateInput value={exportTo} onValueChange={(dateValue) => setExportTo(dateValue)} />
               </div>
               <div className="space-y-1.5">
                 <Label>Farm</Label>

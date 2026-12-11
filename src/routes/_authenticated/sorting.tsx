@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -109,7 +110,7 @@ function SortingPage() {
   const qc = useQueryClient();
   const { user, canWrite } = useAuth();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ ...empty });
+  const [form, setForm] = useState(() => ({ ...empty, sort_date: todayIso() }));
   const [draftRestored, setDraftRestored] = useState(false);
   // Farmer dropdown
   const [farmerDropdownOpen, setFarmerDropdownOpen] = useState(false);
@@ -370,6 +371,8 @@ function SortingPage() {
       qc.invalidateQueries({
         queryKey: ["dashboard"],
       });
+      void qc.invalidateQueries({queryKey:["payments"]});
+      void qc.invalidateQueries({queryKey:["farmers"]});
       clearSortingDraft();
       setDraftRestored(false);
       setOpen(false);
@@ -778,14 +781,13 @@ function SortingPage() {
               </p>
             </F>
             <F label="Date">
-              <Input
-                type="date"
+              <DateInput
                 max={todayIso()}
                 value={form.sort_date}
-                onChange={(e) =>
+                onValueChange={(dateValue) =>
                   setForm((current) => ({
                     ...current,
-                    sort_date: e.target.value,
+                    sort_date: dateValue,
                     receipt_no: current.id ? current.receipt_no : "",
                   }))
                 }

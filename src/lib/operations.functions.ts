@@ -12,6 +12,15 @@ async function database(write=false) {
  return {appPool,userId:session.user.id};
 }
 
+// Only constant, read-only SELECTs are passed here. Parameterized queries stay separate.
+async function readBatch(pool: import("pg").Pool, statements: readonly string[]) {
+ const response = await pool.query(statements.join(";\n"));
+ if (!Array.isArray(response) || response.length !== statements.length || response.some(r => !Array.isArray(r.rows))) {
+  throw new Error("Incomplete page snapshot");
+ }
+ return response as import("pg").QueryResult[];
+}
+
 // Reuse the same live manual warehouse amounts on all read paths. Closed or
 // legacy entries keep their recorded charges; open entries accrue by IST date.
 const manualWarehouseDays = "greatest(0, (now() at time zone 'Asia/Kolkata')::date - warehouse_in_date)";
@@ -24,9 +33,9 @@ const manualWarehouseRow = (r: any) => {
 
 export const listWarehouseEntries=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();
- const [rows,farmers]=await Promise.all([
-  appPool.query(manualWarehouseRead+" order by entry_date desc,created_at desc limit 200"),
-  appPool.query("select id,name,mobile,whatsapp from public.farmers order by name")
+ const [rows,farmers]=await readBatch(appPool,[
+  manualWarehouseRead+" order by entry_date desc,created_at desc limit 200",
+  "select id,name,mobile,whatsapp from public.farmers order by name"
  ]);
  return {rows:rows.rows.map(manualWarehouseRow),farmers:farmers.rows};
 });
@@ -61,22 +70,22 @@ export const deleteWarehouseEntry=createServerFn({method:"POST"}).validator((x:{
 });
 export const listWarehouseStock=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();
- const [stock,farmers]=await Promise.all([
-  appPool.query(`select p.id,p.order_no,p.receipt_no,p.purchase_date,p.polishing_date,p.drying_date,p.dry_qty_kg,p.dispatched_qty_kg,p.raw_qty_kg,p.dispatch_status,p.collection_status,p.farmer_id,p.farm_name_snapshot,fa.name as farm_name,f.name as farmer_name
+ const [stock,farmers]=await readBatch(appPool,[
+  `select p.id,p.order_no,p.receipt_no,p.purchase_date,p.polishing_date,p.drying_date,p.dry_qty_kg,p.dispatched_qty_kg,p.raw_qty_kg,p.dispatch_status,p.collection_status,p.farmer_id,p.farm_name_snapshot,fa.name as farm_name,f.name as farmer_name
    from public.purchases p left join public.farms fa on fa.id=p.farm_id left join public.farmers f on f.id=p.farmer_id
    where p.dry_qty_kg > 0 and p.drying_date is not null and p.polishing_date is not null and p.dispatch_status is distinct from 'dispatched'
-   order by p.polishing_date desc nulls last`),
-  appPool.query("select id,name from public.farmers order by name")
+   order by p.polishing_date desc nulls last`,
+  "select id,name from public.farmers order by name"
  ]);
  return {stock:stock.rows.filter((r:any)=>Number(r.dry_qty_kg??0)-Number(r.dispatched_qty_kg??0)>0.001),farmers:farmers.rows};
 });
 export const listSackLedger=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();
- const [farmers,purchases,returns,payments]=await Promise.all([
-  appPool.query("select id,name from public.farmers order by name"),
-  appPool.query("select p.id,p.order_no,p.receipt_no,p.purchase_date,p.drying_date,p.farmer_id,p.total_sacks_used,p.dry_sacks_count,p.own_sacks_count,p.routes_sacks_count,p.farm_name_snapshot,f.name as farmer_name from public.purchases p left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc"),
-  appPool.query("select r.id,r.farmer_id,r.return_date,r.sacks_returned,r.notes,f.name as farmer_name from public.sack_returns r left join public.farmers f on f.id=r.farmer_id order by r.return_date desc"),
-  appPool.query("select p.id,p.farmer_id,p.payment_date,p.sacks_paid,p.rate_per_sack,p.amount,p.method,p.notes,f.name as farmer_name from public.sack_payments p left join public.farmers f on f.id=p.farmer_id order by p.payment_date desc")
+ const [farmers,purchases,returns,payments]=await readBatch(appPool,[
+  "select id,name from public.farmers order by name",
+  "select p.id,p.order_no,p.receipt_no,p.purchase_date,p.drying_date,p.farmer_id,p.total_sacks_used,p.dry_sacks_count,p.own_sacks_count,p.routes_sacks_count,p.farm_name_snapshot,f.name as farmer_name from public.purchases p left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc",
+  "select r.id,r.farmer_id,r.return_date,r.sacks_returned,r.notes,f.name as farmer_name from public.sack_returns r left join public.farmers f on f.id=r.farmer_id order by r.return_date desc",
+  "select p.id,p.farmer_id,p.payment_date,p.sacks_paid,p.rate_per_sack,p.amount,p.method,p.notes,f.name as farmer_name from public.sack_payments p left join public.farmers f on f.id=p.farmer_id order by p.payment_date desc"
  ]);
  return {farmers:farmers.rows,purchases:purchases.rows,returns:returns.rows,payments:payments.rows};
 });
@@ -92,9 +101,9 @@ export const deleteSackRecord=createServerFn({method:"POST"}).validator((x:{kind
 });
 export const listDryingRows=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();
- const r=await appPool.query(`select p.id,p.order_no,p.receipt_no,p.purchase_date,p.raw_qty_kg,p.bags,p.sacks_count,p.dryer_no,p.drying_date,p.drying_time,p.polishing_date,p.polishing_time,p.dry_qty_kg,p.dry_sacks_count,p.total_sacks_used,p.drying_ratio,p.dispatch_status,p.collection_status,p.dispatched_qty_kg,p.dispatch_date,p.updated_at,p.farm_name_snapshot,fa.name as farm_name,f.name as farmer_name,f.mobile as farmer_mobile
- from public.purchases p left join public.farms fa on fa.id=p.farm_id left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc,p.created_at desc,p.id asc`);
- const approved=await appPool.query("select purchase_ids from public.warehouse_lots where status='approved'");
+ const [r,approved]=await readBatch(appPool,[`select p.id,p.order_no,p.receipt_no,p.purchase_date,p.raw_qty_kg,p.bags,p.sacks_count,p.dryer_no,p.drying_date,p.drying_time,p.polishing_date,p.polishing_time,p.dry_qty_kg,p.dry_sacks_count,p.total_sacks_used,p.drying_ratio,p.dispatch_status,p.collection_status,p.dispatched_qty_kg,p.dispatch_date,p.updated_at,p.farm_name_snapshot,fa.name as farm_name,f.name as farmer_name,f.mobile as farmer_mobile
+ from public.purchases p left join public.farms fa on fa.id=p.farm_id left join public.farmers f on f.id=p.farmer_id order by p.purchase_date desc,p.created_at desc,p.id asc`,
+ "select purchase_ids from public.warehouse_lots where status='approved'"]);
  return {rows:r.rows,approvedIds:approved.rows.flatMap((x:any)=>x.purchase_ids??[])};
 });
 export const saveDryingRow=createServerFn({method:"POST"}).validator((x:{id:string;payload:Record<string,unknown>})=>x).handler(async({data})=>{
@@ -107,9 +116,9 @@ export const saveDryingRow=createServerFn({method:"POST"}).validator((x:{id:stri
 
 export const listSortingData=createServerFn({method:"GET"}).handler(async()=>{
  const {appPool}=await database();
- const [rows,farmers]=await Promise.all([
-  appPool.query("select * from public.sorting order by sort_date desc,updated_at desc limit 50"),
-  appPool.query("select id,name,mobile,whatsapp from public.farmers order by name")
+ const [rows,farmers]=await readBatch(appPool,[
+  "select * from public.sorting order by sort_date desc,updated_at desc limit 50",
+  "select id,name,mobile,whatsapp from public.farmers order by name"
  ]);
  return {rows:rows.rows,farmers:farmers.rows};
 });

@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/ui/date-input";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -1600,11 +1601,11 @@ const csv = [
           </div>
           <div className="space-y-1.5">
             <Label>From Date</Label>
-            <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+            <DateInput value={fromDate} onValueChange={(dateValue) => setFromDate(dateValue)} />
           </div>
           <div className="space-y-1.5">
             <Label>To Date</Label>
-            <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            <DateInput value={toDate} onValueChange={(dateValue) => setToDate(dateValue)} />
           </div>
 
           <div className="space-y-1.5">
@@ -1821,22 +1822,20 @@ const csv = [
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="ledger-from-date">From Date</Label>
-              <Input
+              <DateInput
                 id="ledger-from-date"
-                type="date"
                 value={ledgerFromDate}
                 max={ledgerToDate || undefined}
-                onChange={(e) => setLedgerFromDate(e.target.value)}
+                onValueChange={(dateValue) => setLedgerFromDate(dateValue)}
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="ledger-to-date">To Date</Label>
-              <Input
+              <DateInput
                 id="ledger-to-date"
-                type="date"
                 value={ledgerToDate}
                 min={ledgerFromDate || undefined}
-                onChange={(e) => setLedgerToDate(e.target.value)}
+                onValueChange={(dateValue) => setLedgerToDate(dateValue)}
               />
             </div>
           </div>
@@ -1923,7 +1922,8 @@ const csv = [
       >
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Record Payment</DialogTitle>
+            <DialogTitle>{farmerPaymentMode ? "Record Payment — Module Allocation" : "Record Payment"}</DialogTitle>
+            <span className="text-[10px] text-muted-foreground">Routes V6 · 2026-12-11</span>
             {farmerPaymentMode && selectedFarmer ? (
               <DialogDescription>
                 {selectedFarmer.name} · Farmer Payment · Payable excluding Sack Charges {inr(farmerPaymentDue)}
@@ -1935,7 +1935,7 @@ const csv = [
             ) : null}
           </DialogHeader>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <F label="Payment Date"><Input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} /></F>
+            <F label="Payment Date"><DateInput value={payDate} onValueChange={(dateValue) => setPayDate(dateValue)} /></F>
             <F label="Cash Amount (₹)" required>
               <Input
                 type="number"
@@ -1955,10 +1955,10 @@ const csv = [
             {farmerPaymentMode && <div className="md:col-span-2 rounded-lg border p-3 space-y-2">
               <p className="text-sm font-semibold">Allocate payment by module</p>
               <p className="text-xs text-muted-foreground">Tick one or more modules. If none are selected, the largest outstanding module is paid first (Collection wins ties). Sack Charges are excluded.</p>
-              {summaryPlan.totals.filter(m => m.due > 0 || payModules.includes(m.module)).map(m => {
+              {summaryPlan.totals.map(m => {
                 const applied = summaryPlan.allocations.filter(a => (a.row.source === "godown" ? "warehouse" : a.row.source === "drying" ? "collection" : a.row.source) === m.module).reduce((sum,a)=>sum+a.amount,0);
                 return <label key={m.module} className="flex items-center gap-2 rounded-md border p-2 text-sm cursor-pointer">
-                  <Checkbox checked={payModules.includes(m.module)} onCheckedChange={checked => setPayModules(old => checked === true ? [...old,m.module] : old.filter(x=>x!==m.module))} />
+                  <Checkbox disabled={m.due <= 0 && !payModules.includes(m.module)} checked={payModules.includes(m.module)} onCheckedChange={checked => setPayModules(old => checked === true ? [...old,m.module] : old.filter(x=>x!==m.module))} />
                   <span className="flex-1">{moduleLabels[m.module]}<span className="block text-xs text-muted-foreground">Due {inr(m.due)}</span></span>
                   <span className="text-xs tabular-nums">{inr(applied)} allocated</span>
                 </label>;
@@ -2040,7 +2040,7 @@ const csv = [
             )}
           </DialogHeader>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <F label="Date"><Input type="date" value={ledgerForm.payment_date} onChange={(e) => setLF("payment_date", e.target.value)} /></F>
+            <F label="Date"><DateInput value={ledgerForm.payment_date} onValueChange={(dateValue) => setLF("payment_date", dateValue)} /></F>
             <F label="Kind">
               <Select value={ledgerForm.kind} onValueChange={(v) => setLF("kind", v as any)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -2173,7 +2173,7 @@ const csv = [
                 Remaining after this payment: {inr(Math.max(0, bulkTotalPending - Math.max(0, Number(bulkAmount || 0))))}
               </p>
             </div>
-            <F label="Payment Date"><Input type="date" value={bulkDate} onChange={(e) => setBulkDate(e.target.value)} /></F>
+            <F label="Payment Date"><DateInput value={bulkDate} onValueChange={(dateValue) => setBulkDate(dateValue)} /></F>
             <F label="Method">
               <Select value={bulkMethod} onValueChange={setBulkMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
