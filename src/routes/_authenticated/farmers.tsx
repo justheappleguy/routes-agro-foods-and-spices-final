@@ -1,7 +1,10 @@
+import { farmerOpeningPayment, unusedAdvance, paise } from "@/lib/payment-allocation";
+import { getPaymentsSourceData } from "@/lib/operations.functions";
+import { useDailyRollover } from "@/hooks/use-daily-rollover";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { listFarmerFarms, listFarmBalances, listFarmers, saveFarmer, deleteFarmer, getFarmerBalanceData, getFarmerProfile } from "@/lib/farmers.functions";
+import { listFarmerFarms, listFarmBalances, listFarmers, saveFarmer, deleteFarmer, getFarmerProfile } from "@/lib/farmers.functions";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -111,7 +114,8 @@ const empty: FarmerDraft = {
 function FarmersPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { canWrite } = useAuth();
+  const { user, canWrite, isAuthorized } = useAuth();
+  useDailyRollover();
   const [search, setSearch] = useState("");
   const farmerSearch = Route.useSearch();
   const wantsNew = farmerSearch.new === true;
@@ -167,33 +171,32 @@ function FarmersPage() {
   });
 
   const { data: balanceData } = useQuery({
-    queryKey: ["farmers", "balance-data"],
-    queryFn: () => getFarmerBalanceData(),
-    staleTime: 15_000,
+    queryKey: ["payments", "source-data", user?.id ?? null],
+    queryFn: () => getPaymentsSourceData(),
+    enabled: !!user?.id && isAuthorized,
+    placeholderData: undefined,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   });
 
-  const { data: openingPaymentsByFarmer = {} } = useQuery({
-    queryKey: ["farmers", "opening-balance-payments"],
-    queryFn: async () => {
+  const openingPaymentsByFarmer = useMemo(() => {
       const totals: Record<string, number> = {};
-      for (const row of balanceData?.openingPayments ?? []) {
-        const textValue = `${row.notes ?? ""} ${row.reference_no ?? ""}`.toLowerCase();
-        if (!textValue.includes("opening balance") || !row.farmer_id) continue;
-        totals[row.farmer_id] = (totals[row.farmer_id] ?? 0) + Math.max(0, Number(row.amount ?? 0));
+      for (const row of balanceData?.ledger ?? []) {
+        if (!row.farmer_id) continue;
+        totals[row.farmer_id] = (totals[row.farmer_id] ?? 0) + farmerOpeningPayment(row);
       }
       return totals;
-    },
-    enabled: !!balanceData,
-  });
+  }, [balanceData]);
 
-  const { data: stats = {} } = useQuery({
-    queryKey: ["farmers", "balance-stats", farmBalances, farmers, openingPaymentsByFarmer, balanceData],
-    queryFn: async () => {
+  const stats = useMemo(() => {
       const purchaseRows = balanceData?.purchases ?? [];
       const sortingRows = balanceData?.sorting ?? [];
-      const paymentRows = balanceData?.payments ?? [];
+      const paymentRows = (balanceData?.ledger ?? []).filter(r=>r.direction === "out");
       const sackReturnRows = balanceData?.sackReturns ?? [];
-      const warehouseRows = balanceData?.warehouseLots ?? [];
+      const warehouseRows = balanceData?.lots ?? [];
+      const paidByFarmer: Record<string, number> = {};
+      const addPaid = (id:string,total:unknown,paid:unknown) => { paidByFarmer[id]=(paidByFarmer[id]??0)+Math.min(Math.max(0,Number(total??0)),Math.max(0,Number(paid??0))); };
       const returnedSacksByFarmer: Record<string, number> = {};
       for (const r of sackReturnRows as any[]) {
         if (!r.farmer_id) continue;
@@ -247,6 +250,7 @@ function FarmersPage() {
         const purchaseAmount = Number(r.gross_amount ?? r.final_amount ?? 0);
         s.earned += purchaseAmount;
         s.purchaseTotal += purchaseAmount;
+        addPaid(r.farmer_id,purchaseAmount,r.amount_paid);
         s.sackUsed += Math.max(
           0,
           Number(r.dry_sacks_count ?? 0),
@@ -260,9 +264,10 @@ function FarmersPage() {
       // Sorting/Grading rows do not reliably carry farmer_id in legacy data.
       // Use the same exact, trimmed, case-insensitive customer-name match as
       // the Payments page for those receivables and their associated ledger rows.
-      const farmerIdByName = new Map(
-        farmers.map((farmer) => [farmer.name.trim().toLowerCase(), farmer.id]),
-      );
+      const farmerIdByName = new Map<string,string>();
+      const duplicates = new Set<string>();
+      for (const f of farmers) { const name=f.name.trim().toLowerCase(); if(farmerIdByName.has(name)) duplicates.add(name); farmerIdByName.set(name,f.id); }
+      for(const name of duplicates) farmerIdByName.delete(name);
 
       const sortingGradingByFarmer: Record<string, number> = {};
       for (const r of sortingRows as any[]) {
@@ -271,6 +276,7 @@ function FarmersPage() {
         if (!farmerId) continue;
         sortingGradingByFarmer[farmerId] =
           (sortingGradingByFarmer[farmerId] ?? 0) + Number(r.amount ?? 0);
+        addPaid(farmerId,r.amount,r.amount_paid);
       }
 
       for (const r of paymentRows as any[]) {
@@ -296,64 +302,33 @@ function FarmersPage() {
           : Math.round(Number(r.final_charge ?? 0) * 100) / 100;
 
         s.warehouseCharge += Math.max(0, charge);
+        addPaid(r.farmer_id,charge,r.amount_received);
       }
 
+      for (const r of balanceData?.warehousing ?? []) {
+        const farmerId = r.farmer_id ?? farmerIdByName.get(String(r.farmer_name??"").trim().toLowerCase());
+        if (!farmerId) continue;
+        const total=Number(r.total_amount??r.warehouse_charge??0);
+        ensureFarmer(farmerId).warehouseCharge += total;
+        addPaid(farmerId,total,r.amount_received);
+      }
+      const sackCash:Record<string,number>={};
+      for (const r of balanceData?.sackPayments ?? []) if(r.farmer_id) sackCash[r.farmer_id]=(sackCash[r.farmer_id]??0)+Number(r.amount??Number(r.sacks_paid??0)*SACK_RATE);
       for (const farmer of farmers) {
         const s = ensureFarmer(farmer.id);
-
-        const rawPrevious = Number(farmer.previous_balance ?? 0);
-        const openingPaid = Number(openingPaymentsByFarmer[farmer.id] ?? 0);
-        const originalPrevious =
-          farmer.previous_balance_original != null
-            ? Number(farmer.previous_balance_original)
-            : rawPrevious < 0 && openingPaid > 0
-              ? Math.max(0, openingPaid - Math.abs(rawPrevious))
-              : rawPrevious;
-
-      const farmOpeningTotal = farmBalances
-        .filter((farm) => farm.farmer_id === farmer.id)
-        .reduce((sum, farm) => {
-          const original = Number(farm.opening_balance_original ?? 0);
-          const current = parseSignedAmount(farm.opening_balance);
-
-          // Use the original balance when it contains a real value.
-          // Fall back to the currently saved opening balance when the
-          // original value is zero but a farm opening balance exists.
-          const opening = Math.abs(original) > 0.005 ? original : current;
-
-          return sum + opening;
-        }, 0);
-
-        s.sortingGradingTotal = Number(
-          sortingGradingByFarmer[farmer.id] ?? 0,
-        );
-
-        const returnedSacks = Number(
-          returnedSacksByFarmer[farmer.id] ?? 0,
-        );
-        s.sackReturned = returnedSacks;
-        s.sackCharge =
-          Math.max(0, s.sackUsed - returnedSacks) * SACK_RATE;
-
-        // Current Balance includes live/finalized warehouse charges.
-        s.currentBalance =
-          originalPrevious +
-          farmOpeningTotal +
-          s.purchaseTotal +
-          s.sortingGradingTotal +
-          s.sackCharge +
-          s.warehouseCharge -
-          s.paymentsOut;
+        // Match Payments: farm openings supersede the legacy farmer opening when present.
+        const explicit = farmBalances.filter(f=>f.farmer_id===farmer.id && (Math.abs(paise(f.opening_balance_original))>0 || Math.abs(paise(f.opening_balance))>0));
+        const positions=explicit.length ? explicit.map(f=>({original:paise(f.opening_balance_original)===0?f.opening_balance:f.opening_balance_original,current:f.opening_balance,used:f.opening_balance_paid})) : [{original:paise(farmer.previous_balance_original)===0?farmer.previous_balance:farmer.previous_balance_original,current:farmer.previous_balance,used:farmer.previous_balance_paid}];
+        const openingDue=positions.reduce((sum,p)=>{const original=Math.max(0,Number(p.original??p.current??0));const paid=Math.max(Number(p.used??0),explicit.length?0:Number(openingPaymentsByFarmer[farmer.id]??0));return sum+Math.max(0,original-paid);},0);
+        const credit=unusedAdvance(positions,s.advanceAdjusted,(balanceData?.ledger??[]).filter(r=>r.farmer_id===farmer.id),todayIso());
+        s.sortingGradingTotal=Number(sortingGradingByFarmer[farmer.id]??0);
+        s.sackReturned=Number(returnedSacksByFarmer[farmer.id]??0);
+        s.sackCharge=Math.max(0,s.sackUsed-s.sackReturned)*SACK_RATE;
+        // Actual module settlements, not arbitrary cash journal entries, reduce bills.
+        s.currentBalance=Math.round((openingDue-credit+s.purchaseTotal+s.sortingGradingTotal+s.warehouseCharge+s.sackCharge-(paidByFarmer[farmer.id]??0)-(sackCash[farmer.id]??0))*100)/100;
       }
-
       return acc;
-    },
-    enabled: farmers.length > 0 && !!balanceData,
-    // Recalculate the live warehouse amount while the Farmers page is open.
-    // The warehouse charge therefore changes automatically as the day changes.
-    refetchInterval: 60_000,
-    refetchIntervalInBackground: true,
-  });
+  }, [balanceData, farmers, farmBalances, openingPaymentsByFarmer]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -733,6 +708,7 @@ for (const farmer of farmers) {
       toast.success("Farmer saved");
 
       qc.invalidateQueries({ queryKey: ["farmers"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["farms"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setDialogOpen(false);
@@ -791,6 +767,7 @@ for (const farmer of farmers) {
     onSuccess: () => {
       toast.success("Farmer deleted");
       qc.invalidateQueries({ queryKey: ["farmers"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e: any) => toast.error(e.message ?? "Delete failed"),

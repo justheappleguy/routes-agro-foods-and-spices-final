@@ -6,6 +6,7 @@ export type WarehouseLot = {
   id: string;
   farmer_id: string;
   farmer_name: string;
+  farm_names?: string[];
   commodity: string;
   first_collection_date: string;
   last_collection_date: string;

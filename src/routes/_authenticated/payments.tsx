@@ -24,7 +24,8 @@ import { toast } from "sonner";
 import { inr, fmtDate, fmtDateTime, todayIso } from "@/lib/format";
 import { timeAgo } from "@/lib/time-ago";
 import { PAYMENT_STATUS_OPTIONS, paymentStatusLabel, paymentStatusTone, type PaymentStatus } from "@/lib/payment-status";
-import { allocateOpeningAdvance, allocatePayment, historicalOpeningBalance, type AdvanceAllocationInput } from "@/lib/advance-accounting";
+import { allocatePayment, historicalOpeningBalance } from "@/lib/advance-accounting";
+import { modulePlan, paise, openingCredit, verifiedSurplus, farmerOpeningPayment, type PaymentModule } from "@/lib/payment-allocation";
 import { cn } from "@/lib/utils";
 import { openWhatsApp, paymentReminderMessage, bulkPaymentReminderMessage, buildWaLink } from "@/lib/whatsapp";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -71,6 +72,7 @@ type Receivable = {
   raw_qty_kg?: number | null;
   dry_qty_kg?: number | null;
   advanceAdjusted?: number;
+  additionalCharges?: number;
   autoAdvanceApplied?: number;
 };
 
@@ -120,7 +122,7 @@ const emptyLedger = {
 function PaymentsPage() {
   const qc = useQueryClient();
   const { play, animation } = useActionAnimation();
-  const { user, canWrite } = useAuth();
+  const { user, canWrite, isAuthorized } = useAuth();
 
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [ledgerForm, setLedgerForm] = useState({ ...emptyLedger });
@@ -128,6 +130,7 @@ function PaymentsPage() {
   const [payOpen, setPayOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<Receivable | null>(null);
   const [farmerPaymentMode, setFarmerPaymentMode] = useState(false);
+  const [payModules, setPayModules] = useState<PaymentModule[]>([]);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("cash");
   const [payRef, setPayRef] = useState("");
@@ -195,7 +198,7 @@ function PaymentsPage() {
   }, [ledgerOpen, ledgerForm]);
 
   useEffect(() => {
-    if (!payOpen || !payTarget) return;
+    if (!payOpen || !payTarget || farmerPaymentMode) return;
     writeLocalDraft(PAYMENTS_PAY_DRAFT_KEY, {
       targetKey: rowKey(payTarget),
       payAmount,
@@ -204,7 +207,7 @@ function PaymentsPage() {
       payNotes,
       payDate,
     });
-  }, [payOpen, payTarget, payAmount, payMethod, payRef, payNotes, payDate]);
+  }, [payOpen, payTarget, payAmount, payMethod, payRef, payNotes, payDate, farmerPaymentMode]);
 
   useEffect(() => {
     if (!bulkOpen) return;
@@ -233,10 +236,13 @@ function PaymentsPage() {
   );
   useDailyRollover();
 
-  const { data: paymentsSource } = useQuery({
-    queryKey: ["payments", "source-data"],
+  const { data: paymentsSource, isError: paymentsError, isFetching: paymentsFetching, refetch: refreshPayments } = useQuery({
+    queryKey: ["payments", "source-data", user?.id ?? null],
     queryFn: () => getPaymentsSourceData(),
+    enabled: !!user?.id && isAuthorized,
+    placeholderData: undefined,
     staleTime: 30_000,
+    refetchOnMount: true,
   });
 
 
@@ -284,24 +290,22 @@ function PaymentsPage() {
 
   return historicalOpeningBalance({
     farmerPreviousOriginal:
-      farmer.previous_balance_original != null
+      Math.abs(paise(farmer.previous_balance_original))>0
         ? Number(farmer.previous_balance_original)
         : Number(farmer.previous_balance ?? 0),
     farmerPreviousFallback: Number(farmer.previous_balance ?? 0),
-    farms: normalizedFarms,
+    farms: normalizedFarms.filter(f => Math.abs(Number(f.opening_balance_original ?? 0)) > 0.005),
   });
 };
 
-  const { data: receivables = [], isLoading: recLoading } = useQuery({
-    queryKey: ["receivables", farmers, farmBalances],
-    enabled: !!paymentsSource,
-    queryFn: async () => {
+  const recLoading = !paymentsSource;
+  const receivables = useMemo<Receivable[]>(() => {
       if (!paymentsSource) return [];
 
       const purchaseRows = paymentsSource.purchases.map((r:any)=>({...r,farmer:r.farmer_name?{name:r.farmer_name}:null,farm:r.farm_name?{name:r.farm_name}:null}));
       const sortingRows = paymentsSource.sorting;
       const warehouseRows = paymentsSource.warehousing;
-      const openingPaymentRows = paymentsSource.openingPayments;
+      const openingPaymentRows = paymentsSource.ledger;
       const purchases: Receivable[] = purchaseRows.map((r: any) => ({
         source: "collection" as const,
         id: r.id,
@@ -321,6 +325,7 @@ function PaymentsPage() {
         raw_qty_kg: r.raw_qty_kg != null ? Number(r.raw_qty_kg) : null,
         dry_qty_kg: r.dry_qty_kg != null ? Number(r.dry_qty_kg) : null,
         advanceAdjusted: Math.max(0, Math.min(Number(r.amount_paid ?? 0), Number(r.advance_adjusted_amount ?? 0))),
+        additionalCharges: Number(r.additional_charges ?? 0),
 
       }));
       /*
@@ -361,15 +366,7 @@ function PaymentsPage() {
       const openingPaidByFarmer = new Map<string, number>();
       for (const row of openingPaymentRows as any[]) {
         if (!row?.farmer_id) continue;
-        const reference = String(row.reference_no ?? "").trim().toLowerCase();
-        const notes = String(row.notes ?? "").trim().toLowerCase();
-        const isOpeningPayment =
-          reference === "opening balance" ||
-          notes.includes("payment against previous balance") ||
-          notes.includes("opening balance");
-        if (!isOpeningPayment) continue;
-
-        const amount = Math.max(0, Number(row.amount ?? 0));
+        const amount = farmerOpeningPayment(row);
         if (amount <= 0) continue;
         openingPaidByFarmer.set(
           row.farmer_id,
@@ -378,8 +375,22 @@ function PaymentsPage() {
       }
 
       const previousBalances: Receivable[] = [];
+      const offsets = new Map<string, number>();
+      for (const row of purchases) if (row.farmer_id) offsets.set(row.farmer_id,(offsets.get(row.farmer_id) ?? 0)+Math.max(0,paise(row.advanceAdjusted)));
+      const surplus = new Map<string, number>();
+      for (const row of openingPaymentRows) if (row.farmer_id) surplus.set(row.farmer_id,(surplus.get(row.farmer_id) ?? 0)+verifiedSurplus(row,todayIso()));
       for (const f of farmers ?? []) {
         const farms = farmsByFarmer.get(f.id) ?? [];
+        let reserved = offsets.get(f.id) ?? 0;
+        const remainingCredit = (original: number, current: unknown, used: unknown) => {
+          const available = openingCredit({original, current, used});
+          const consume = Math.min(reserved, available); reserved -= consume;
+          return (available - consume)/100;
+        };
+        const addSurplus = () => {
+          const extra = Math.max(0,(surplus.get(f.id) ?? 0)-reserved)/100;
+          if (extra > 0) previousBalances.push({source:"previous_balance",id:`advance-${f.id}`,date:"1900-01-01",party:f.name,farmer_id:f.id,total:-extra,paid:0,pending:-extra,creditAvailable:extra,status:"pending",reference:"Unused recorded advance",weight:0});
+        };
 
         const farmOpeningRows = farms
           .map((farm) => {
@@ -403,10 +414,8 @@ function PaymentsPage() {
             const paid =
               opening > 0 ? Math.min(storedPaid, opening) : 0;
 
-            const pending =
-              opening > 0
-                ? Number((opening - paid).toFixed(2))
-                : Number(opening.toFixed(2));
+            const credit = opening < 0 ? remainingCredit(opening,farm.opening_balance,farm.opening_balance_paid) : 0;
+            const pending = opening > 0 ? Number((opening - paid).toFixed(2)) : -credit;
 
             const status: PaymentStatus =
               opening <= 0
@@ -425,10 +434,10 @@ function PaymentsPage() {
               farm: farm.name,
               farm_id: farm.id,
               farmer_id: f.id,
-              total: opening,
+              total: opening < 0 ? -credit : opening,
               paid,
               pending,
-              creditAvailable: Math.max(0, -opening),
+              creditAvailable: credit,
               status,
               reference: "Opening Balance",
               weight: 0,
@@ -439,7 +448,7 @@ function PaymentsPage() {
         } else {
           // No farm-wise opening balance exists, so keep the legacy farmer-level row.
           const opening = paymentHistoricalOpeningBalance(f, farms);
-          if (Math.abs(opening) <= 0.005) continue;
+          if (Math.abs(opening) <= 0.005) { addSurplus(); continue; }
 
           const ledgerPaid = Math.max(
             0,
@@ -451,11 +460,9 @@ function PaymentsPage() {
           );
 
           const paid =
-            opening > 0 ? Math.max(storedPaid, ledgerPaid) : 0;
-          const pending =
-            opening > 0
-              ? Number((opening - paid).toFixed(2))
-              : Number(opening.toFixed(2));
+            opening > 0 ? Math.min(opening, Math.max(storedPaid, ledgerPaid)) : 0;
+          const credit = opening < 0 ? remainingCredit(opening,f.previous_balance,f.previous_balance_paid) : 0;
+          const pending = opening > 0 ? Number((opening - paid).toFixed(2)) : -credit;
 
           const status: PaymentStatus =
             opening <= 0
@@ -469,15 +476,15 @@ function PaymentsPage() {
           previousBalances.push({
             source: "previous_balance",
             id: `opening-${f.id}`,
-            date: "1900-01-01",
+            date: f.previous_balance_date ?? "1900-01-01",
             party: f.name,
             farm: null,
             farm_id: null,
             farmer_id: f.id,
-            total: opening,
+            total: opening < 0 ? -credit : opening,
             paid,
             pending,
-            creditAvailable: Math.max(0, -opening),
+            creditAvailable: credit,
             status,
             reference: "Opening Balance",
             weight: 0,
@@ -485,6 +492,7 @@ function PaymentsPage() {
             autoAdvanceApplied: 0,
           });
         }
+        addSurplus();
       }
 
       const sortings: Receivable[] = sortingRows.map((r: any) => ({
@@ -508,7 +516,7 @@ function PaymentsPage() {
           id: r.id,
           date: r.entry_date,
           party: r.farmer_name,
-          farmer_id: null,
+          farmer_id: r.farmer_id ?? null,
           total,
           paid,
           pending: Number(Math.max(0, total - paid).toFixed(2)),
@@ -628,40 +636,10 @@ function PaymentsPage() {
 
       const allReceivables = [...previousBalances, ...purchases, ...sortings, ...warehouses, ...godown, ...sacks];
 
-      // Legacy compatibility: show unpersisted opening-credit allocations
-      // virtually. New Purchase Entry persists advance_adjusted_amount.
-      const openingCreditByFarmer = new Map<string, number>();
-      for (const f of farmers ?? []) {
-        const farms = farmsByFarmer.get(f.id) ?? [];
-        const opening = paymentHistoricalOpeningBalance(f, farms);
-      }
-      const purchasesByFarmer = new Map<string, Receivable[]>();
-      for (const row of purchases) {
-        if (!row.farmer_id) continue;
-        const list=purchasesByFarmer.get(row.farmer_id) ?? []; list.push(row); purchasesByFarmer.set(row.farmer_id,list);
-      }
-      for (const [farmerId, rows] of purchasesByFarmer) {
-        const credit=openingCreditByFarmer.get(farmerId) ?? 0;
-        if (credit <= 0.005) continue;
-        const allocation=allocateOpeningAdvance(rows.map(row => ({
-          id:row.id,date:row.date,total:row.total,paid:row.paid,pending:row.pending,
-          persistedAdvance:row.advanceAdjusted ?? 0,
-        } satisfies AdvanceAllocationInput)),credit);
-        const byId=new Map<string, any>((allocation.rows as any[]).map((r: any)=>[r.id,r]));
-        for (const row of rows) {
-          const a=byId.get(row.id); if (!a) continue;
-          row.autoAdvanceApplied=a.autoAdvanceApplied;
-          row.advanceAdjusted=a.effectiveAdvanceAdjusted;
-          row.paid=a.effectivePaid; row.pending=a.effectivePending;
-          row.status=row.pending<=0.005?"paid":row.paid>0?"partial":"pending";
-        }
-      }
-
+      // Only stored settlements count as paid, never a virtual opening-credit deduction.
+      for (const row of allReceivables) if (row.total > 0) row.status = row.pending <= 0.005 ? "paid" : row.paid > 0.005 ? "partial" : "pending";
       return allReceivables;
-
-
-    },
-  });
+  }, [paymentsSource, farmsByFarmer]);
 
   // Restore an unfinished payment dialog after receivables are available.
   useEffect(() => {
@@ -767,8 +745,8 @@ function PaymentsPage() {
     if (farmerFilter === "all" || !selectedFarmer) return () => true;
     const name = selectedFarmer.name.trim().toLowerCase();
     return (r: { farmer_id: string | null; party: string }) =>
-      r.farmer_id === selectedFarmer.id || r.party.trim().toLowerCase() === name;
-  }, [farmerFilter, selectedFarmer]);
+      r.farmer_id === selectedFarmer.id || (!r.farmer_id && r.party.trim().toLowerCase() === name && farmers.filter(f => f.name.trim().toLowerCase() === name).length === 1);
+  }, [farmerFilter, selectedFarmer, farmers]);
 
   const period = useMemo(() => {
     if (!fromDate && !toDate) return null;
@@ -789,9 +767,9 @@ function PaymentsPage() {
     if (farmerFilter === "all" || !selectedFarmer) return paymentFacts;
     const name = selectedFarmer.name.trim().toLowerCase();
     return paymentFacts.filter(
-      (p) => p.farmer_id === selectedFarmer.id || (p.party_name ?? "").trim().toLowerCase() === name,
+      (p) => p.farmer_id === selectedFarmer.id || (!p.farmer_id && (p.party_name ?? "").trim().toLowerCase() === name && farmers.filter(f=>f.name.trim().toLowerCase()===name).length===1),
     );
-  }, [paymentFacts, farmerFilter, selectedFarmer]);
+  }, [paymentFacts, farmerFilter, selectedFarmer, farmers]);
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -950,7 +928,7 @@ function PaymentsPage() {
       paymentsCount: out.length,
       lastPaymentDate: dates.length ? dates[dates.length - 1] : null,
       weight: scopedReceivables.reduce((sum, r) => sum + (r.weight ?? 0), 0),
-      advanceAvailable: Math.max(0, -netPending),
+      advanceAvailable: previousRows.reduce((sum,r)=>sum+Math.max(0,Number(r.creditAvailable??0)),0),
       advanceAdjusted,
     };
   }, [farmerFilter, selectedFarmer, scopedReceivables, scopedPayments, farmsByFarmer, overall]);
@@ -1069,23 +1047,8 @@ function PaymentsPage() {
   };
 
 
-  const advanceByFarmer = useMemo(() => {
-    const map=new Map<string,number>();
-    for (const f of farmers) {
-      const farms=farmsByFarmer.get(f.id) ?? [];
-      const opening=historicalOpeningBalance({
-        farmerPreviousOriginal:f.previous_balance_original != null ? Number(f.previous_balance_original) : Number(f.previous_balance ?? 0),
-        farmerPreviousFallback:Number(f.previous_balance ?? 0), farms,
-      });
-      const initialCredit=Math.max(0,-opening);
-      if (initialCredit<=0.005) continue;
-      const used=receivables.filter(r=>r.farmer_id===f.id && r.source==='collection')
-        .reduce((sum,r)=>sum+Math.max(0,Number(r.advanceAdjusted ?? 0)),0);
-      const remaining=Math.max(0,Number((initialCredit-used).toFixed(2)));
-      if (remaining>0.005) map.set(f.id,remaining);
-    }
-    return map;
-  },[farmers,farmsByFarmer,receivables]);
+  const summaryPlan = useMemo(() => modulePlan(scopedReceivables, payModules, Number(payAmount), payDate), [scopedReceivables,payModules,payAmount,payDate]);
+  const moduleLabels: Record<PaymentModule,string> = {collection:"Collection",warehouse:"Warehousing (manual + godown)",grading:"Grading",sorting:"Sorting",previous_balance:"Opening Balance"};
 
   const openFarmerSummaryPayment = () => {
     if (!selectedFarmer) {
@@ -1093,6 +1056,7 @@ function PaymentsPage() {
       return;
     }
 
+    setPayModules([]);
     setFarmerPaymentMode(true);
     setPayTarget(null);
     setPayAmount(farmerPaymentDue > 0.005 ? farmerPaymentDue.toFixed(2) : "");
@@ -1105,10 +1069,9 @@ function PaymentsPage() {
   };
 
   const openPay = (r: Receivable) => {
+    setPayModules([]);
     setFarmerPaymentMode(false);
-    const available=r.farmer_id ? (advanceByFarmer.get(r.farmer_id) ?? 0) : 0;
-    const advance=r.source==='previous_balance'?0:Math.min(available,Math.max(0,r.pending));
-    const cashDue=Math.max(0,r.pending-advance);
+    const cashDue=Math.max(0,r.pending);
     const draft=readLocalDraft<any>(PAYMENTS_PAY_DRAFT_KEY);
     setPayTarget(r);
     if (draft?.targetKey===rowKey(r)) {
@@ -1121,34 +1084,26 @@ function PaymentsPage() {
     setPayOpen(true);
   };
 
-  const payAdvanceAvailable=payTarget?.farmer_id ? (advanceByFarmer.get(payTarget.farmer_id) ?? 0) : 0;
-  const payAdvanceApplied=payTarget && payTarget.source!=='previous_balance'
-    ? Math.min(payAdvanceAvailable,Math.max(0,payTarget.pending)) : 0;
-
   const recordPayment = useMutation({
     mutationFn: async () => {
+      if (paymentsFetching) throw new Error("Balances are refreshing. Try again when ready.");
       const enteredAmount = Number(payAmount || 0);
       if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) throw new Error("Enter a valid amount");
       if (!payDate) throw new Error("Select the payment date");
       if (farmerPaymentMode) {
         if (!selectedFarmer) throw new Error("Select a farmer first");
-        const cutoff = String(payDate).slice(0, 10);
-        const eligible = [...scopedReceivables].filter(r => r.source !== "sack" && Number(r.total ?? 0) - Number(r.paid ?? 0) > 0.005 && (!r.date || String(r.date).slice(0, 10) <= cutoff)).map(r => {
-          const total = Math.max(0, Number(r.total ?? 0)); const paid = Math.min(total, Math.max(0, Number(r.paid ?? 0)));
-          return { ...r, paid, pending: Number(Math.max(0, total - paid).toFixed(2)) };
-        }).filter(r => r.pending > 0.005).sort((a, b) => (a.source === "previous_balance" ? 0 : 1) - (b.source === "previous_balance" ? 0 : 1) || String(a.date ?? "").localeCompare(String(b.date ?? "")) || String(a.id).localeCompare(String(b.id)));
-        let remaining = enteredAmount; const allocations: any[] = [];
-        for (const r of eligible) { if (remaining <= 0.005) break; const amount = Number(Math.min(remaining, r.pending).toFixed(2)); if (amount <= 0.005) continue;
-          allocations.push({ source: r.source, id: r.id, farmer_id: r.farmer_id ?? selectedFarmer.id, farm_id: r.farm_id ?? null, amount, total: Number(r.total ?? 0), paid: Number(r.paid ?? 0), advanceAdjusted: Number(r.advanceAdjusted ?? 0), autoAdvanceApplied: Number(r.autoAdvanceApplied ?? 0) });
-          remaining = Number(Math.max(0, remaining - amount).toFixed(2));
-        }
-        await processPaymentTransaction({ data: { mode: "farmer_summary", allocations, advanceAmount: remaining, payment: { payment_date: payDate, kind: "collection", farmer_id: selectedFarmer.id, party_name: null, amount: enteredAmount, method: payMethod || null, reference_no: payRef || "Farmer Payment", notes: payNotes?.trim() || ("Farmer summary payment for " + selectedFarmer.name) } } });
+        const plan = modulePlan(scopedReceivables, payModules, enteredAmount, payDate);
+        if (!plan.allocations.length) throw new Error("No outstanding bills in the selected modules for this payment date.");
+        if (payModules.length && plan.remaining > 0) throw new Error("Cash exceeds the selected modules' outstanding amount. Select another module or reduce cash.");
+        const remaining = plan.remaining;
+        const allocations = plan.allocations.map(({row:r,amount}) => ({source:r.source,id:r.id,farmer_id:selectedFarmer.id,farm_id:r.farm_id ?? null,amount,total:r.total,paid:r.paid}));
+        await processPaymentTransaction({ data: { mode: "farmer_summary", modules: payModules, allocations, advanceAmount: remaining, payment: { payment_date: payDate, kind: "collection", farmer_id: selectedFarmer.id, party_name: null, amount: enteredAmount, method: payMethod || null, reference_no: payRef || "Farmer Payment", notes: payNotes?.trim() || ("Farmer summary payment for " + selectedFarmer.name) } } });
         return { advanceAmount: remaining };
       }
       if (!payTarget) throw new Error("Missing target");
-      const available = payTarget.farmer_id ? (advanceByFarmer.get(payTarget.farmer_id) ?? 0) : 0;
-      const persistedPaid = Math.max(0, Number(payTarget.paid ?? 0) - Number(payTarget.autoAdvanceApplied ?? 0));
-      const allocation = allocatePayment({ total: Number(payTarget.total ?? 0), paid: persistedPaid, enteredAmount, availableAdvance: available, useAdvance: payTarget.source !== "previous_balance" });
+      const persistedPaid = Math.max(0, Number(payTarget.paid ?? 0));
+      const allocation = allocatePayment({ total: Number(payTarget.total ?? 0), paid: persistedPaid, enteredAmount, availableAdvance: 0, useAdvance: false });
+      if (allocation.overpayment > 0 && (!payTarget.farmer_id || payTarget.source === "sack")) throw new Error("Cash exceeds the bill. Record any genuine farmer advance separately.");
       const advanceUsed = allocation.advanceUsed, cashApplied = allocation.cashApplied, overpayment = allocation.overpayment;
       if (payTarget.source === "previous_balance" && !payTarget.farmer_id) throw new Error("Previous balance is not linked to a farmer");
       const appliedAmount = payTarget.source === "previous_balance" ? Math.min(enteredAmount, Math.max(0, Number(payTarget.pending ?? 0))) : cashApplied;
@@ -1156,7 +1111,7 @@ function PaymentsPage() {
       const extra = [advanceUsed > 0 ? ("₹" + advanceUsed.toFixed(2) + " adjusted from previous balance / advance") : null, overpayment > 0 ? ("₹" + overpayment.toFixed(2) + " added to farmer Current Balance as advance") : null].filter(Boolean).join(" · ");
       const baseNotes = payNotes || ("Payment against " + (SOURCE_LABEL[payTarget.source] ?? payTarget.source) + " #" + (payTarget.reference ?? payTarget.id.slice(0, 8)));
       const notes = extra ? baseNotes + " (" + extra + ")" : baseNotes;
-      await processPaymentTransaction({ data: { mode: "single", allocations, payment: { payment_date: payDate, kind: (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "collection", farmer_id: payTarget.farmer_id, party_name: payTarget.farmer_id ? null : payTarget.party, amount: enteredAmount, method: payMethod || null, reference_no: payRef || payTarget.reference || null, notes } } });
+      await processPaymentTransaction({ data: { mode: "single", allocations, advanceAmount: overpayment, payment: { payment_date: payDate, kind: (payTarget.source === "sorting" || payTarget.source === "grading") ? "sorting" : "collection", farmer_id: payTarget.farmer_id, party_name: payTarget.farmer_id ? null : payTarget.party, amount: enteredAmount, method: payMethod || null, reference_no: payRef || payTarget.reference || null, notes } } });
     },
     onSuccess:(result)=>{
       play('payment','Payment recorded');
@@ -1171,7 +1126,7 @@ function PaymentsPage() {
       }
       qc.invalidateQueries({queryKey:['receivables']}); qc.invalidateQueries({queryKey:['farmers']});
       qc.invalidateQueries({queryKey:['payments']}); qc.invalidateQueries({queryKey:['purchases']});
-      qc.invalidateQueries({queryKey:['sorting']}); qc.invalidateQueries({queryKey:['sacks']}); qc.invalidateQueries({queryKey:['dashboard']});
+      qc.invalidateQueries({queryKey:['sorting']}); qc.invalidateQueries({queryKey:['warehousing']}); qc.invalidateQueries({queryKey:['warehouse_lots']}); qc.invalidateQueries({queryKey:['farms']}); qc.invalidateQueries({queryKey:['farmer-profile']}); qc.invalidateQueries({queryKey:['sacks']}); qc.invalidateQueries({queryKey:['dashboard']});
       setPayOpen(false); setPayTarget(null); setFarmerPaymentMode(false); setPayDraftRestored(false); clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
     },
     onError:(e:any)=>toast.error(e?.message??'Could not record payment'),
@@ -1234,6 +1189,7 @@ function PaymentsPage() {
 
   const recordBulkPayment = useMutation({
     mutationFn: async () => {
+      if (paymentsFetching) throw new Error("Balances are refreshing. Try again when ready.");
       if (!bulkSelected.length) throw new Error("No receivables selected");
       if (!bulkDate) throw new Error("Select the payment date");
       if (bulkPartyCount > 1) throw new Error("Bulk Payment can only be processed for one farmer at a time.");
@@ -1268,6 +1224,7 @@ function PaymentsPage() {
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["sorting"] });
+      for (const key of ["warehousing", "warehouse_lots", "farmers", "farms", "farmer-profile"]) qc.invalidateQueries({queryKey:[key]});
       qc.invalidateQueries({ queryKey: ["sacks"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       setBulkOpen(false);
@@ -1320,6 +1277,7 @@ function PaymentsPage() {
     toast.success("Payment deleted and receivable restored");
 
     // Refresh everything affected by the deleted payment.
+    for (const key of ["warehousing","warehouse_lots","sorting","sacks","farms","farmer-profile"]) qc.invalidateQueries({queryKey:[key]});
     qc.invalidateQueries({ queryKey: ["payments"] });
     qc.invalidateQueries({ queryKey: ["receivables"] });
     qc.invalidateQueries({ queryKey: ["farmers"] });
@@ -1335,7 +1293,7 @@ function PaymentsPage() {
   const openNewLedger = () => {
     clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
     setLedgerDraftRestored(false);
-    setLedgerForm({ ...emptyLedger });
+    setLedgerForm({ ...emptyLedger, payment_date: todayIso() });
     setLedgerOpen(true);
   };
   const openEditLedger = (r: PaymentRow) => {
@@ -1458,9 +1416,35 @@ const csv = [
     toast.success("Opened WhatsApp reminder");
   };
 
+  // Do not render financial zeroes or enable actions from an absent snapshot.
+  // Keep hooks above this gate so their order is identical on every render.
+  if (!paymentsSource || paymentsError) {
+    return (
+      <div className="max-w-[100rem] mx-auto space-y-6" aria-busy={!paymentsError}>
+        <h1 className="text-2xl font-semibold tracking-tight">Payments</h1>
+        {paymentsError ? (
+          <Card><CardContent className="p-6 space-y-3" role="alert">
+            <p className="font-medium">Unable to load payment balances.</p>
+            <p className="text-sm text-muted-foreground">No amounts are displayed until the server returns the payment data.</p>
+            <Button onClick={() => void refreshPayments()} disabled={paymentsFetching}>Try again</Button>
+          </CardContent></Card>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground" role="status">Loading payment balances…</p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4" aria-hidden="true">
+              {[0, 1, 2].map((i) => <Card key={i}><CardContent className="p-6 space-y-4"><div className="h-4 w-28 animate-pulse rounded bg-muted" /><div className="h-8 w-40 animate-pulse rounded bg-muted" /></CardContent></Card>)}
+            </div>
+            <div className="h-48 animate-pulse rounded-xl bg-muted" aria-hidden="true" />
+          </>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-[100rem] mx-auto space-y-6">
       {animation}
+      {paymentsFetching && <p role="status" className="text-xs text-muted-foreground">Refreshing balances… displayed figures are from the last completed load.</p>}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Payments</h1>
@@ -1722,14 +1706,14 @@ const csv = [
                 </th>
                 <H>Source</H><H>Date</H><H>Party</H><H>Receipt</H>
                 <H right>Raw Qty</H><H right>Dry Qty</H>
-                <H right>Total</H><H right>Paid</H><H right>Pending</H><H>Status</H><H>&nbsp;</H>
+                <H right>Additional Charges</H><H right>Total</H><H right>Paid</H><H right>Pending</H><H>Status</H><H>&nbsp;</H>
 
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {recLoading && <tr><td colSpan={12} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {recLoading && <tr><td colSpan={13} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!recLoading && filtered.length === 0 && (
-                <tr><td colSpan={12} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={13} className="p-10 text-center text-muted-foreground">
                   No receivables match these filters.
                 </td></tr>
               )}
@@ -1758,6 +1742,7 @@ const csv = [
                   <td className="px-3 py-3 tabular-nums text-muted-foreground">{r.reference ?? "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{r.raw_qty_kg != null ? `${r.raw_qty_kg.toFixed(2)} kg` : "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{r.dry_qty_kg != null ? `${r.dry_qty_kg.toFixed(2)} kg` : "—"}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{r.additionalCharges == null ? "—" : inr(r.additionalCharges)}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.total)}</td>
 
                   <td className="px-3 py-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -1861,13 +1846,13 @@ const csv = [
             <thead className="bg-muted/40 text-left">
               <tr>
                 <H>Date &amp; Time</H><H>Kind</H><H>Direction</H><H>Party</H>
-                <H>Method</H><H>Reference</H><H right>Amount</H><H>&nbsp;</H>
+                <H>Method</H><H>Reference</H><H>Remarks</H><H right>Amount</H><H>&nbsp;</H>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {ledgerLoading && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
+              {ledgerLoading && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
               {!ledgerLoading && filteredLedgerRows.length === 0 && (
-                <tr><td colSpan={8} className="p-10 text-center text-muted-foreground">
+                <tr><td colSpan={9} className="p-10 text-center text-muted-foreground">
                   {ledgerRows.length === 0 ? "No ledger entries yet." : "No ledger entries match these filters."}
                 </td></tr>
               )}
@@ -1892,6 +1877,7 @@ const csv = [
                   <td className="px-3 py-3 font-medium">{r.farmer?.name ?? r.party_name ?? "—"}</td>
                   <td className="px-3 py-3 capitalize">{r.method ?? "—"}</td>
                   <td className="px-3 py-3 tabular-nums">{r.reference_no ?? "—"}</td>
+                  <td className="px-3 py-3 max-w-xs whitespace-pre-wrap break-words">{String(r.notes ?? "").split(/ROUTES_(?:PAYMENT_ALLOCATION|FARMER_SUMMARY_PAYMENT)_V1:/)[0].trim() || "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">{inr(r.amount)}</td>
                   <td className="px-3 py-3 text-right">
                     <div className="flex justify-end gap-1">
@@ -1935,7 +1921,7 @@ const csv = [
           clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Record Payment</DialogTitle>
             {farmerPaymentMode && selectedFarmer ? (
@@ -1959,13 +1945,28 @@ const csv = [
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
               />
-              {((farmerPaymentMode && Number(payAmount || 0) > farmerPaymentDue) ||
+              {((farmerPaymentMode && !payModules.length && Number(payAmount || 0) > farmerPaymentDue) ||
                 (!farmerPaymentMode && payTarget && Number(payAmount || 0) > Math.max(0, payTarget.pending))) && (
                 <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
                   The extra amount will be treated as farmer advance. Sack Charges are not included in this payment.
                 </p>
               )}
             </F>
+            {farmerPaymentMode && <div className="md:col-span-2 rounded-lg border p-3 space-y-2">
+              <p className="text-sm font-semibold">Allocate payment by module</p>
+              <p className="text-xs text-muted-foreground">Tick one or more modules. If none are selected, the largest outstanding module is paid first (Collection wins ties). Sack Charges are excluded.</p>
+              {summaryPlan.totals.filter(m => m.due > 0 || payModules.includes(m.module)).map(m => {
+                const applied = summaryPlan.allocations.filter(a => (a.row.source === "godown" ? "warehouse" : a.row.source === "drying" ? "collection" : a.row.source) === m.module).reduce((sum,a)=>sum+a.amount,0);
+                return <label key={m.module} className="flex items-center gap-2 rounded-md border p-2 text-sm cursor-pointer">
+                  <Checkbox checked={payModules.includes(m.module)} onCheckedChange={checked => setPayModules(old => checked === true ? [...old,m.module] : old.filter(x=>x!==m.module))} />
+                  <span className="flex-1">{moduleLabels[m.module]}<span className="block text-xs text-muted-foreground">Due {inr(m.due)}</span></span>
+                  <span className="text-xs tabular-nums">{inr(applied)} allocated</span>
+                </label>;
+              })}
+              <p className="text-xs">Available in selected modules: {inr(summaryPlan.selectedDue)}</p>
+              {summaryPlan.remaining > 0 && <p className="text-xs text-destructive">{payModules.length ? `${inr(summaryPlan.remaining)} exceeds selected balances. Adjust cash or selection.` : `${inr(summaryPlan.remaining)} will be recorded as advance.`}</p>}
+              {summaryPlan.selectedDue === 0 && <p className="text-xs text-muted-foreground">No eligible pending bills for this date.</p>}
+            </div>}
             <F label="Method">
               <Select value={payMethod} onValueChange={setPayMethod}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -2010,7 +2011,7 @@ const csv = [
               setPayDraftRestored(false);
               clearLocalDraft(PAYMENTS_PAY_DRAFT_KEY);
             }}>Cancel</Button>
-            <Button onClick={() => recordPayment.mutate()} disabled={recordPayment.isPending}>
+            <Button onClick={() => recordPayment.mutate()} disabled={recordPayment.isPending || paymentsFetching || (farmerPaymentMode && (!summaryPlan.allocations.length || (payModules.length > 0 && summaryPlan.remaining > 0)))}>
               <Save className="size-4 mr-1.5" />
               {recordPayment.isPending ? "Saving…" : "Record Payment"}
             </Button>
@@ -2102,7 +2103,7 @@ const csv = [
                 onClick={() => {
                   clearLocalDraft(PAYMENTS_LEDGER_DRAFT_KEY);
                   setLedgerDraftRestored(false);
-                  setLedgerForm({ ...emptyLedger });
+                  setLedgerForm({ ...emptyLedger, payment_date: todayIso() });
                 }}
               >
                 Discard Draft

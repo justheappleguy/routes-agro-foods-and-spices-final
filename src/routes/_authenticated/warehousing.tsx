@@ -70,7 +70,7 @@ const empty = {
   rate_per_kg_per_day: String(RATE_DEFAULT),
   total_amount: "",
   amount_received: "",
-  payment_status: "" as PaymentStatus | "",
+  payment_status: "pending" as PaymentStatus | "",
   remarks: "",
 };
 
@@ -78,9 +78,9 @@ const empty = {
 function computeCharge(weight: string, inDate: string, outDate: string, rate: string) {
   const w = Number(weight) || 0;
   const r = Number(rate) || 0;
-  if (!inDate || !outDate) return { days: 0, charge: 0 };
+  if (!inDate) return { days: 0, charge: 0 };
   const d1 = new Date(inDate);
-  const d2 = new Date(outDate);
+  const d2 = new Date(outDate || today());
   const days = Math.max(0, Math.floor((d2.getTime() - d1.getTime()) / 86400000));
   return { days, charge: Math.round(w * days * r * 100) / 100 };
 }
@@ -89,7 +89,8 @@ function WarehousingPage() {
   const qc = useQueryClient();
   const { user, canWrite } = useAuth();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ ...empty });
+  const [form, setForm] = useState(() => ({ ...empty, entry_date: today(), warehouse_in_date: today() }));
+  const [search, setSearch] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const todayStr = today();
@@ -143,6 +144,7 @@ function WarehousingPage() {
     staleTime: 30_000,
   });
   const rows = (warehouseData?.rows ?? []) as unknown as Row[];
+  const visibleRows=rows.filter(r=>`${r.farmer_name} ${r.reference_no??""}`.toLowerCase().includes(search.trim().toLowerCase()));
   const farmerList = warehouseData?.farmers ?? [];
 
 
@@ -169,18 +171,13 @@ function WarehousingPage() {
 
 
   const totalAmt = useMemo(() => {
-    const manual = Number(form.total_amount);
-    return manual > 0 ? manual : preview.charge;
-  }, [form.total_amount, preview.charge]);
+    const old = rows.find(r=>r.id===form.id);
+    return old?.status === "released" ? Number(old.total_amount??old.warehouse_charge??preview.charge) : preview.charge;
+  }, [form.id, rows, preview.charge]);
 
-  const received = form.payment_status === "paid"
-    ? totalAmt
-    : form.payment_status === "partial"
-      ? Math.min(Number(form.amount_received) || 0, totalAmt)
-      : 0;
-  const pending = form.payment_status === "paid" ? 0 : Math.max(0, totalAmt - received);
-  const derivedStatus: PaymentStatus =
-    received <= 0 ? "pending" : received >= totalAmt ? "paid" : "partial";
+  const received = Number(rows.find(r=>r.id===form.id)?.amount_received??0);
+  const pending = Math.max(0,totalAmt-received);
+  const derivedStatus: PaymentStatus = totalAmt>0&&received>=totalAmt ? "paid" : received>0 ? "partial" : "pending";
 
   const summary = useMemo(() => {
     const active = rows.filter((r) => r.status === "in_storage");
@@ -196,21 +193,12 @@ function WarehousingPage() {
     mutationFn: async () => {
       if (!form.farmer_name.trim()) throw new Error("Farmer / Customer name required");
       if (!form.entry_date) throw new Error("Entry date is required");
-      if (!form.reference_no.trim()) throw new Error("Receipt Number is required (enter manually)");
       if (!form.net_weight || Number(form.net_weight) <= 0) throw new Error("Net weight required");
       if (!form.warehouse_in_date) throw new Error("Warehouse In Date is required");
-      if (!form.warehouse_out_date) throw new Error("Warehouse Out Date is required");
-      if (form.warehouse_out_date < form.warehouse_in_date) throw new Error("Warehouse Out cannot be before Warehouse In");
-      if (!form.payment_status) throw new Error("Please select a Payment Status before saving");
-      if (form.payment_status === "partial") {
-        const r = Number(form.amount_received) || 0;
-        if (r <= 0) throw new Error("Enter Amount Received for partial payment");
-        if (r >= totalAmt) throw new Error("Partial amount cannot equal/exceed total");
-      }
-
+      if (form.warehouse_out_date && form.warehouse_out_date < form.warehouse_in_date) throw new Error("Warehouse Out cannot be before Warehouse In");
       const payload = {
         entry_date: form.entry_date,
-        reference_no: form.reference_no.trim(),
+        reference_no: form.reference_no.trim() || null,
         farmer_name: form.farmer_name.trim(),
         customer_phone: form.customer_phone.trim() || null,
         commodity: "Cardamom",
@@ -218,14 +206,14 @@ function WarehousingPage() {
         net_weight: Number(form.net_weight),
         num_sacks: form.num_sacks ? Number(form.num_sacks) : null,
         warehouse_in_date: form.warehouse_in_date,
-        warehouse_out_date: form.warehouse_out_date,
+        warehouse_out_date: form.warehouse_out_date || null,
         rate_per_kg_per_day: Number(form.rate_per_kg_per_day) || RATE_DEFAULT,
         total_amount: totalAmt,
         amount_received: received,
-        payment_status: form.payment_status as PaymentStatus,
+        payment_status: derivedStatus,
         pending_amount: pending,
         remarks: form.remarks || null,
-        status: "in_storage",
+        status: form.warehouse_out_date ? "released" : "in_storage",
       };
 
       if (form.id) {
@@ -237,10 +225,13 @@ function WarehousingPage() {
     onSuccess: () => {
       toast.success(form.id ? "Entry updated" : "Warehouse entry saved");
       setOpen(false);
-      setForm({ ...empty });
+      setForm({ ...empty, entry_date: today(), warehouse_in_date: today() });
       clearWarehousingDraft();
       setDraftRestored(false);
       qc.invalidateQueries({ queryKey: ["warehousing"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
+      qc.invalidateQueries({ queryKey: ["farmers"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -273,6 +264,9 @@ function WarehousingPage() {
       toast.success("Entry deleted");
       setDeleteId(null);
       qc.invalidateQueries({ queryKey: ["warehousing"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
+      qc.invalidateQueries({ queryKey: ["farmers"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -351,7 +345,7 @@ function WarehousingPage() {
             onClick={() => {
               clearWarehousingDraft();
               setDraftRestored(false);
-              setForm({ ...empty });
+              setForm({ ...empty, entry_date: today(), warehouse_in_date: today() });
               setOpen(true);
             }}
           >
@@ -377,7 +371,7 @@ function WarehousingPage() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Recent Entries</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">Recent Entries</CardTitle><Input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search farmer or receipt" /></CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -397,12 +391,12 @@ function WarehousingPage() {
               </thead>
               <tbody>
                 {isLoading && <tr><td colSpan={10} className="p-6 text-center text-muted-foreground">Loading…</td></tr>}
-                {!isLoading && rows.length === 0 && (
+                {!isLoading && visibleRows.length === 0 && (
                   <tr><td colSpan={10} className="p-6 text-center text-muted-foreground">No entries yet.</td></tr>
                 )}
-                {rows.map((r) => (
+                {visibleRows.map((r) => (
                   <tr key={r.id} className="border-t hover:bg-muted/30 transition-colors even:bg-muted/10">
-                    <td className="p-3 font-mono text-xs">{r.reference_no ?? "—"}</td>
+                    <td className="p-3 font-mono text-xs">{r.reference_no ?? r.entry_no ?? "—"}</td>
                     <td className="p-3 whitespace-nowrap">
                       <div>{fmtDate(r.entry_date)}</div>
                       {r.updated_at && <div className="text-[10px] text-muted-foreground">edited {new Date(r.updated_at).toLocaleDateString()}</div>}
@@ -419,6 +413,7 @@ function WarehousingPage() {
                       </span>
                     </td>
                     <td className="p-3 text-right whitespace-nowrap">
+                      {canWrite && r.status === "in_storage" && <Button size="sm" variant="outline" onClick={()=>{startEdit(r);setForm(f=>({...f,warehouse_out_date:today()}));}}>Close / Dispatch</Button>}
                       <Button size="icon" variant="ghost" onClick={() => sendRowWa(r)} title="WhatsApp"><MessageCircle className="size-4" /></Button>
                       {canWrite && (
                         <>
@@ -445,7 +440,7 @@ function WarehousingPage() {
 
           clearWarehousingDraft();
           setDraftRestored(false);
-          setForm({ ...empty });
+          setForm({ ...empty, entry_date: today(), warehouse_in_date: today() });
           setOpen(false);
         }}
       >
@@ -462,10 +457,10 @@ function WarehousingPage() {
             <Field label="Entry Date">
               <Input type="date" max={todayStr} value={form.entry_date} onChange={(e) => setForm({ ...form, entry_date: e.target.value })} />
             </Field>
-            <Field label="Receipt Number *">
+            <Field label="Receipt Number (optional)">
               <Input value={form.reference_no}
                 onChange={(e) => setForm({ ...form, reference_no: e.target.value })}
-                placeholder="Enter receipt no. manually" />
+                placeholder="Optional external receipt number" />
             </Field>
             <Field label="Farmer / Customer *">
               <Input list="wh-farmers" value={form.farmer_name} onChange={(e) => setForm({ ...form, farmer_name: e.target.value })} />
@@ -491,7 +486,7 @@ function WarehousingPage() {
               <Input type="date" max={todayStr} value={form.warehouse_in_date}
                 onChange={(e) => setForm({ ...form, warehouse_in_date: e.target.value })} />
             </Field>
-            <Field label="Warehouse Out Date *">
+            <Field label="Warehouse Out Date (optional — closes entry)">
               <Input type="date" max={todayStr} min={form.warehouse_in_date}
                 value={form.warehouse_out_date}
                 onChange={(e) => setForm({ ...form, warehouse_out_date: e.target.value })} />
@@ -499,29 +494,9 @@ function WarehousingPage() {
             <Field label="Rate (₹ / kg / day)">
               <Input type="number" step="0.01" value={form.rate_per_kg_per_day} onChange={(e) => setForm({ ...form, rate_per_kg_per_day: e.target.value })} />
             </Field>
-            <Field label="Total Amount (₹)">
-              <Input type="number" step="0.01" value={form.total_amount}
-                readOnly={!form.payment_status}
-                placeholder={!form.payment_status ? "Select payment status first" : (preview.charge ? preview.charge.toFixed(2) : "auto = weight × days × rate")}
-                className={!form.payment_status ? "bg-muted/40 cursor-not-allowed" : ""}
-                onChange={(e) => setForm({ ...form, total_amount: e.target.value })} />
-            </Field>
-            <Field label="Amount Received (₹)">
-              <Input type="number" step="0.01" value={form.amount_received}
-                readOnly={!form.payment_status || form.payment_status === "pending"}
-                placeholder={!form.payment_status ? "Select payment status first" : (form.payment_status === "pending" ? "—" : "Enter amount received")}
-                className={(!form.payment_status || form.payment_status === "pending") ? "bg-muted/40 cursor-not-allowed" : ""}
-                onChange={(e) => setForm({ ...form, amount_received: e.target.value })} />
-            </Field>
-            <Field label="Payment Status">
-              <Select value={form.payment_status} onValueChange={(v) => setForm({ ...form, payment_status: v as PaymentStatus })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {PAYMENT_STATUS_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </Field>
-
+            <Field label="Total Amount (auto-calculated)"><Input readOnly value={totalAmt.toFixed(2)} /></Field>
+            <Field label="Amount Received"><Input readOnly value={received.toFixed(2)} /></Field>
+            <div className="md:col-span-2 text-xs text-muted-foreground">Leave the out date empty while stock is stored. Set an out date when dispatching. Record cash payments on the Payments page; existing receipts are preserved.</div>
             <div className="md:col-span-2">
               <Field label="Remarks">
                 <Textarea value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} rows={2} />
@@ -564,10 +539,10 @@ function WarehousingPage() {
                         remarks: original.remarks ?? "",
                       });
                     } else {
-                      setForm({ ...empty });
+                      setForm({ ...empty, entry_date: today(), warehouse_in_date: today() });
                     }
                   } else {
-                    setForm({ ...empty });
+                    setForm({ ...empty, entry_date: today(), warehouse_in_date: today() });
                   }
                 }}
               >
@@ -580,7 +555,7 @@ function WarehousingPage() {
               onClick={() => {
                 clearWarehousingDraft();
                 setDraftRestored(false);
-                setForm({ ...empty });
+                setForm({ ...empty, entry_date: today(), warehouse_in_date: today() });
                 setOpen(false);
               }}
             >
@@ -588,7 +563,7 @@ function WarehousingPage() {
             </Button>
             <ConfirmSave
               variant="outline"
-              disabled={save.isPending || !form.payment_status}
+              disabled={save.isPending}
               title="Save & send WhatsApp?"
               description="Please confirm the details before saving. This will write the entry and open WhatsApp."
               trigger={<><MessageCircle className="size-4 mr-1.5" />Save & Send WhatsApp</>}
@@ -611,7 +586,7 @@ function WarehousingPage() {
                     total_amount: totalAmt.toFixed(2),
                     amount_received: received.toFixed(2),
                     pending_amount: pending.toFixed(2),
-                    payment_status: form.payment_status,
+                    payment_status: derivedStatus,
                     remarks: form.remarks || null,
                   }));
                 } catch { /* handled */ }

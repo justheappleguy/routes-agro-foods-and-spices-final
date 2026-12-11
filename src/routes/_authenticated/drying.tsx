@@ -147,6 +147,7 @@ function DryingPage() {
   const [editing, setEditing] = useState<Row | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [q, setQ] = useState("");
+  const [processing, setProcessing] = useState("all");
   const [page, setPage] = useState(0);
   const [draftRestored, setDraftRestored] = useState(false);
 
@@ -337,8 +338,10 @@ function DryingPage() {
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return orderedRows;
     return orderedRows.filter((r) => {
+      const complete = !!r.drying_date && !!r.polishing_date && Number(r.dry_qty_kg??0)>0;
+      if (processing !== "all" && (processing === "processed") !== complete) return false;
+      if (!s) return true;
       const searchableValues = [
         r.farmer?.name,
         r.farmer?.mobile,
@@ -352,7 +355,7 @@ function DryingPage() {
         String(value ?? "").trim().toLowerCase().includes(s),
       );
     });
-  }, [orderedRows, q]);
+  }, [orderedRows, q, processing]);
 
   // Display records in manageable pages while searching the full loaded dataset.
   const pageSize = 100;
@@ -546,6 +549,7 @@ function DryingPage() {
             Complete the drying and polishing stage for each saved collection.
           </p>
         </div>
+        <select aria-label="Processing status" className="h-10 rounded-lg border bg-background px-3" value={processing} onChange={e=>{setProcessing(e.target.value);setPage(0);}}><option value="all">All quantities</option><option value="processed">Processed</option><option value="unprocessed">Unprocessed</option></select>
         <Input placeholder="Search farmer, order #, dryer…" value={q} onChange={(e) => setQ(e.target.value)}
           className="max-w-xs" />
       </div>

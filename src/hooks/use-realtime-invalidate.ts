@@ -16,6 +16,7 @@ export function useRealtimeInvalidate(
 
   useEffect(() => {
     const invalidate = () => {
+      if(document.visibilityState!=="visible")return;
       for (const key of queryKeys) qc.invalidateQueries({ queryKey: key });
     };
     const poll = window.setInterval(invalidate, pollMs);

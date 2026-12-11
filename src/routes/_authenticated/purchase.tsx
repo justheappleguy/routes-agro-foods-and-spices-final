@@ -199,13 +199,15 @@ function PurchaseEntryPage() {
     const transport = form.used_transportation === "yes" ? qty * transportRate : 0;
     const total = subtotal + extras + transport;
     let paid = 0;
-    if (form.payment_status === "paid") paid = total;
+    if (editingId) paid = Math.max(0,num(form.amount_paid));
+    else if (form.payment_status === "paid") paid = total;
     else if (form.payment_status === "partial") paid = Math.min(num(form.amount_paid), total);
     const pending = Math.max(0, total - paid);
     return { subtotal, extras, transportRate, transport, total, paid, pending };
-  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges, form.used_transportation, form.transport_rate]);
+  }, [form.raw_qty_kg, form.rate, form.payment_status, form.amount_paid, form.additional_charges, form.used_transportation, form.transport_rate, editingId]);
 
   useEffect(() => {
+    if (editingId) return;
     if (form.payment_status === "paid") {
       const t = num(form.raw_qty_kg) * num(form.rate);
       setForm((s) => ({ ...s, amount_paid: t ? t.toFixed(2) : "" }));
@@ -213,7 +215,7 @@ function PurchaseEntryPage() {
       setForm((s) => ({ ...s, amount_paid: "" }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.payment_status]);
+  }, [form.payment_status, editingId]);
 
   // Farm-specific transportation rate auto-loads (still editable).
   useEffect(() => {
@@ -264,7 +266,7 @@ function PurchaseEntryPage() {
       if (!Number.isFinite(bags) || bags < 0) throw new Error("Enter a valid No. of Bags");
       if (multiFarm && !form.farm_id) throw new Error("Select the farm for this collection");
       if (num(form.additional_charges) > 0 && !form.additional_comments.trim() && !form.remarks.trim()) throw new Error("Please enter remarks for the additional charges.");
-      if (form.payment_status === "partial") {
+      if (!editingId && form.payment_status === "partial") {
         const paid = num(form.amount_paid);
         if (!paid || paid <= 0) throw new Error("Enter Amount Paid for partial payment");
         if (paid > calc.total) throw new Error("Amount Paid cannot exceed total amount");
@@ -326,6 +328,8 @@ function PurchaseEntryPage() {
         await Promise.all([
           qc.invalidateQueries({ queryKey: ["purchases"] }),
           qc.invalidateQueries({ queryKey: ["receivables"] }),
+          qc.invalidateQueries({ queryKey: ["payments"] }),
+          qc.invalidateQueries({ queryKey: ["farmers"] }),
           qc.invalidateQueries({ queryKey: ["dashboard"] }),
         ]);
       }
@@ -341,6 +345,8 @@ function PurchaseEntryPage() {
       toast.success("Entry deleted");
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["receivables"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
+      qc.invalidateQueries({ queryKey: ["farmers"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (e: any) => toast.error(e.message),

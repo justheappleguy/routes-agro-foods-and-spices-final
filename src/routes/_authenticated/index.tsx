@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { getDashboardSnapshot } from "@/lib/operations.functions";
+import { getDashboardSnapshot, getPaymentsSourceData } from "@/lib/operations.functions";
+import { useAuth } from "@/lib/auth-context";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -188,6 +189,25 @@ function Dashboard() {
      staleTime:30_000,
 
    });
+
+   // Start warming the operator's payment cache only after the dashboard has
+   // loaded. Navigation while this request is running shares the same query.
+   const qc = useQueryClient();
+   const { user, isAuthorized } = useAuth();
+   const userId = user?.id;
+   const dashboardReady = !!data && !isLoading;
+   useEffect(() => {
+     if (!dashboardReady || !isAuthorized || !userId) return;
+     const timer = window.setTimeout(() => {
+       if (document.visibilityState !== "visible") return;
+       void qc.prefetchQuery({
+         queryKey: ["payments", "source-data", userId],
+         queryFn: () => getPaymentsSourceData(),
+         staleTime: 30_000,
+       });
+     }, 500);
+     return () => window.clearTimeout(timer);
+   }, [qc, dashboardReady, isAuthorized, userId]);
 
    const analytics = data?.analytics;
    const aLoading = isLoading;

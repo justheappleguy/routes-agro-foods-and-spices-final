@@ -87,14 +87,14 @@ const isFullyDispatched = (row: Partial<Row>) =>
 const dispatchedQtyOf = (row: Partial<Row>) => {
   const recordedQty = Math.max(0, Number(row.dispatched_qty_kg ?? 0));
   if (!isFullyDispatched(row)) return recordedQty;
-  return Math.max(recordedQty, Number(row.dry_qty_kg ?? row.raw_qty_kg ?? 0));
+  return Math.max(recordedQty, Number(row.dry_qty_kg ?? 0));
 };
 
 const remainingStockOf = (row: Partial<Row>) => {
   if (isFullyDispatched(row)) return 0;
   return Math.max(
     0,
-    Number(row.dry_qty_kg ?? row.raw_qty_kg ?? 0) -
+    Number(row.dry_qty_kg ?? 0) -
       Number(row.dispatched_qty_kg ?? 0),
   );
 };
@@ -274,8 +274,8 @@ function HistoryPage() {
       return result.map((r:any):FarmerExportRow=>({
         date:fmtDate(r.purchase_date),farm:r.farm_name??"—",raw_qty_kg:Number(r.raw_qty_kg??0),
         dry_qty_kg:Number(r.dry_qty_kg??0),remaining_kg:remainingStockOf(r),
-        dispatch_status:DISPATCH_STATUS_LABELS[dispatchStateOf(r)],drying_ratio:Number(r.drying_ratio??0),
-        payment_status:paymentStatusLabel(r.payment_status),amount:Number(r.gross_amount??0)+Number(r.additional_charges??0),
+        dispatch_status:simpleCollectionStatus(r)==="in_process"?"Unprocessed":DISPATCH_STATUS_LABELS[dispatchStateOf(r)],dispatch_dates:dispatchDatesLabel(r),drying_ratio:Number(r.drying_ratio??0),
+        payment_status:paymentStatusLabel(Number(r.gross_amount??0)>0 && Number(r.amount_paid??0)>=Number(r.gross_amount??0)-0.005 ? "paid" : Number(r.amount_paid??0)>0 ? "partial" : "pending"),amount:Number(r.gross_amount??0),paid:Number(r.amount_paid??0),pending:Math.max(0,Number(r.gross_amount??0)-Number(r.amount_paid??0)),
       }));
     },
   });
@@ -487,7 +487,7 @@ function HistoryPage() {
   const openDispatch = (r: Row) => {
     setDispatchTarget(r);
     setDispatchType("collected_by_farmer");
-    setDispatchDate("");
+    setDispatchDate(localTodayIso());
     setDispatchQty(String(remainingOf(r)));
   };
 
@@ -735,6 +735,7 @@ const csv = [
                 <SelectItem value="partially_dispatched">Partially Collected</SelectItem>
                 <SelectItem value="dispatched">Dispatched</SelectItem>
                 <SelectItem value="purchased_by_routes">Purchased by Routes</SelectItem>
+                <SelectItem value="collected_by_farmer">Collected by Farmer</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1231,6 +1232,7 @@ const csv = [
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <div className="rounded-lg border p-3 text-sm">Remaining dry quantity: <strong>{kg(dispatchableSelected.reduce((s,r)=>s+remainingStockOf(r),0))}</strong> · Recorded dry sacks (all selected lots): <strong>{dispatchableSelected.reduce((s,r)=>s+Number(r.dry_sacks_count??0),0)}</strong></div>
             <div className="max-h-72 overflow-auto rounded-lg border border-border bg-background/40">
               <table className="w-full table-fixed border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">

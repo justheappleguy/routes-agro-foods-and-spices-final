@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { unusedAdvance, paise } from "./payment-allocation";
 
 async function getDatabase() {
   const [{ auth }, { appPool }, { getRequestHeaders }] = await Promise.all([
@@ -75,37 +76,40 @@ export const saveCollectionPurchase = createServerFn({method:"POST"})
    const p={...data.payload};
    const farmerId=String(p.farmer_id??"");
    if(!farmerId) throw new Error("Farmer is required");
-   const farmer=await client.query("select previous_balance,previous_balance_original from public.farmers where id=$1 for update",[farmerId]);
+   const farmer=await client.query("select previous_balance,previous_balance_original,previous_balance_paid,previous_balance_date from public.farmers where id=$1 for update",[farmerId]);
    if(!farmer.rowCount) throw new Error("Farmer not found");
    let advanceAdjusted=0;
    if(data.editingId){
-    const old=await client.query("select dry_qty_kg,farmer_id from public.purchases where id=$1 for update",[data.editingId]);
+    const old=await client.query("select dry_qty_kg,farmer_id,amount_paid,advance_adjusted_amount from public.purchases where id=$1 for update",[data.editingId]);
     if(!old.rowCount || String(old.rows[0].farmer_id)!==farmerId) throw new Error("Collection entry not found for this farmer");
     const dry=Number(old.rows[0].dry_qty_kg??0);
     if(dry>0) p.drying_ratio=Number(p.raw_qty_kg??0)/dry;
+    const paid=Number(old.rows[0].amount_paid??0), total=paise(p.gross_amount)/100;
+    if(total+0.005<paid)throw new Error("New collection total is below recorded payments. Reconcile payment before editing this amount.");
+    p.amount_paid=paid;p.pending_amount=Math.max(0,paise(total-paid)/100);p.payment_status=total>0&&p.pending_amount===0?"paid":paid>0?"partial":"pending";
     delete p.advance_adjusted_amount;
     p.updated_at=new Date().toISOString();
    } else {
-    const farms=await client.query("select opening_balance,opening_balance_original from public.farms where farmer_id=$1",[farmerId]);
-    let opening=0;
-    if(farms.rows.length){
-      opening=farms.rows.reduce((s:number,r:any)=>s+Number(r.opening_balance_original!=null?r.opening_balance_original:r.opening_balance??0),0);
-    } else {
-      opening=Number(farmer.rows[0].previous_balance_original!=null?farmer.rows[0].previous_balance_original:farmer.rows[0].previous_balance??0);
-    }
-    const prior=await client.query(
-      "select coalesce(sum(greatest(coalesce(gross_amount,0),0)),0) as purchases from public.purchases where farmer_id=$1 and purchase_date <= $2",
-      [farmerId,p.purchase_date]);
-    const outgoing=await client.query(
-      "select coalesce(sum(greatest(coalesce(amount,0),0)),0) as payments from public.payments where farmer_id=$1 and direction='out' and payment_date <= $2",
-      [farmerId,p.purchase_date]);
-    const balance=opening+Number(prior.rows[0].purchases??0)-Number(outgoing.rows[0].payments??0);
-    advanceAdjusted=Math.min(Math.max(0,-balance),Math.max(0,Number(data.total)||0));
+    // The farmer row lock serializes collection saves and summary-payment writes.
+    // Do not derive credit from unrelated outgoing sorting/warehouse cash.
+    const cutoff=String(p.purchase_date??"").slice(0,10);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(cutoff)) throw new Error("Invalid collection date");
+    const farms=await client.query("select opening_balance,opening_balance_original,opening_balance_paid,opening_balance_date from public.farms where farmer_id=$1 order by id for update",[farmerId]);
+    const positions=farms.rows.filter(r=>Math.abs(paise(r.opening_balance_original))>0||Math.abs(paise(r.opening_balance))>0);
+    const eligible=(date:unknown)=>!date||String(date).slice(0,10)<=cutoff;
+    const opening=positions.length?positions.filter(r=>eligible(r.opening_balance_date)).map(r=>({current:r.opening_balance,original:paise(r.opening_balance_original)===0?r.opening_balance:r.opening_balance_original,used:r.opening_balance_paid})):
+      eligible(farmer.rows[0].previous_balance_date)?[{current:farmer.rows[0].previous_balance,original:paise(farmer.rows[0].previous_balance_original)===0?farmer.rows[0].previous_balance:farmer.rows[0].previous_balance_original,used:farmer.rows[0].previous_balance_paid}]:[];
+    const prior=await client.query("select coalesce(sum(greatest(0,coalesce(advance_adjusted_amount,0))),0) as used from public.purchases where farmer_id=$1",[farmerId]);
+    const evidence=await client.query("select farmer_id,direction,payment_date,amount,notes,reference_no from public.payments where farmer_id=$1 and direction='out' and payment_date <= $2",[farmerId,cutoff]);
+    const total=paise(p.gross_amount)/100;
+    if(total<=0||paise(data.total)!==paise(p.gross_amount)) throw new Error("Invalid collection total");
+    advanceAdjusted=Math.min(unusedAdvance(opening,prior.rows[0].used,evidence.rows,cutoff),total);
+    if(!["paid","partial","pending"].includes(data.requestedStatus)||!Number.isFinite(Number(data.requestedAmountPaid)))throw new Error("Invalid payment details");
     let cash=data.requestedStatus==="paid"?Number(data.total)||0:data.requestedStatus==="partial"?Number(data.requestedAmountPaid)||0:0;
     if(data.requestedStatus==="partial" && cash<=0) throw new Error("Enter Amount Paid for partial payment");
     cash=Math.min(cash,Math.max(0,(Number(data.total)||0)-advanceAdjusted));
-    const paid=Math.min(Number(data.total)||0,advanceAdjusted+cash);
-    const pending=Math.max(0,(Number(data.total)||0)-paid);
+    const paid=Math.min(total,paise(advanceAdjusted+cash)/100);
+    const pending=Math.max(0,paise(total-paid)/100);
     p.payment_status=pending<=0.005?"paid":paid>0?"partial":"pending";
     p.amount_paid=paid;
     p.pending_amount=pending;

@@ -27,8 +27,9 @@ import {
 export function AutoGodown() {
   const qc = useQueryClient();
   const { user } = useAuth();
+  const [search, setSearch] = useState("");
   const [approveLot, setApproveLot] = useState<WarehouseLot | null>(null);
-  const [approveDate, setApproveDate] = useState("");
+  const [approveDate, setApproveDate] = useState(todayIso);
   const [releaseLot, setReleaseLot] = useState<WarehouseLot | null>(null);
   const [releaseDate, setReleaseDate] = useState("");
   const [releaseRemarks, setReleaseRemarks] = useState("");
@@ -46,12 +47,13 @@ export function AutoGodown() {
     queryFn: fetchWarehouseLots,
     retry: false,
   });
+  const filteredLots=useMemo(()=>lots.filter(l=>`${l.farmer_name} ${(l.farm_names??[]).join(" ")}`.toLowerCase().includes(search.trim().toLowerCase())),[lots,search]);
   const groups = useMemo(() => ({
-    hold: lots.filter((l) => l.status === "hold"),
-    waiting: lots.filter((l) => l.status === "waiting_approval"),
-    stored: lots.filter((l) => l.status === "approved"),
-    released: lots.filter((l) => l.status === "released"),
-  }), [lots]);
+    hold: filteredLots.filter((l) => l.status === "hold"),
+    waiting: filteredLots.filter((l) => l.status === "waiting_approval"),
+    stored: filteredLots.filter((l) => l.status === "approved"),
+    released: filteredLots.filter((l) => l.status === "released"),
+  }), [filteredLots]);
   const liveCharges = useMemo(
     () => groups.stored.reduce((s, l) => s + lotCharge(l), 0),
     [groups.stored],
@@ -197,6 +199,7 @@ export function AutoGodown() {
         <MiniCard icon={PackageCheck} label="Total Collected" value={kg(collectedWeight)} tone="text-emerald-600" />
         <MiniCard icon={IndianRupee} label="Live Charges" value={inr(liveCharges)} tone="text-sky-600" />
       </div>
+      <Input placeholder="Search farmer or farm" value={search} onChange={e=>setSearch(e.target.value)} />
       <Tabs defaultValue="waiting">
         <TabsList>
           <TabsTrigger value="waiting">Waiting Approval ({groups.waiting.length})</TabsTrigger>
@@ -219,7 +222,7 @@ export function AutoGodown() {
                   <Button size="sm" variant="ghost" className="mr-1" onClick={() => setDetailsLot(l)} title="View collection details">
                     <Eye className="size-4" />
                   </Button>
-                  <Button size="sm" onClick={() => { setApproveLot(l); setApproveDate(""); }}>
+                  <Button size="sm" onClick={() => { setApproveLot(l); setApproveDate(todayIso()); }}>
                     <CheckCircle2 className="size-4 mr-1" /> Approve
                   </Button>
                   <Button size="sm" variant="ghost" className="text-destructive ml-1" onClick={() => reject.mutate(l)}>
@@ -250,7 +253,7 @@ export function AutoGodown() {
                     <MessageCircle className="size-4" />
                   </Button>
                   <Button size="sm" className="ml-1" onClick={() => {
-                    setReleaseLot(l); setReleaseDate(""); setReleaseQty(String(lotRemaining(l)));
+                    setReleaseLot(l); setReleaseDate(todayIso()); setReleaseQty(String(lotRemaining(l)));
                     setReleaseType("collected_by_farmer");
                   }}>
                     <Truck className="size-4 mr-1" /> Dispatch

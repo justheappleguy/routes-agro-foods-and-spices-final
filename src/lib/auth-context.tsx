@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
 import { getAuthorizedSession } from "@/lib/auth.functions";
 
@@ -38,6 +39,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [rolesLoading, setRolesLoading] = useState(true);
   const generation = useRef(0);
+  const qc=useQueryClient();
+  const previousUser=useRef<string|null|undefined>(undefined);
+  useEffect(()=>{
+    if(isPending)return;
+    const id=session?.user?.id??null;
+    if(previousUser.current!==undefined&&previousUser.current!==id){qc.clear();setRoles([]);}
+    previousUser.current=id;
+  },[session?.user?.id,isPending,qc]);
 
   const refreshRoles = async () => {
     const currentGeneration = ++generation.current;
@@ -76,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     generation.current += 1;
     setRoles([]);
+    qc.clear();
     const { error } = await authClient.signOut();
     if (error) console.error("Sign out failed:", error);
     await refetch();
