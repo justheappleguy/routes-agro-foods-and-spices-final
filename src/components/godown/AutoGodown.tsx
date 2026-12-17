@@ -216,7 +216,7 @@ export function AutoGodown() {
               <>
                 <td className="p-3 font-medium">{l.farmer_name}</td>
                 <td className="p-3 text-xs">{fmtDate(l.first_collection_date)} – {fmtDate(l.last_collection_date)}</td>
-                <td className="p-3 text-right tabular-nums">{kg(l.total_weight)}</td>
+                <td className="p-3 text-right tabular-nums">{kg(lotRemaining(l))}</td>
                 <td className="p-3">{l.warehouse_created_date ? fmtDate(l.warehouse_created_date) : "—"}</td>
                 <td className="p-3"><StatusPill lot={l} /></td>
                 <td className="p-3 text-right whitespace-nowrap">
@@ -272,7 +272,7 @@ export function AutoGodown() {
               <>
                 <td className="p-3 font-medium">{l.farmer_name}</td>
                 <td className="p-3 text-xs">{fmtDate(l.first_collection_date)} – {fmtDate(l.last_collection_date)}</td>
-                <td className="p-3 text-right tabular-nums">{kg(l.total_weight)}</td>
+                <td className="p-3 text-right tabular-nums">{kg(lotRemaining(l))}</td>
                 <td className="p-3">{fmtDate(l.hold_until)}</td>
                 <td className="p-3 text-right tabular-nums">{holdDaysLeft(l)}</td>
                 <td className="p-3 text-right whitespace-nowrap">
@@ -313,7 +313,7 @@ export function AutoGodown() {
           {approveLot && (
             <div className="space-y-3 text-sm">
               <p className="text-muted-foreground">
-                {approveLot.farmer_name} · {kg(approveLot.total_weight)} · collected{" "}
+                {approveLot.farmer_name} · {kg(lotRemaining(approveLot))} · collected{" "}
                 {fmtDate(approveLot.first_collection_date)} – {fmtDate(approveLot.last_collection_date)}
               </p>
               <div className="space-y-1">
